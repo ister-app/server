@@ -145,6 +145,16 @@ public class MessageSender {
         send(APP_ISTER_SERVER_COMIC_FILE_FOUND, directoryName, comicFileFoundData);
     }
 
+    /** Directory-scoped: the node that owns the directory reads the photo's bytes. */
+    public void sendPhotoFileFound(PhotoFileFoundData photoFileFoundData, String directoryName) {
+        send(APP_ISTER_SERVER_PHOTO_FILE_FOUND, directoryName, photoFileFoundData);
+    }
+
+    /** Global queue: any worker node may ask the geocoder. */
+    public void sendPhotoPlaceLookup(PhotoPlaceLookupData photoPlaceLookupData) {
+        send(APP_ISTER_SERVER_PHOTO_PLACE_LOOKUP, photoPlaceLookupData);
+    }
+
     public void sendComicSeriesFound(ComicSeriesFoundData comicSeriesFoundData) {
         send(APP_ISTER_SERVER_COMIC_SERIES_FOUND, comicSeriesFoundData);
     }

@@ -72,6 +72,10 @@ class CacheCleanupSchedulerTest {
     @Mock
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    /** Stored photo previews are referenced cache files too. */
+    @Mock
+    private app.ister.core.repository.PhotoAssetRepository photoAssetRepository;
+
     @InjectMocks
     private CacheCleanupScheduler subject;
 

@@ -37,6 +37,10 @@ class DeviceServiceTest {
     @Mock
     private Authentication authentication;
 
+    /** Removing a device also revokes the photo backup token it was given. */
+    @Mock
+    private StreamTokenService streamTokenService;
+
     @InjectMocks
     private DeviceService subject;
 

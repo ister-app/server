@@ -76,6 +76,10 @@ public class DiskQueueNamingConfig {
         return names.queues(APP_ISTER_SERVER_COMIC_FILE_FOUND);
     }
 
+    public String[] getPhotoFileFoundQueues() {
+        return names.queues(APP_ISTER_SERVER_PHOTO_FILE_FOUND);
+    }
+
     public String getPodcastEpisodeDownloadRequestedQueue() {
         return APP_ISTER_SERVER_PODCAST_EPISODE_DOWNLOAD_REQUESTED + "." + names.cacheDirName();
     }

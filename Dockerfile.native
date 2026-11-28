@@ -7,6 +7,11 @@ RUN dnf install -y \
     && dnf install -y \
     mkvtoolnix \
     ffmpeg \
+    vips-tools \
+    vips-heif \
+    libheif-freeworld \
+    LibRaw \
+    perl-Image-ExifTool \
     mesa-va-drivers-freeworld \
     libva \
     libva-intel-driver \

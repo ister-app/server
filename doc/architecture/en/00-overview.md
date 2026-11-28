@@ -73,6 +73,8 @@ not tell you which module a class is in.
    discipline, test setup, CI
 9. [Personal library and devices](09-personal-library-and-devices.md) — the filter DSL, saved
    views and playlists, Discover top-lists, playback history, devices, listen-along
+10. [Photos](10-photos.md) — per-user ownership and its access check, the exiftool/libvips
+    pipeline, the bucketed timeline, user uploads with hash verification, albums, the trash
 
 ## Diagrams
 

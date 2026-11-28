@@ -14,6 +14,8 @@ import app.ister.disk.scanner.scanners.EpubScanner;
 import app.ister.disk.scanner.scanners.ImageScanner;
 import app.ister.disk.scanner.scanners.MediaFileScanner;
 import app.ister.disk.scanner.scanners.NfoScanner;
+import app.ister.disk.scanner.scanners.PhotoScanner;
+import app.ister.core.repository.PhotoAssetRepository;
 import app.ister.disk.scanner.scanners.SubtitleScanner;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +40,8 @@ public class LibraryScanner {
     private final EpubScanner epubScanner;
     private final ComicScanner comicScanner;
     private final GameScanner gameScanner;
+    private final PhotoScanner photoScanner;
+    private final PhotoAssetRepository photoAssetRepository;
     private final ImageRepository imageRepository;
     private final MediaFileRepository mediaFileRepository;
     private final OtherPathFileRepository otherPathFileRepository;
@@ -54,7 +58,7 @@ public class LibraryScanner {
 
     public void scanDirectory(Path path, DirectoryEntity directoryEntity) throws IOException {
         log.debug("Log: {}", path);
-        ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository);
+        ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository, photoAssetRepository);
         Files.walkFileTree(path, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new AnalyzerSimpleFileVisitor(directoryEntity, scannedCache, messageSender, scanners()));
         scannedCache.removeNotScannedFilesFromDatabase();
         orphanTrackCleanupService.cleanUp(directoryEntity.getLibraryEntity());
@@ -62,7 +66,7 @@ public class LibraryScanner {
 
     private void scanS3Directory(DirectoryEntity directoryEntity) {
         log.debug("Scanning S3 directory {} ({})", directoryEntity.getName(), directoryEntity.getPath());
-        ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository);
+        ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository, photoAssetRepository);
         new S3LibraryScanner(directoryEntity, objectStoreRegistry.forDirectory(directoryEntity),
                 new ScanEntryDispatcher(directoryEntity, scannedCache, messageSender, scanners())).scan();
         scannedCache.removeNotScannedFilesFromDatabase();
@@ -70,6 +74,6 @@ public class LibraryScanner {
     }
 
     private Scanners scanners() {
-        return new Scanners(mediaFileScanner, imageScanner, nfoScanner, subtitleScanner, audioScanner, epubScanner, comicScanner, gameScanner);
+        return new Scanners(mediaFileScanner, imageScanner, nfoScanner, subtitleScanner, audioScanner, epubScanner, comicScanner, gameScanner, photoScanner);
     }
 }

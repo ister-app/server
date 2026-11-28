@@ -40,6 +40,10 @@ public final class DirectoryPruner {
             ComicPathObject comicPath = new ComicPathObject(root, dirPath, true);
             return comicPath.getDirType() == DirType.SERIES;
         }
+        if (type == LibraryType.PHOTO) {
+            // No layout to speak of: every folder may hold photos.
+            return true;
+        }
         if (type == LibraryType.GAME) {
             GamePathObject gamePath = new GamePathObject(root, dirPath, true);
             // Platform and game folders always; a game's own sub-folders only for the folder-form

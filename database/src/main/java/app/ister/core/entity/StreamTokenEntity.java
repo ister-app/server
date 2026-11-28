@@ -36,4 +36,16 @@ public class StreamTokenEntity extends BaseEntity {
     @Column(nullable = false)
     @Builder.Default
     private boolean upload = false;
+
+    /** A device's camera-roll backup token: long-lived, and only good for the photo upload endpoints. */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean backup = false;
+
+    @Column(length = 64)
+    private String deviceId;
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
 }

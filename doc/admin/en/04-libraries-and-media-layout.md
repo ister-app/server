@@ -91,6 +91,13 @@ next to the video (picture-based subtitles inside the container — Blu-ray PGS,
 `.nfo` files are read for metadata hints. Other library types accept their own extension lists —
 see the naming reference.
 
+## Photos
+
+A `PHOTO` library has no layout to follow — every folder is scanned — but it is the one type whose
+content is **personal**: the first folder level decides whose photos they are, and users upload
+into it themselves (a phone backs up its camera roll). It has its own chapter:
+[Photos](12-photos.md).
+
 ## Podcasts
 
 A `PODCAST` library needs **no directory at all** — it is feed-based:

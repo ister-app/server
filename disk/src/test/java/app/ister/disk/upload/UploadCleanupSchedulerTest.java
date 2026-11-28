@@ -56,7 +56,8 @@ class UploadCleanupSchedulerTest {
         when(directoryRepository.findByDirectoryTypeAndNodeEntity(DirectoryType.LIBRARY, node))
                 .thenReturn(List.of(s3, neverUploadedTo, local));
         scheduler = new UploadCleanupScheduler(new UploadProperties(), sessionService, sessionRepository,
-                directoryRepository, nodeService, transactionManager);
+                mock(app.ister.core.repository.PhotoUploadRepository.class), directoryRepository, nodeService,
+                transactionManager);
     }
 
     private static UploadSessionEntity session(UploadSessionStatus status) {

@@ -170,6 +170,21 @@ De per-gebruiker save-cloud van GAME-libraries (zie [Libraries en media-indeling
 | `GAMES_ACHIEVEMENT_ICON_MAX_BYTES` | `512KB` | grootste prestatie-icoon dat een client mag uploaden |
 | `app.ister.worker.ludusavi.manifest-url` | het Ludusavi-manifest op GitHub | bron van de save-locaties van pc-/Steam-games; gecachet in de cachemap onder `ludusavi/`, ververst elke `refresh-hours` (`168`); `enabled: false` zet de lookup uit |
 
+## Foto's
+
+Fotolibraries: uploads door gebruikers, de prullenbak, en de optionele kaart en plaatsnamen. Alle
+instellingen en wat ze doen staan in [Foto's](12-photos.md).
+
+| Instelling | Standaard | Opmerkingen |
+| --- | --- | --- |
+| `PHOTOS_TRASH_RETENTION` | `30d` | hoe lang een weggegooide foto terug te zetten is voordat het bestand wordt verwijderd |
+| `PHOTOS_UPLOAD_DIRECTORY` | eerste fotodirectory | de directory waar uploads terechtkomen |
+| `PHOTOS_UPLOAD_MAX_BYTES` | `20GB` | grootste losse foto of video die een gebruiker mag uploaden |
+| `PHOTOS_BACKUP_TOKEN_TTL` | `365d` | levensduur van een ongebruikt backup-token van een apparaat |
+| `PHOTOS_SCAN_INTERVAL` | `PT0S` (uit) | periodieke herscan van fotodirectories |
+| `PHOTOS_GEOCODER_URL` | leeg | Photon-compatibele geocoder voor plaatsnamen; leeg = geen coördinaat verlaat de server |
+| `PHOTOS_MAP_TILE_URL` | leeg | sjabloon voor rastertegels voor de kaart in de players; leeg = geen kaart |
+
 ## Externe metadata-endpoints
 
 Elke externe service die de server aanroept is een property met de echte service als standaard,

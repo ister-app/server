@@ -46,4 +46,9 @@ public interface DirectoryRepository extends CrudRepository<DirectoryEntity, UUI
     @Query(value = "SELECT pg_try_advisory_xact_lock(:namespace, hashtext(CAST(:directoryId AS text)))",
             nativeQuery = true)
     boolean tryLockDirectoryScan(@Param("namespace") int namespace, @Param("directoryId") UUID directoryId);
+
+    /** The library directories of every library of one type (PHOTO: where uploads can land). */
+    @org.springframework.data.jpa.repository.Query("SELECT d FROM DirectoryEntity d WHERE d.directoryType = app.ister.core.enums.DirectoryType.LIBRARY "
+            + "AND d.libraryEntity.libraryType = :libraryType ORDER BY d.name")
+    List<DirectoryEntity> findLibraryDirectoriesByLibraryType(@org.springframework.data.repository.query.Param("libraryType") app.ister.core.enums.LibraryType libraryType);
 }

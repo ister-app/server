@@ -32,7 +32,10 @@ public class StreamTokenAuthenticationFilter extends OncePerRequestFilter {
     // Route prefixes, not file locations: they must match the controller mappings, so making them
     // configurable would only let a deployment break its own stream authentication.
     private static final List<String> USER_PATHS =
-            List.of("/hls/", "/images/", "/epub/", "/comic/", "/game/", "/reading-progress", "/book-progress");
+            List.of("/hls/", "/images/", "/epub/", "/comic/", "/game/", "/photo/", "/reading-progress", "/book-progress");
+    // A device's camera-roll backup: its own long-lived token, good for these paths and no others
+    // (a leaked backup token cannot read a single photo, and a stream token cannot upload).
+    private static final List<String> BACKUP_PATHS = List.of("/photo-upload/");
     // Node-to-node: a helper node reads media files and extracted subtitles from the owner
     // with a download token, and pushes HLS artefacts / cache files back with an upload token.
     private static final List<String> DOWNLOAD_PATHS = List.of("/mediaFile/", "/mediaFileStream/");
@@ -65,7 +68,11 @@ public class StreamTokenAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private void authenticate(StreamTokenEntity entity, String path) {
-        if (matchesAny(path, USER_PATHS) && entity.getUserEntity() != null) {
+        if (entity.isBackup()) {
+            if (matchesAny(path, BACKUP_PATHS) && entity.getUserEntity() != null) {
+                setAuth(entity.getUserEntity().getExternalId(), "ROLE_user");
+            }
+        } else if (matchesAny(path, USER_PATHS) && entity.getUserEntity() != null) {
             setAuth(entity.getUserEntity().getExternalId(), "ROLE_user");
         } else if (matchesAny(path, DOWNLOAD_PATHS) && entity.isDownload()) {
             setAuth("node", "ROLE_node");
@@ -95,6 +102,7 @@ public class StreamTokenAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return !matchesAny(path, USER_PATHS)
+                && !matchesAny(path, BACKUP_PATHS)
                 && !matchesAny(path, DOWNLOAD_PATHS)
                 && !matchesAny(path, UPLOAD_PATHS);
     }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Ister Server** is a media server application (similar to Plex/Jellyfin) built with Spring Boot 4.0.6 and Java 25. It scans media libraries (movies, TV shows, music, books, comics, **and podcasts**), fetches metadata from TMDB, and streams HLS-transcoded media to clients via REST and GraphQL APIs. It supports a **multi-node** deployment where one node transcodes media owned by another.
+**Ister Server** is a media server application (similar to Plex/Jellyfin) built with Spring Boot 4.0.6 and Java 25. It scans media libraries (movies, TV shows, music, books, comics, games, photos, **and podcasts**), fetches metadata from TMDB, and streams HLS-transcoded media to clients via REST and GraphQL APIs. It supports a **multi-node** deployment where one node transcodes media owned by another.
 
 ## Documentation (`doc/`)
 
@@ -101,7 +101,7 @@ All significant work is done asynchronously through RabbitMQ message queues. The
 2. `Handle<T>` implementation in `disk/`, `worker/`, or `transcoder/` receives message → processes → may send further events
 
 **Two enums, do not confuse them:**
-- `EventType` (in `database/.../enums/EventType.java`) is the logical message type. `Handle.handles()` returns an `EventType`, and `listener()` rejects a message whose `eventType` doesn't match. This is the source of truth for "what kinds of events exist" (33 values).
+- `EventType` (in `database/.../enums/EventType.java`) is the logical message type. `Handle.handles()` returns an `EventType`, and `listener()` rejects a message whose `eventType` doesn't match. This is the source of truth for "what kinds of events exist" (35 values).
 - `MessageQueue` (in `core/.../MessageQueue.java`) holds the queue **base names** (`app.ister.server.<event>`). `MessageSender` maps an event to its queue.
 
 **Event categories** (see `doc/architecture/diagrams/` and `doc/architecture/en/01-event-system.md` for the per-flow mermaid diagrams and the full handler reference — keep those as the canonical reference; any change to `doc/` must be applied to both the `en/` and `nl/` chapters, CI checks the parity):
@@ -109,6 +109,7 @@ All significant work is done asynchronously through RabbitMQ message queues. The
 - `MEDIA_FILE_FOUND`, `AUDIO_FILE_FOUND`, `IMAGE_FOUND`, `SUBTITLE_FILE_FOUND`, `NFO_FILE_FOUND` — file-type-specific processing
 - `MOVIE_FOUND`, `SHOW_FOUND`, `EPISODE_FOUND`, `PERSON_FOUND`, `ALBUM_FOUND`, `BOOK_FOUND`, `EPUB_FILE_FOUND` — metadata fetching from TMDB (incl. cast credits) / MusicBrainz / Open Library (books) / tag or OPF parsing. `TRACK_FOUND`, `CHAPTER_FOUND`, `PODCAST_FOUND` and `PODCAST_EPISODE_FOUND` still exist in `EventType` for persisted rows but are no longer published: they never had a queue or consumer. TMDB details are fetched **once per configured language** (movie/show/episode handlers loop over `LanguageProperties.tags()`), producing one `MetadataEntity` row per language (`MetadataEntity.language` stored as ISO-639-3). A `PersonEntity` is both a music artist and an actor; TMDB cast members are deduplicated on exact name + birth year. A `CreditEntity` links a person to exactly one of movie/show/episode; the GraphQL `Credit` type exposes those back-references (`movie`/`show`/`episode`, batch-resolved in `CreditController`) so a person's filmography is queryable via `personById { credits { movie/show/episode } }`. **Books** (`LibraryType.BOOK`, structure `Author/Book.epub` + `Author/Book/NNN_Chapter.mp3`): one `BookEntity` per logical book (author = `PersonEntity`), formats are attachments — epubs link via `MediaFileEntity.bookEntity`, audiobook mp3s via `ChapterEntity` (streams over the same audio-only HLS path as tracks). `MediaFileEntity.mediaOverlays` marks EPUB 3 read-aloud epubs, detected from the epub CONTENTS (SMIL in the OPF manifest, parsed by `disk/.../epub/EpubParser`), never from the filename. Epubs are read lazily by the client's epub reader through `GET /epub/{mediaFileId}/resource/{entry}` (Range/ETag support, stream-token or cookie auth); reading position is a `WatchStatusEntity` with `readingLocation` (epubcfi) + `readingProgress`, synced via the `updateReadingProgress` mutation or `POST /reading-progress`. **Podcasts** (`LibraryType.PODCAST`) are the first FEED-based library type: no library directory; `subscribePodcast(feedUrl)` + an hourly `PodcastRefreshScheduler` drive `PODCAST_REFRESH_REQUESTED` → worker `RssFeedParser` (conditional GET, guid dedup, max 500 items) → episode rows; the newest N (`app.ister.worker.podcast.auto-download-count`, default 3) are downloaded to `{cache}/podcasts/` via `PODCAST_EPISODE_DOWNLOAD_REQUESTED` (cache-directory-scoped queue) and then flow through the normal `AUDIO_FILE_FOUND` → HLS pipeline; older episodes download on demand (`downloadPodcastEpisode` mutation). The daily cache cleanup also expires podcast downloads (`podcast-retention-days`, default 30) unless someone is mid-episode. Directory search uses the free iTunes Search API (`ItunesSearchService`, api module).
 - `GAME_FOUND` — **Games** (`LibraryType.GAME`, V53) are played on the **client**: the desktop player downloads the files, starts a local emulator (RetroArch core per `GamePlatform`, RPCS3) or the game itself / Steam, and syncs the user's saves back. Layout is platform-first (`<dir>/<platform>/<Title (Year)>/…`, `GamePathObject`); forms (`GameForm`): `ROM` (+ cue/bin companions), `PS3_FOLDER` (marker `PS3_GAME/PARAM.SFO`), `PC_PORTABLE_ZIP`, `PC_LINUX_INSTALLER`/`PC_LINUX_PORTABLE`, `STEAM` (marker `appmanifest_<appid>.acf` + the `installdir` tree). Single-file forms attach `MediaFileEntity.gameEntity` rows; **folder forms are ONE `game_entity` row with `rootPath` and no per-file rows** (a PS3/Steam game is up to 100k files) — `GameTreeLister` lists them live and `GameResourceController` (`/game/{id}/manifest`, `/game/{id}/file/{*relative}` with Range) serves them. `GameScanner` only reacts to the game file / the marker (other tree files are not scannable, the upload preview accepts them through the marker and `UploadedFilePublisher` defers the marker's scan to session completion). `HandleGameFound` (worker) reads `PARAM.SFO` (title, title id, `ICON0.PNG` cover) and resolves save locations from the **Ludusavi manifest** (`LudusaviManifestService`, cached in the cache dir under `ludusavi/`, Steam app id or exact normalized title, `GameSavePaths` JSON); `GameMetadataProvider` is the seam for external metadata: `SteamGameMetadataProvider` fetches a Steam game's cover (`library_600x900.jpg`) and background (`library_hero.jpg`) from Steam's public CDN by app id (`steam://` sourceUri → `MetadataSource.STEAM`), only when the game has no artwork yet (`GameArtwork`: achievement icons — `ImageType.ICON` rows on the game — do not count, or a first play session would block the cover for good), downloaded *after* the GAME_FOUND transaction commits with a 15 s timeout so a slow CDN never holds the save paths or a DB connection (a scan never re-enriches an unchanged game, so `refreshMetadata(MISSING)` re-dispatches `GAME_FOUND` for games without artwork); IGDB could slot in later. Saves: `GameSaveService` keeps per-user zip snapshots in the cache store (`saves/<userId>/<gameId>/<version>.zip`, `game_save_entity`, retention `app.ister.games.save-retention`), `POST /game/{id}/saves?baseVersion=` answers 409 on a newer head, `/restore` copies an old version as the new head. Achievements come from the client (`POST /game/{id}/achievements`, `GameAchievementService`: RPCS3 trophy files, Steam's local stats cache). Watch status for games = one row per user per game (`playTimeMs`, `recordGamePlayed` mutation → `ContinueWatchingService` GAME entry). GraphQL: `games`, `gameById`, `gamePlatforms`, `recentAchievements`, `updateGameSavePaths` (admin override).
+- `PHOTO_FILE_FOUND`, `PHOTO_PLACE_LOOKUP` — **Photos** (`LibraryType.PHOTO`, V55) are the one library type whose content is **owned per user**: see "Architecture: Photos" below.
 - `DETECT_SEGMENTS`, `SUBTITLE_EXTRACT_REQUESTED` — intro/outro detection per season and embedded **text**-subtitle extraction to SRT per stream (bitmap subtitles get no event, see HLS below); both split out of `MEDIA_FILE_FOUND` (published after commit) because they run for minutes
 - `ANALYZE_DATA`, `ANALYZE_LIBRARY_REQUEST`, `UPDATE_IMAGES_REQUESTED` — analysis & image refresh
 - `CONTINUE_WATCHING_REBUILD_REQUESTED` — nightly rebuild of the continue-watching cache (see below)
@@ -169,6 +170,40 @@ Streaming is HLS. `HlsService` + `HlsTranscodeService` coordinate playlist build
 - **Bitmap subtitles (PGS/VobSub) are never burned in or OCR'd:** `HlsBitmapSubtitleService` copies the packets out (one ffmpeg run for all streams, nothing decoded) and the pure-Java parsers in `transcoder/.../bitmapsub/` turn them into `bsub_{streamId}.json` + PNG sprite sheets in the tmp dir, lazily (`GET /hls/{id}/bsub_…`, warmed at playlist pre-generation). The player draws them in its own overlay. Cue times are raw (no `SUBTITLE_OFFSET_MS`). `PngEncoder` is hand-written on purpose: no AWT/ImageIO in the native image.
 - **Multi-node:** for a remote file the transcode runs on the owner node; a watcher thread uploads each stable segment to the requesting node via `POST /transcode/upload/{id}/{fileName}` (`FileController`). `resolveInputPath` feeds FFmpeg a tokenized `…/download` URL when the file is remote.
 - **Pre-transcoding is narrowed by the users' settings** (`PassFilter`): only audio streams in a preferred language (`user_settings.preferred_audio_languages`, merged over the users that pulled the file in; falls back to `app.ister.languages`) and only video variants up to `max_video_height`. It never produces the 64k audio bitrate — `HlsPlaylistBuilder` folds that group into 192k, so no master playlist ever references it. Interactive playback is unfiltered (`PassFilter.none()`): it must be able to serve any track a player asks for, and starts passes lazily anyway. A finished background pass pulls in the next pending pass of the same file, otherwise a dropped (budget-exhausted) pass would wait for the next pre-transcode cycle.
+
+## Architecture: Photos (`PHOTO` libraries)
+
+Full reference: `doc/architecture/en/10-photos.md`, operator view `doc/admin/en/12-photos.md`.
+
+- **Access is per photo, not per library, and admins get no bypass** (`PhotoAccessService`): a
+  photo is visible to the owner of its `PhotoRootEntity` (a top-level folder; `albums/<name>`
+  counts as one level), to everybody with library access when the root is `visibleToAll`, and to
+  the members of every album it is in. `PhotoQueryService` carries the same rules **in its SQL**
+  — never filter a photo list afterwards. `MediaAccessEnforcementFilter` has a branch for
+  `/photo/{id}` and one for photo-library videos on `/hls/{mediaFileId}`: without the latter such
+  a media file resolves no library and would pass the filter for every user.
+- **Nothing photo-related goes through ImageIO for the original**: `exiftool` (metadata) and
+  `vipsthumbnail` (decode to the stored preview JPEG) run as separate processes
+  (`disk/.../photos/`), because the native image has no HEIC/RAW/EXIF support. Thumbnails are cut
+  from the preview by the existing `ImageThumbnailCache`. Both tools are in both Dockerfiles and
+  in the CI build job; a test that needs them must `assumeTrue` they exist.
+- `PhotoScanner.register` is the single way a photo row comes to be (scan *and* finished upload);
+  it creates the row from the path only and queues `PHOTO_FILE_FOUND`. A video also gets a
+  `MediaFileEntity` (`photoAssetEntityId`) + `MEDIA_FILE_FOUND`, which is all HLS needs.
+- **The timeline is month buckets** (`photoTimelineBuckets` + `photoTimeline(month)`), not
+  page/size: do not add offset pagination over photo lists.
+- **User uploads** (`/photo-upload/**`, `PhotoUploadService`) are one file per upload, keyed by
+  SHA-256, verified against that hash at `complete` before the photo is registered; the phone's
+  "free up space" trusts only `verify`. They authenticate with the login or with a per-device
+  **backup token** (`StreamTokenEntity.backup`), which `StreamTokenAuthenticationFilter` accepts
+  on `/photo-upload/` only. They stage in `.ister-upload/<uploadId>/` next to admin sessions;
+  `UploadCleanupScheduler` must keep knowing both.
+- **A photo file is deleted in exactly one place**: `PhotoMaintenanceScheduler.purge`, on the
+  node that can write the directory. Trash and "empty trash" only set `trashedAt` /
+  `purgeRequested`.
+- The geocoder (`app.ister.photos.geocoder.url`, Photon/HomeMaps) and the map tile URL are
+  optional; an unreachable geocoder must never dead-letter (`placeLookupAt` stays null and the
+  daily backfill retries).
 
 ## Architecture: Continue Watching (the `recentlyWatched` query)
 

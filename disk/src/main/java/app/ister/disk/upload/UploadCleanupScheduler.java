@@ -7,6 +7,8 @@ import app.ister.core.enums.StorageKind;
 import app.ister.core.enums.UploadSessionStatus;
 import app.ister.core.repository.DirectoryRepository;
 import app.ister.core.repository.UploadSessionRepository;
+import app.ister.core.repository.PhotoUploadRepository;
+import app.ister.core.enums.PhotoUploadStatus;
 import app.ister.core.service.NodeService;
 import app.ister.core.storage.LibraryWriteStore;
 import lombok.extern.slf4j.Slf4j;
@@ -44,16 +46,19 @@ public class UploadCleanupScheduler {
     private final UploadProperties properties;
     private final UploadSessionService sessionService;
     private final UploadSessionRepository sessionRepository;
+    private final PhotoUploadRepository photoUploadRepository;
     private final DirectoryRepository directoryRepository;
     private final NodeService nodeService;
     private final TransactionTemplate tx;
 
     public UploadCleanupScheduler(UploadProperties properties, UploadSessionService sessionService,
-                                  UploadSessionRepository sessionRepository, DirectoryRepository directoryRepository,
+                                  UploadSessionRepository sessionRepository, PhotoUploadRepository photoUploadRepository,
+                                  DirectoryRepository directoryRepository,
                                   NodeService nodeService, PlatformTransactionManager transactionManager) {
         this.properties = properties;
         this.sessionService = sessionService;
         this.sessionRepository = sessionRepository;
+        this.photoUploadRepository = photoUploadRepository;
         this.directoryRepository = directoryRepository;
         this.nodeService = nodeService;
         this.tx = new TransactionTemplate(transactionManager);
@@ -118,7 +123,12 @@ public class UploadCleanupScheduler {
      */
     private boolean isActiveNow(Path sessionDir) {
         try {
-            return sessionRepository.findById(UUID.fromString(sessionDir.getFileName().toString()))
+            UUID id = UUID.fromString(sessionDir.getFileName().toString());
+            // A user's photo upload stages under its own id in the same folder (PhotoUploadService).
+            if (photoUploadRepository.findById(id).map(u -> u.getStatus() == PhotoUploadStatus.ACTIVE).orElse(false)) {
+                return true;
+            }
+            return sessionRepository.findById(id)
                     .map(s -> s.getStatus() == UploadSessionStatus.ACTIVE).orElse(false);
         } catch (IllegalArgumentException _) {
             return true;

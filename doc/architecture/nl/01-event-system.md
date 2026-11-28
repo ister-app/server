@@ -26,7 +26,7 @@ nooit door entity-grafen af te lopen.
 ## Twee enums, haal ze niet door elkaar
 
 - **`EventType`** (`database/.../enums/EventType.java`) is het logische berichttype — de bron van
-  waarheid voor welke soorten events er bestaan (33 waarden). `Handle.handles()` geeft er één terug.
+  waarheid voor welke soorten events er bestaan (35 waarden). `Handle.handles()` geeft er één terug.
 - **`MessageQueue`** (`core/.../MessageQueue.java`) bevat de **basisnamen** van de queues.
   `MessageSender` mapt een event naar zijn queue.
 
@@ -59,8 +59,8 @@ base-URL zitten.
 | Scope | Events |
 | --- | --- |
 | **Node** `.{nodeName}` | `PERSON_FOUND`, `ALBUM_FOUND` — de node-gescopete sends (`MessageSender`) die de **disk**-handlers bereiken op de node met de bestanden (herparse van artiest-/album-`.nfo` en map-artwork); de onderhoudsflows dispatchen ze via `worker/.../FoundEventDispatcher`. Dezelfde events hebben óók globale sends voor de verrijkingshandlers van de worker (zie hieronder). |
-| **Directory** `.{dirName}` | `NEW_DIRECTORIES_SCAN_REQUEST`, `FILE_SCAN_REQUESTED`, `MEDIA_FILE_FOUND`, `AUDIO_FILE_FOUND`, `EPUB_FILE_FOUND`, `COMIC_FILE_FOUND`, `SUBTITLE_FILE_FOUND`, `IMAGE_FOUND`, `NFO_FILE_FOUND`, `UPDATE_IMAGES_REQUESTED`, `ANALYZE_DATA` (disk), `DETECT_SEGMENTS`, `SUBTITLE_EXTRACT_REQUESTED`, `PRE_TRANSCODE_RECENTLY_WATCHED`, `TRANSCODE_REQUESTED`, `TRANSCODE_PASS_REQUESTED` |
-| **Globaal** | `SHOW_FOUND`, `EPISODE_FOUND`, `MOVIE_FOUND`, `PERSON_FOUND` (worker), `ALBUM_FOUND` (worker), `BOOK_FOUND`, `COMIC_SERIES_FOUND`, `GAME_FOUND`, `PODCAST_REFRESH_REQUESTED`, `CONTINUE_WATCHING_REBUILD_REQUESTED`, `ANALYZE_DATA` (worker), `METADATA_BACKFILL_REQUESTED`, `SEARCH_INDEX_REQUESTED`, `SEARCH_REINDEX_REQUESTED` |
+| **Directory** `.{dirName}` | `NEW_DIRECTORIES_SCAN_REQUEST`, `FILE_SCAN_REQUESTED`, `MEDIA_FILE_FOUND`, `AUDIO_FILE_FOUND`, `EPUB_FILE_FOUND`, `COMIC_FILE_FOUND`, `PHOTO_FILE_FOUND`, `SUBTITLE_FILE_FOUND`, `IMAGE_FOUND`, `NFO_FILE_FOUND`, `UPDATE_IMAGES_REQUESTED`, `ANALYZE_DATA` (disk), `DETECT_SEGMENTS`, `SUBTITLE_EXTRACT_REQUESTED`, `PRE_TRANSCODE_RECENTLY_WATCHED`, `TRANSCODE_REQUESTED`, `TRANSCODE_PASS_REQUESTED` |
+| **Globaal** | `SHOW_FOUND`, `EPISODE_FOUND`, `MOVIE_FOUND`, `PERSON_FOUND` (worker), `ALBUM_FOUND` (worker), `BOOK_FOUND`, `COMIC_SERIES_FOUND`, `GAME_FOUND`, `PHOTO_PLACE_LOOKUP`, `PODCAST_REFRESH_REQUESTED`, `CONTINUE_WATCHING_REBUILD_REQUESTED`, `ANALYZE_DATA` (worker), `METADATA_BACKFILL_REQUESTED`, `SEARCH_INDEX_REQUESTED`, `SEARCH_REINDEX_REQUESTED` |
 | **Cache-directory** `.{nodeName}-cache-directory` | `PODCAST_EPISODE_DOWNLOAD_REQUESTED` bestaat **alleen** met deze suffix (de download landt op de disk van die node). Daarnaast krijgt bijna elke directory-gescopete queue óók een cache-directory-variant: `DiskQueueNamingConfig` voegt er één toe voor elk van zijn queues (`FILE_SCAN_REQUESTED`, `MEDIA_FILE_FOUND`, `AUDIO_FILE_FOUND`, `IMAGE_FOUND`, `SUBTITLE_FILE_FOUND`, `NFO_FILE_FOUND`, `EPUB_FILE_FOUND`, `COMIC_FILE_FOUND`, `UPDATE_IMAGES_REQUESTED`, `ANALYZE_DATA`, `DETECT_SEGMENTS`, `SUBTITLE_EXTRACT_REQUESTED`, `PRE_TRANSCODE_RECENTLY_WATCHED`, …), en `TranscoderQueueNamingConfig` doet hetzelfde voor de transcode-queues — gedownloade podcastafleveringen staan in de cache-directory en moeten door dezelfde pipelines. |
 
 `PRE_TRANSCODE_RECENTLY_WATCHED` krijgt de **directorynaam** als suffix: `PreTranscodeScheduler`
@@ -86,7 +86,7 @@ helper-schijven met de `TRANSCODE`-job.
 | Handler | Module | Ontvangt | Verstuurt |
 | --- | --- | --- | --- |
 | `HandleNewDirectoriesScanRequested` | disk | `NEW_DIRECTORIES_SCAN_REQUEST` | `FILE_SCAN_REQUESTED` |
-| `FileScanRequestedHandle` | disk | `FILE_SCAN_REQUESTED` | `MEDIA_FILE_FOUND` / `AUDIO_FILE_FOUND` / `EPUB_FILE_FOUND` / `COMIC_FILE_FOUND` / `IMAGE_FOUND` / `NFO_FILE_FOUND` / `SUBTITLE_FILE_FOUND` |
+| `FileScanRequestedHandle` | disk | `FILE_SCAN_REQUESTED` | `MEDIA_FILE_FOUND` / `AUDIO_FILE_FOUND` / `EPUB_FILE_FOUND` / `COMIC_FILE_FOUND` / `PHOTO_FILE_FOUND` / `IMAGE_FOUND` / `NFO_FILE_FOUND` / `SUBTITLE_FILE_FOUND` |
 | `HandleMediaFileFound` | disk | `MEDIA_FILE_FOUND` | `IMAGE_FOUND`, `DETECT_SEGMENTS` (per seizoen, na commit; wacht zolang een upload-sessie naar de directory actief is — het sessie-einde publiceert het dan), `SUBTITLE_EXTRACT_REQUESTED` (één per ingebedde ondertitelstream, na commit) |
 | `HandleDetectSegments` | disk | `DETECT_SEGMENTS` | `DETECT_SEGMENTS` (intro-/outro-detectie per seizoen, in chunks verwerkt — de handler zet zichzelf opnieuw in de queue voor de volgende chunk en nog één keer als slotronde, omdat een aflevering die tijdens het seizoensslot geanalyseerd werd haar eigen event kwijt was; helper-geschikt) |
 | `HandleSubtitleExtractRequested` | disk | `SUBTITLE_EXTRACT_REQUESTED` | — (extraheert één tekstondertitelstream naar een SRT in de cache-directory van de eigenaar, en uploadt hem wanneer het op een helper draait; helper-geschikt) |
@@ -111,6 +111,8 @@ helper-schijven met de `TRANSCODE`-job.
 | `HandleAlbumFound` | worker | `ALBUM_FOUND` (globale queue) | `IMAGE_FOUND` |
 | `HandleBookFound` | worker | `BOOK_FOUND` | `IMAGE_FOUND` (Open Library-cover, alleen als er nog geen is) |
 | `HandleGameFound` | worker | `GAME_FOUND` | `IMAGE_FOUND` (PS3-`ICON0.PNG`-cover / Steam-CDN-cover + -achtergrond, alleen als er nog geen is), `SEARCH_INDEX_REQUESTED` |
+| `HandlePhotoFileFound` | disk | `PHOTO_FILE_FOUND` | `PHOTO_PLACE_LOOKUP` (een foto met coördinaten, alleen als er een geocoder is ingesteld) |
+| `HandlePhotoPlaceLookup` | worker | `PHOTO_PLACE_LOOKUP` | — |
 | `HandleComicSeriesFound` | worker | `COMIC_SERIES_FOUND` | `IMAGE_FOUND` (Wikipedia-thumbnail, alleen zonder lokale artwork) |
 | `HandlePodcastRefreshRequested` | worker | `PODCAST_REFRESH_REQUESTED` | `IMAGE_FOUND` (feed-cover), `PODCAST_EPISODE_DOWNLOAD_REQUESTED` (nieuwste N) |
 | `HandleContinueWatchingRebuildRequested` | worker | `CONTINUE_WATCHING_REBUILD_REQUESTED` | — |

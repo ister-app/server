@@ -75,6 +75,9 @@ zie je dus niet in welke module een klasse zit.
    Flyway-discipline, testopzet, CI
 9. [Persoonlijke bibliotheek en devices](09-personal-library-and-devices.md) — de filter-DSL,
    saved views en playlists, Discover-toplijsten, afspeelgeschiedenis, devices, listen-along
+10. [Foto's](10-photos.md) — eigendom per gebruiker en de toegangscheck, de
+    exiftool/libvips-pijplijn, de tijdlijn in buckets, uploads door gebruikers met hash-controle,
+    albums, de prullenbak
 
 ## Diagrammen
 

@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     ffmpeg \
+    libvips-tools \
+    libheif-plugin-libde265 \
+    libimage-exiftool-perl \
     libva-drm2 \
     mesa-va-drivers \
     i965-va-driver \

@@ -2,6 +2,7 @@ package app.ister.core.config;
 
 import app.ister.core.service.LibraryAccessService;
 import app.ister.core.service.MediaLibraryResolver;
+import app.ister.core.service.PhotoAccessService;
 import app.ister.core.service.StreamTokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -32,10 +33,13 @@ public class OIDCSecurityConfig {
     private final StreamTokenService streamTokenService;
     private final MediaLibraryResolver mediaLibraryResolver;
     private final LibraryAccessService libraryAccessService;
+    private final PhotoAccessService photoAccessService;
 
     public OIDCSecurityConfig(StreamTokenService streamTokenService,
                               MediaLibraryResolver mediaLibraryResolver,
-                              LibraryAccessService libraryAccessService) {
+                              LibraryAccessService libraryAccessService,
+                              PhotoAccessService photoAccessService) {
+        this.photoAccessService = photoAccessService;
         this.streamTokenService = streamTokenService;
         this.mediaLibraryResolver = mediaLibraryResolver;
         this.libraryAccessService = libraryAccessService;
@@ -50,7 +54,7 @@ public class OIDCSecurityConfig {
                         .jwtAuthenticationConverter(jwtAuthenticationConverter()))
                 )
                 .addFilterBefore(new StreamTokenAuthenticationFilter(streamTokenService, pathPrefix), BearerTokenAuthenticationFilter.class)
-                .addFilterAfter(new MediaAccessEnforcementFilter(mediaLibraryResolver, libraryAccessService, pathPrefix), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new MediaAccessEnforcementFilter(mediaLibraryResolver, libraryAccessService, photoAccessService, pathPrefix), BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/v3/api-docs/**").permitAll()
                         .requestMatchers("/swagger-ui/**").permitAll()

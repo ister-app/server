@@ -92,6 +92,13 @@ naast de video (beeldondertitels in de container — blu-ray-PGS, dvd-VobSub —
 `jpg`/`png`; `.nfo`-bestanden worden gelezen voor metadata-hints. Andere librarytypes hebben hun
 eigen extensielijsten — zie de naamreferentie.
 
+## Foto's
+
+Een `PHOTO`-library kent geen indeling waar je je aan moet houden — elke map wordt gescand — maar
+het is het enige type waarvan de inhoud **persoonlijk** is: het eerste mapniveau bepaalt van wie
+de foto's zijn, en gebruikers uploaden er zelf naartoe (een telefoon back-upt zijn camerarol). Het
+heeft een eigen hoofdstuk: [Foto's](12-photos.md).
+
 ## Podcasts
 
 Een `PODCAST`-library heeft **helemaal geen directory** nodig — hij is feed-gebaseerd:

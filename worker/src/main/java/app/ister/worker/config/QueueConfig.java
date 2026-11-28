@@ -67,6 +67,11 @@ public class QueueConfig {
     }
 
     @Bean
+    public Queue queuePhotoPlaceLookup() {
+        return new Queue(APP_ISTER_SERVER_PHOTO_PLACE_LOOKUP);
+    }
+
+    @Bean
     public Queue queueGameFound() {
         return new Queue(APP_ISTER_SERVER_GAME_FOUND);
     }

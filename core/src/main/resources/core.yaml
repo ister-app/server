@@ -261,6 +261,27 @@ app:
       save-max-bytes: "${GAMES_SAVE_MAX_BYTES:512MB}"
       achievement-icon-max-bytes: "${GAMES_ACHIEVEMENT_ICON_MAX_BYTES:512KB}"
 
+    # Photo libraries (see doc/admin: Photos). exiftool and vipsthumbnail run as separate processes
+    # and must be on the PATH of the node that owns the directory (both Docker images ship them).
+    photos:
+      exiftool: "${PHOTOS_EXIFTOOL:exiftool}"
+      vipsthumbnail: "${PHOTOS_VIPSTHUMBNAIL:vipsthumbnail}"
+      preview-size: "${PHOTOS_PREVIEW_SIZE:2048}"
+      trash-retention: "${PHOTOS_TRASH_RETENTION:30d}"
+      purge-interval: "${PHOTOS_PURGE_INTERVAL:PT10M}"
+      upload-directory: "${PHOTOS_UPLOAD_DIRECTORY:}"
+      upload-max-bytes: "${PHOTOS_UPLOAD_MAX_BYTES:20GB}"
+      upload-chunk-size: "${PHOTOS_UPLOAD_CHUNK_SIZE:8MB}"
+      upload-idle-timeout: "${PHOTOS_UPLOAD_IDLE_TIMEOUT:24h}"
+      backup-token-ttl: "${PHOTOS_BACKUP_TOKEN_TTL:365d}"
+      scan-interval: "${PHOTOS_SCAN_INTERVAL:PT0S}"
+      geocoder:
+        url: "${PHOTOS_GEOCODER_URL:}"
+        language: "${PHOTOS_GEOCODER_LANGUAGE:}"
+      map:
+        tile-url: "${PHOTOS_MAP_TILE_URL:}"
+        attribution: "${PHOTOS_MAP_ATTRIBUTION:}"
+
     # S3 object storage (see doc/admin: Object storage). Named connections; a directory refers to one
     # by name (disk.yaml: app.ister.disk.directories[n].s3-connection). Works with AWS (leave the
     # endpoint empty) and with any S3-compatible server (MinIO, Garage, Ceph RGW: set the endpoint,

@@ -56,6 +56,9 @@ class ScanEntryDispatcher {
             // up-to-date) so its backfills can fire; see foundMediaFilePath.
             return scannedCache.foundMediaFilePath(path);
         }
+        if (scanner instanceof app.ister.disk.scanner.scanners.PhotoScanner) {
+            return scannedCache.foundPhotoPath(path);
+        }
         return scannedCache.foundPath(path);
     }
 }

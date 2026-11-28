@@ -12,6 +12,8 @@ import java.util.UUID;
 public interface StreamTokenRepository extends CrudRepository<StreamTokenEntity, UUID> {
     Optional<StreamTokenEntity> findByToken(UUID token);
 
+    java.util.List<StreamTokenEntity> findByUserEntityAndDeviceIdAndBackupTrue(app.ister.core.entity.UserEntity userEntity, String deviceId);
+
     @Modifying
     @Query("DELETE FROM StreamTokenEntity s WHERE s.expiresAt < :cutoff")
     void deleteByExpiresAtBefore(Instant cutoff);

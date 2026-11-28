@@ -9,6 +9,7 @@ import app.ister.disk.scanner.scanners.GameScanner;
 import app.ister.disk.scanner.scanners.ImageScanner;
 import app.ister.disk.scanner.scanners.MediaFileScanner;
 import app.ister.disk.scanner.scanners.NfoScanner;
+import app.ister.disk.scanner.scanners.PhotoScanner;
 import app.ister.disk.scanner.scanners.Scanner;
 import app.ister.disk.scanner.scanners.SubtitleScanner;
 
@@ -27,7 +28,15 @@ public record Scanners(
         AudioScanner audio,
         EpubScanner epub,
         ComicScanner comic,
-        GameScanner game) {
+        GameScanner game,
+        PhotoScanner photo) {
+
+    /** Without a photo scanner: for the tests that predate PHOTO libraries. */
+    @SuppressWarnings("java:S107") // one parameter per scanner
+    public Scanners(MediaFileScanner mediaFile, ImageScanner image, NfoScanner nfo, SubtitleScanner subtitle,
+                    AudioScanner audio, EpubScanner epub, ComicScanner comic, GameScanner game) {
+        this(mediaFile, image, nfo, subtitle, audio, epub, comic, game, null);
+    }
 
     public List<Scanner> forLibrary(LibraryType libraryType) {
         if (libraryType == LibraryType.MUSIC) {
@@ -42,13 +51,18 @@ public record Scanners(
         if (libraryType == LibraryType.GAME) {
             return List.of(game, image);
         }
+        if (libraryType == LibraryType.PHOTO) {
+            // Only the photo scanner: a jpg here is a photo, never artwork, and a video is a
+            // photo-library video, never a movie.
+            return photo == null ? List.of() : List.of(photo);
+        }
         return List.of(mediaFile, image, nfo, subtitle);
     }
 
     /** Music, book, comic and game paths are parsed relative to the library root, so their scanners need the directory. */
     public static boolean directoryScoped(LibraryType libraryType) {
         return libraryType == LibraryType.MUSIC || libraryType == LibraryType.BOOK || libraryType == LibraryType.COMIC
-                || libraryType == LibraryType.GAME;
+                || libraryType == LibraryType.GAME || libraryType == LibraryType.PHOTO;
     }
 
     public static LibraryType libraryTypeOf(DirectoryEntity directoryEntity) {
@@ -64,6 +78,7 @@ public record Scanners(
             case EpubScanner s -> s.analyzable(path, regularFile, directoryEntity);
             case ComicScanner s -> s.analyzable(path, regularFile, directoryEntity);
             case GameScanner s -> s.analyzable(path, regularFile, directoryEntity);
+            case PhotoScanner s -> s.analyzable(path, regularFile, directoryEntity);
             case ImageScanner s -> s.analyzable(path, regularFile, size, directoryEntity);
             case NfoScanner s -> s.analyzable(path, regularFile, size, directoryEntity);
             default -> scanner.analyzable(path, regularFile, size);

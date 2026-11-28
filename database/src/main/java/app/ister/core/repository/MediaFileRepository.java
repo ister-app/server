@@ -82,4 +82,13 @@ public interface MediaFileRepository extends CrudRepository<MediaFileEntity, UUI
     @Modifying
     @Query("UPDATE MediaFileEntity m SET m.movieEntity = :target WHERE m.movieEntity = :source")
     int moveToMovie(@Param("source") MovieEntity source, @Param("target") MovieEntity target);
+
+    /** The video (or live photo clip) row of a photo asset. */
+    Optional<MediaFileEntity> findFirstByPhotoAssetEntityId(UUID photoAssetEntityId);
+
+    List<MediaFileEntity> findByPhotoAssetEntityIdIn(Collection<UUID> photoAssetEntityIds);
+
+    /** The photo asset a media file belongs to; empty for every non-photo media file. */
+    @Query("SELECT m.photoAssetEntityId FROM MediaFileEntity m WHERE m.id = :id AND m.photoAssetEntityId IS NOT NULL")
+    Optional<UUID> findPhotoAssetIdById(@Param("id") UUID id);
 }

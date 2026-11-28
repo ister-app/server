@@ -849,6 +849,7 @@ public class PlayQueueService {
                     case PODCAST -> throw new IllegalArgumentException("Podcast libraries cannot be shuffled; play a single podcast instead");
                     case COMIC -> throw new IllegalArgumentException("Comic libraries cannot be played; comics are read, not streamed");
                     case GAME -> throw new IllegalArgumentException("Game libraries cannot be played; games run on the client");
+                    case PHOTO -> throw new IllegalArgumentException("Photo libraries cannot be played; photos are viewed, not queued");
                 };
             }
         };

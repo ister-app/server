@@ -34,6 +34,7 @@ public class DeviceService {
 
     private final DeviceRepository deviceRepository;
     private final UserService userService;
+    private final StreamTokenService streamTokenService;
 
     /**
      * Registers (or refreshes) the caller's device. On an existing row the user-chosen name is
@@ -96,6 +97,8 @@ public class DeviceService {
         UserEntity user = userService.getOrCreateUser(authentication);
         Optional<DeviceEntity> device = deviceRepository.findByUserEntityIdAndDeviceId(user.getId(), deviceId);
         device.ifPresent(deviceRepository::delete);
+        // A removed device must not keep uploading photos with the backup token it was given.
+        streamTokenService.revokeBackupTokens(user, deviceId.toString());
         return device.isPresent();
     }
 

@@ -169,6 +169,21 @@ The per-user save cloud of GAME libraries (see [Libraries and media layout](04-l
 | `GAMES_ACHIEVEMENT_ICON_MAX_BYTES` | `512KB` | largest achievement icon a client may upload |
 | `app.ister.worker.ludusavi.manifest-url` | the Ludusavi manifest on GitHub | where PC/Steam save locations come from; cached in the cache directory under `ludusavi/`, refreshed every `refresh-hours` (`168`); `enabled: false` turns the lookup off |
 
+## Photos
+
+Photo libraries: uploads by users, the trash, and the optional map and place names. All settings
+and what they do are in [Photos](12-photos.md).
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `PHOTOS_TRASH_RETENTION` | `30d` | how long a trashed photo can be restored before its file is deleted |
+| `PHOTOS_UPLOAD_DIRECTORY` | first photo directory | the directory uploads land in |
+| `PHOTOS_UPLOAD_MAX_BYTES` | `20GB` | largest single photo or video a user may upload |
+| `PHOTOS_BACKUP_TOKEN_TTL` | `365d` | lifetime of a device's unused backup token |
+| `PHOTOS_SCAN_INTERVAL` | `PT0S` (off) | periodic rescan of photo directories |
+| `PHOTOS_GEOCODER_URL` | empty | Photon-compatible geocoder for place names; empty = no coordinate leaves the server |
+| `PHOTOS_MAP_TILE_URL` | empty | raster tile template for the players' map; empty = no map |
+
 ## External metadata endpoints
 
 Every external service the server calls is a property whose default is the real service, so you

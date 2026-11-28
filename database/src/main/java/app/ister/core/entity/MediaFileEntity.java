@@ -55,6 +55,11 @@ public class MediaFileEntity extends FileFromPathEntity {
     @ManyToOne(optional = true)
     private GameEntity gameEntity;
 
+    /** Set for a video (or the clip of a live photo) in a PHOTO library. */
+    @Setter
+    @Column(name = "photo_asset_entity_id")
+    private java.util.UUID photoAssetEntityId;
+
     /**
      * Whether this is the file the client launches; false for the companions of a multi-file ROM
      * set (the .bin tracks of a .cue), which are downloaded with the game but never launched.

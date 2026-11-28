@@ -46,6 +46,40 @@ public class StreamTokenService {
         }
     }
 
+    /**
+     * The backup token of one device of one user, valid for {@code ttl}. A device has one: asking
+     * again replaces the old token, so a re-installed app does not leave a usable token behind.
+     */
+    @Transactional
+    @SuppressWarnings("java:S3252")
+    public StreamTokenEntity createBackupToken(UserEntity userEntity, String deviceId, java.time.Duration ttl) {
+        streamTokenRepository.deleteAll(streamTokenRepository.findByUserEntityAndDeviceIdAndBackupTrue(userEntity, deviceId));
+        return streamTokenRepository.save(StreamTokenEntity.builder()
+                .userEntity(userEntity)
+                .token(UUID.randomUUID())
+                .expiresAt(Instant.now().plus(ttl))
+                .backup(true)
+                .deviceId(deviceId)
+                .build());
+    }
+
+    /** Pushes a backup token's expiry out again: it only dies when the device stops using it. */
+    @Transactional
+    public void extendBackupToken(String tokenStr, java.time.Duration ttl) {
+        validateStreamToken(tokenStr).filter(StreamTokenEntity::isBackup).ifPresent(entity -> {
+            Instant wanted = Instant.now().plus(ttl);
+            if (entity.getExpiresAt().isBefore(wanted.minus(1, ChronoUnit.DAYS))) {
+                entity.setExpiresAt(wanted);
+                streamTokenRepository.save(entity);
+            }
+        });
+    }
+
+    @Transactional
+    public void revokeBackupTokens(UserEntity userEntity, String deviceId) {
+        streamTokenRepository.deleteAll(streamTokenRepository.findByUserEntityAndDeviceIdAndBackupTrue(userEntity, deviceId));
+    }
+
     public Optional<UserEntity> validateToken(String tokenStr) {
         return validateStreamToken(tokenStr).map(StreamTokenEntity::getUserEntity);
     }

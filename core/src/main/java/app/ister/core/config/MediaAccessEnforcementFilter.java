@@ -3,6 +3,7 @@ package app.ister.core.config;
 import app.ister.core.entity.LibraryEntity;
 import app.ister.core.service.LibraryAccessService;
 import app.ister.core.service.MediaLibraryResolver;
+import app.ister.core.service.PhotoAccessService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,7 +22,7 @@ import java.util.UUID;
 /**
  * Enforces library visibility on the id-addressed media endpoints ({@code /hls/{mediaFileId}},
  * {@code /epub/{mediaFileId}}, {@code /comic/{mediaFileId}}, {@code /game/{gameId}},
- * {@code /images/{imageId}/download}).
+ * {@code /images/{imageId}/download}) and per-photo visibility on {@code /photo/{assetId}}.
  * Authentication (bearer or stream token) has already happened earlier in the chain; this filter
  * only decides whether the authenticated user may see the library the resource belongs to.
  * A denied resource answers 404, indistinguishable from a resource that does not exist.
@@ -38,8 +39,13 @@ public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
     @SuppressWarnings("java:S1075")
     private static final String IMAGE_PATH = "/images/";
 
+    /** {@code /photo/{assetId}/...}: photos are owned per user, so the library alone does not decide. */
+    @SuppressWarnings("java:S1075")
+    private static final String PHOTO_PATH = "/photo/";
+
     private final MediaLibraryResolver mediaLibraryResolver;
     private final LibraryAccessService libraryAccessService;
+    private final PhotoAccessService photoAccessService;
     private final String pathPrefix;
 
     @Override
@@ -63,8 +69,17 @@ public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
         if (id.isEmpty()) {
             return true; // malformed id: let the controller answer its usual 400/404
         }
+        if (path.startsWith(pathPrefix + PHOTO_PATH)) {
+            return photoAccessService.canView(id.get(), authentication);
+        }
         Optional<LibraryEntity> library;
         if (isMediaFilePath(path)) {
+            // A video of a photo library streams through /hls like any other, but who may see it
+            // is the photo's question, not the library's.
+            Optional<Boolean> photoVideo = photoAccessService.canViewMediaFile(id.get(), authentication);
+            if (photoVideo.isPresent()) {
+                return photoVideo.get();
+            }
             library = mediaLibraryResolver.ofMediaFileId(id.get());
         } else if (isGamePath(path)) {
             library = mediaLibraryResolver.ofGameId(id.get());
@@ -104,6 +119,7 @@ public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !isMediaFilePath(path) && !isGamePath(path) && !path.startsWith(pathPrefix + IMAGE_PATH);
+        return !isMediaFilePath(path) && !isGamePath(path) && !path.startsWith(pathPrefix + IMAGE_PATH)
+                && !path.startsWith(pathPrefix + PHOTO_PATH);
     }
 }

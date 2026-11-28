@@ -6,6 +6,7 @@ import app.ister.core.enums.DirectoryType;
 import app.ister.core.entity.MediaFileEntity;
 import app.ister.core.repository.DirectoryRepository;
 import app.ister.core.repository.GameSaveRepository;
+import app.ister.core.repository.PhotoAssetRepository;
 import app.ister.core.repository.ImageRepository;
 import app.ister.core.repository.MediaFileRepository;
 import app.ister.core.repository.MediaFileStreamRepository;
@@ -48,6 +49,7 @@ public class CacheCleanupScheduler {
     private final MediaFileStreamRepository mediaFileStreamRepository;
     private final WatchStatusRepository watchStatusRepository;
     private final GameSaveRepository gameSaveRepository;
+    private final PhotoAssetRepository photoAssetRepository;
     private final CacheCleanupService cacheCleanupService;
     private final CacheDirectoryResolver cacheDirectoryResolver;
     private final FileAccess fileAccess;
@@ -60,7 +62,7 @@ public class CacheCleanupScheduler {
     public CacheCleanupScheduler(NodeService nodeService, DirectoryRepository directoryRepository,
                                  ImageRepository imageRepository, MediaFileRepository mediaFileRepository,
                                  MediaFileStreamRepository mediaFileStreamRepository, WatchStatusRepository watchStatusRepository,
-                                 GameSaveRepository gameSaveRepository, CacheCleanupService cacheCleanupService, CacheDirectoryResolver cacheDirectoryResolver,
+                                 GameSaveRepository gameSaveRepository, PhotoAssetRepository photoAssetRepository, CacheCleanupService cacheCleanupService, CacheDirectoryResolver cacheDirectoryResolver,
                                  FileAccess fileAccess, PlatformTransactionManager transactionManager) {
         this.nodeService = nodeService;
         this.directoryRepository = directoryRepository;
@@ -69,6 +71,7 @@ public class CacheCleanupScheduler {
         this.mediaFileStreamRepository = mediaFileStreamRepository;
         this.watchStatusRepository = watchStatusRepository;
         this.gameSaveRepository = gameSaveRepository;
+        this.photoAssetRepository = photoAssetRepository;
         this.cacheCleanupService = cacheCleanupService;
         this.cacheDirectoryResolver = cacheDirectoryResolver;
         this.fileAccess = fileAccess;
@@ -126,6 +129,8 @@ public class CacheCleanupScheduler {
         referenced.addAll(mediaFileRepository.findPathsByDirectoryEntityId(cacheDir.getId()));
         // Game save snapshots (GameSaveService) live on the cache directory too.
         referenced.addAll(gameSaveRepository.findStoredPathsByCacheDirectoryEntityId(cacheDir.getId()));
+        // The stored previews of photos (HandlePhotoFileFound) live here as well.
+        referenced.addAll(photoAssetRepository.findPreviewPathsByPreviewDirectoryEntityId(cacheDir.getId()));
         String prefix = cacheDir.getPath();
         // The worker's cached Ludusavi save-location manifest has no row (LudusaviManifestService.CACHE_KEY).
         referenced.add(PathStrings.join(prefix, "ludusavi/manifest.yaml"));
