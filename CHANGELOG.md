@@ -1,5 +1,24 @@
 # Changelog
 
+## server v6.1.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.1.0` |
+| `ghcr.io/ister-app/migrations` | `6.1.0` |
+
+### Features
+
+- feat(photos): photo libraries with per-user ownership, phone backup and shared albums ([`fc2c2184`](https://github.com/ister-app/server/commit/fc2c2184))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.1.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.0.3...v6.1.0
+
 ## server v6.0.3
 
 | Image | Tag |
