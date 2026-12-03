@@ -241,6 +241,33 @@ class HlsSeekPassFfmpegTest {
                 "every source frame must decode from the assembled stream");
     }
 
+    /**
+     * A stream copy runs far ahead of the 100 ms in which its segments are collected: by the time
+     * it is told to stop at the segment that was already there, FFmpeg is dozens of segments
+     * further. It must be gone before its work directory is removed, or it keeps writing into the
+     * directory that is being deleted. That race was seen in production (a work dir with four
+     * segments left) and does not show on a fast local disk, so this test guards the outcome
+     * without being able to provoke the cause.
+     */
+    @Test
+    void aFastCopyPassThatIsStoppedLeavesNoWorkDirBehind() throws IOException {
+        Path src = matroska();
+        int count = service.gridFor(src.toString(), StreamRole.audio(1)).segmentCount();
+        String prefix = "seg_audio_1_copy_";
+
+        for (int round = 0; round < 5; round++) {
+            Path dir = Files.createDirectories(fromHalfway.resolve("round" + round));
+            service.startAudioPass(src.toString(), dir, 1, AudioQuality.COPY, "ac3", false, from(HALFWAY));
+            service.startAudioPass(src.toString(), dir, 1, AudioQuality.COPY, "ac3", false, from(0));
+
+            assertEquals(count, FfmpegTestMedia.segments(dir, prefix).size());
+            try (var leftovers = Files.list(dir)) {
+                assertTrue(leftovers.noneMatch(p -> p.getFileName().toString().startsWith(PassWorkDir.DIR_PREFIX)),
+                        "no work dir may outlive its pass (round " + round + ")");
+            }
+        }
+    }
+
     @Test
     void aTenBitSourceIsTranscodedToEightBit() {
         // The master playlist announces plain High profile; a High 10 stream under that label

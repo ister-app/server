@@ -1309,38 +1309,58 @@ public class HlsTranscodeService {
                         verified = true;
                     }
                     if (!more) {
-                        future.forceStop();
+                        stopAndWait(future);
                         return false;
                     }
                     if (abandoned.getAsBoolean()) {
                         log.debug("Stopping {}: its viewer moved to another part of the file", what);
-                        future.forceStop();
+                        stopAndWait(future);
                         return false;
                     }
                     long now = System.currentTimeMillis();
                     if (now >= overallDeadline) {
-                        future.forceStop();
+                        stopAndWait(future);
                         throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + what);
                     }
                     if (now >= stallDeadline && !work.hasOutput()) {
-                        future.forceStop();
+                        stopAndWait(future);
                         throw new IllegalStateException(
                                 "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + what);
                     }
                 }
             }
         } catch (PassTimingException e) {
-            future.forceStop();
+            stopAndWait(future);
             throw e;
         } catch (IOException e) {
-            future.forceStop();
+            stopAndWait(future);
             throw new IllegalStateException("Could not deliver segments of " + what, e);
         } catch (java.util.concurrent.ExecutionException e) {
             throw new IllegalStateException("FFmpeg failed: " + what, e.getCause());
         } catch (InterruptedException e) {
-            future.forceStop();
+            stopAndWait(future);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted during FFmpeg run: " + what, e);
+        }
+    }
+
+    /** How long a stopped FFmpeg gets to be gone before its work directory is removed regardless. */
+    private static final long STOP_WAIT_SECONDS = 10;
+
+    /**
+     * Stops FFmpeg and waits until it is gone. The caller removes the pass's work directory next:
+     * a process that is still alive then logs "Failed to open segment" for the file it wanted to
+     * start, and whatever it writes during the removal keeps the directory from being deleted.
+     */
+    private static void stopAndWait(com.github.kokorin.jaffree.ffmpeg.FFmpegResultFuture future) {
+        future.forceStop();
+        try {
+            future.get(STOP_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
+                 | java.util.concurrent.CancellationException _) {
+            // stopped, which is what was asked for; or it would not die, and the caller moves on
         }
     }
 
