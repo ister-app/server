@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -123,6 +124,21 @@ public class HlsService {
     @Value("${app.ister.server.tmp-dir}")
     private String tmpDir;
 
+    /** How long a viewer waits for a running pass to reach their segment before one is started right there. */
+    @Value("${app.ister.transcoder.hls.seek-wait-seconds:8}")
+    private long seekWaitSeconds = 8;
+
+    @Value("${app.ister.server.hls.segment-timeout-ms:60000}")
+    private long segmentTimeoutMs = 60000;
+
+    /** One planner per rendition: which passes this node asked for, and how fast their segments arrive. */
+    private final java.util.concurrent.ConcurrentHashMap<String, RangePlanner> planners =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final long SEGMENT_POLL_MS = 100;
+    private static final long DECISION_INTERVAL_MS = 2000;
+    private static final long SHARED_SYNC_INTERVAL_MS = 500;
+
     @Value("${app.ister.server.hls.master-playlist-timeout-ms:120000}")
     private long masterPlaylistTimeoutMs;
 
@@ -133,7 +149,7 @@ public class HlsService {
     private final ConcurrentHashMap<Path, Object> binaryGenerationLocks = new ConcurrentHashMap<>();
 
     /** What a pre-transcode of one media file asked for, so its remaining passes can be resumed. */
-    private record PreTranscodeRequest(boolean direct, boolean transcode, PassFilter filter) {
+    private record PreTranscodeRequest(boolean direct, boolean transcode, PassFilter filter, Long resumeMilliseconds) {
     }
 
     /** The pre-transcode request per file being warmed up; removed once every pass is done. */
@@ -307,11 +323,21 @@ public class HlsService {
         Path cacheDirPath = cacheDir(data.getMediaFileId());
         String segmentPrefix;
         Runnable passStarter;
+        boolean video = PASS_CATEGORY_VIDEO.equals(data.getPassCategory());
+        // Whoever asked could not know for sure whether this file can be entered halfway; a
+        // pass that will start at zero anyway must also be registered as the pass from zero,
+        // or two viewers at different positions would each get their own.
+        HlsTranscodeService.PassRange range =
+                transcodeService.mayStartHalfway(mediaFilePath, cacheDirPath, !video)
+                        ? HlsTranscodeService.PassRange.of(data.getStartSegment(), data.getEndSegment())
+                        : HlsTranscodeService.PassRange.whole();
+        String passKey = HlsTranscodeService.passKeyFor(
+                HlsTranscodeService.renditionOf(data.getPassKey()), range.start());
 
-        if (PASS_CATEGORY_VIDEO.equals(data.getPassCategory())) {
+        if (video) {
             VideoQuality vq = VideoQuality.fromLabel(data.getQualityLabel());
             segmentPrefix = SEG_VIDEO_PREFIX + data.getQualityLabel() + "_";
-            passStarter = () -> transcodeService.startVideoPass(mediaFilePath, cacheDirPath, vq, background);
+            passStarter = () -> transcodeService.startVideoPass(mediaFilePath, cacheDirPath, vq, background, range);
         } else {
             AudioQuality aq = AudioQuality.fromLabel(data.getQualityLabel());
             int audioStreamIndex = data.getAudioStreamIndex();
@@ -322,15 +348,15 @@ public class HlsService {
                     .findFirst()
                     .orElse("");
             passStarter = () -> transcodeService.startAudioPass(mediaFilePath, cacheDirPath,
-                    audioStreamIndex, aq, sourceCodec, background);
+                    audioStreamIndex, aq, sourceCodec, background, range);
         }
 
-        transcodeService.ensurePassStarted(data.getPassKey(), passStarter, background);
+        transcodeService.ensurePassStarted(passKey, passStarter, background);
 
         if (target.isPresent()) {
             SegmentUploadCoordinator.UploadTarget uploadTarget = target.get();
             UUID mediaFileId = data.getMediaFileId();
-            CompletableFuture<Void> passFuture = transcodeService.getActiveFuture(data.getPassKey());
+            CompletableFuture<Void> passFuture = transcodeService.getActiveFuture(passKey);
             uploads.watch(cacheDirPath, segmentPrefix, uploadTarget, mediaFileId, passFuture);
         }
     }
@@ -345,7 +371,7 @@ public class HlsService {
      */
     @Transactional(readOnly = true)
     public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode) {
-        startPasses(mediaFileId, direct, transcode, PassFilter.none());
+        startPasses(mediaFileId, direct, transcode, PassFilter.none(), null);
     }
 
     /**
@@ -353,12 +379,23 @@ public class HlsService {
      */
     @Transactional(readOnly = true)
     public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter) {
-        startPasses(mediaFileId, direct, transcode, filter);
+        startPasses(mediaFileId, direct, transcode, filter, null);
     }
 
-    private void startPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter) {
+    /**
+     * @param resumeMilliseconds where the viewer will pick the file up, or null. The passes begin at
+     *                           that segment; what lies before it is filled in once they are through.
+     */
+    @Transactional(readOnly = true)
+    public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter,
+                               Long resumeMilliseconds) {
+        startPasses(mediaFileId, direct, transcode, filter, resumeMilliseconds);
+    }
+
+    private void startPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter,
+                             Long resumeMilliseconds) {
         MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
-        PreTranscodeRequest request = new PreTranscodeRequest(direct, transcode, filter);
+        PreTranscodeRequest request = new PreTranscodeRequest(direct, transcode, filter, resumeMilliseconds);
         preTranscodeRequests.put(mediaFileId, request);
         pendingPasses(mediaFileId, mediaFile, request).forEach(pass -> doStartPass(pass, mediaFile));
     }
@@ -414,7 +451,7 @@ public class HlsService {
                 .anyMatch(HlsPlaylistBuilder::isRealVideoStream);
         for (int i = 0; hasVideo && i < videoQualities.length; i++) {
             if (includeQuality[i] && !exceedsQualityCap(videoQualities[i], filter)) {
-                pendingVideoPass(mediaFileId, inputPath, videoQualities[i]).ifPresent(pending::add);
+                pendingVideoPass(mediaFileId, inputPath, videoQualities[i], request.resumeMilliseconds()).ifPresent(pending::add);
             }
         }
 
@@ -423,7 +460,8 @@ public class HlsService {
             if (includeQuality[qi] && producesAudioPass(aq, filter)) {
                 String qualityLabel = aq.getLabel();
                 for (MediaFileStreamEntity audioStream : audioStreams) {
-                    pendingAudioPass(mediaFileId, inputPath, qualityLabel, audioStream.getStreamIndex()).ifPresent(pending::add);
+                    pendingAudioPass(mediaFileId, inputPath, qualityLabel, audioStream.getStreamIndex(),
+                            request.resumeMilliseconds()).ifPresent(pending::add);
                 }
             }
         }
@@ -464,9 +502,14 @@ public class HlsService {
         return preferred.isEmpty() ? List.of(audioStreams.getFirst()) : preferred;
     }
 
-    private Optional<TranscodePassRequestedData> pendingVideoPass(UUID mediaFileId, String inputPath, VideoQuality vq) {
+    private Optional<TranscodePassRequestedData> pendingVideoPass(UUID mediaFileId, String inputPath, VideoQuality vq,
+                                                                  Long resumeMilliseconds) {
         String qualityLabel = vq.getLabel();
-        String passKey = mediaFileId + "_video_" + qualityLabel;
+        Integer startSegment = resumeSegment(mediaFileId, inputPath,
+                vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode(),
+                SEG_VIDEO_PREFIX + qualityLabel + "_", resumeMilliseconds);
+        String passKey = HlsTranscodeService.passKeyFor(mediaFileId + "_video_" + qualityLabel,
+                startSegment == null ? 0 : startSegment);
         if (transcodeService.isPassActive(passKey) || transcodeService.hasCompletedPass(passKey)) return Optional.empty();
         if (transcodeService.hasDoneMarker(cacheDir(mediaFileId), SEG_VIDEO_PREFIX + qualityLabel + "_")) {
             log.debug("Skipping video pass for {} quality={} — pass already completed on disk", mediaFileId, qualityLabel);
@@ -479,14 +522,19 @@ public class HlsService {
                 .mediaFilePath(inputPath)
                 .passCategory(PASS_CATEGORY_VIDEO)
                 .qualityLabel(qualityLabel)
+                .startSegment(startSegment)
                 .background(true)
                 .requestingNodeUrl(uploads.requesterOf(mediaFileId))
                 .build());
     }
 
     private Optional<TranscodePassRequestedData> pendingAudioPass(UUID mediaFileId, String inputPath,
-                                                                  String qualityLabel, int streamIdx) {
-        String passKey = mediaFileId + "_audio_" + streamIdx + "_" + qualityLabel;
+                                                                  String qualityLabel, int streamIdx,
+                                                                  Long resumeMilliseconds) {
+        Integer startSegment = resumeSegment(mediaFileId, inputPath, StreamRole.audio(streamIdx),
+                SEG_AUDIO_PREFIX + streamIdx + "_" + qualityLabel + "_", resumeMilliseconds);
+        String passKey = HlsTranscodeService.passKeyFor(mediaFileId + "_audio_" + streamIdx + "_" + qualityLabel,
+                startSegment == null ? 0 : startSegment);
         if (transcodeService.isPassActive(passKey) || transcodeService.hasCompletedPass(passKey)) return Optional.empty();
         if (transcodeService.hasDoneMarker(cacheDir(mediaFileId), SEG_AUDIO_PREFIX + streamIdx + "_" + qualityLabel + "_")) {
             log.debug("Skipping audio pass for {} streamIdx={} quality={} — pass already completed on disk", mediaFileId, streamIdx, qualityLabel);
@@ -500,6 +548,7 @@ public class HlsService {
                 .passCategory(PASS_CATEGORY_AUDIO)
                 .qualityLabel(qualityLabel)
                 .audioStreamIndex(streamIdx)
+                .startSegment(startSegment)
                 .background(true)
                 .requestingNodeUrl(uploads.requesterOf(mediaFileId))
                 .build());
@@ -529,9 +578,44 @@ public class HlsService {
         SegmentGrid grid = transcodeService.gridFor(ctx.filePath(),
                 HlsPlaylistBuilder.roleOf(streamFilename));
         Files.createDirectories(cacheFile.getParent());
-        String content = playlistBuilder.buildStreamPlaylist(streamFilename, grid.starts(), grid.end());
+        String content = seekTagged(ctx.filePath(), cacheFile,
+                playlistBuilder.buildStreamPlaylist(streamFilename, grid.starts(), grid.end()));
+        retireOlderGeneration(mediaFileId, cacheFile);
         writePlaylistAtomically(cacheFile, content);
         return content;
+    }
+
+    /**
+     * The segment a pre-transcode pass should begin at so that the part the viewer is about to
+     * watch comes first: the one holding the resume position, as long as something from there on
+     * is still missing. Null — begin at the first missing segment — once that part is complete,
+     * which is how the stretch before the resume position gets its turn.
+     */
+    private Integer resumeSegment(UUID mediaFileId, String inputPath, StreamRole role, String segmentPrefix,
+                                  Long resumeMilliseconds) {
+        if (resumeMilliseconds == null || resumeMilliseconds <= 0) {
+            return null;
+        }
+        Path cacheDir = cacheDir(mediaFileId);
+        if (!transcodeService.mayStartHalfway(inputPath, cacheDir, role.kind() == StreamRole.Kind.AUDIO)) {
+            return null;
+        }
+        List<Double> starts = transcodeService.gridFor(inputPath, role).starts();
+        double resumeSeconds = resumeMilliseconds / 1000.0;
+        int segment = 0;
+        while (segment + 1 < starts.size() && starts.get(segment + 1) <= resumeSeconds) {
+            segment++;
+        }
+        if (segment == 0) {
+            return null;
+        }
+        Set<Integer> existing = transcodeService.existingSegments(cacheDir, segmentPrefix);
+        for (int i = segment; i < starts.size(); i++) {
+            if (!existing.contains(i)) {
+                return segment;
+            }
+        }
+        return null;
     }
 
     /**
@@ -542,19 +626,11 @@ public class HlsService {
      */
     public Path getVideoSegment(UUID mediaFileId, String segmentFilename) throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(segmentFilename);
-
-        Path stable = transcodeService.stableSegmentOrNull(cacheFile);
-        if (stable != null) return stable;
-        Files.createDirectories(cacheFile.getParent());
         String[] parts = segmentFilename.replace(".ts", "").split("_");
         String qualityLabel = parts[2];
-        String passKey = mediaFileId + "_video_" + qualityLabel;
         String segmentPrefix = SEG_VIDEO_PREFIX + qualityLabel + "_";
-        sharedTmp.syncSegmentFromShared(mediaFileId, cacheFile, segmentPrefix);
-        Path completed = completedSegmentOrNull(mediaFileId, cacheFile, segmentPrefix);
-        if (completed != null) return completed;
-        requestPassIfNeeded(mediaFileId, passKey, PASS_CATEGORY_VIDEO, qualityLabel, null);
-        return sharedTmp.waitForSegment(mediaFileId, cacheFile, passKey, segmentPrefix);
+        return segmentOrWait(mediaFileId, cacheFile, mediaFileId + "_video_" + qualityLabel, segmentPrefix,
+                segmentIndex(parts), PASS_CATEGORY_VIDEO, qualityLabel, null);
     }
 
     /**
@@ -598,55 +674,101 @@ public class HlsService {
         }
 
         // Transcoded: seg_audio_{streamIdx}_{bitrate}_{%05d}.ts
-        Path stable = transcodeService.stableSegmentOrNull(cacheFile);
-        if (stable != null) return stable;
-        Files.createDirectories(cacheFile.getParent());
         int streamIdx = Integer.parseInt(parts[2]);
         String bitrateLabel = parts[3];
-        String passKey = mediaFileId + "_audio_" + streamIdx + "_" + bitrateLabel;
         String segmentPrefix = SEG_AUDIO_PREFIX + streamIdx + "_" + bitrateLabel + "_";
-        sharedTmp.syncSegmentFromShared(mediaFileId, cacheFile, segmentPrefix);
-        Path completed = completedSegmentOrNull(mediaFileId, cacheFile, segmentPrefix);
-        if (completed != null) return completed;
-        requestPassIfNeeded(mediaFileId, passKey, PASS_CATEGORY_AUDIO, bitrateLabel, streamIdx);
-        return sharedTmp.waitForSegment(mediaFileId, cacheFile, passKey, segmentPrefix);
+        return segmentOrWait(mediaFileId, cacheFile, mediaFileId + "_audio_" + streamIdx + "_" + bitrateLabel,
+                segmentPrefix, segmentIndex(parts), PASS_CATEGORY_AUDIO, bitrateLabel, streamIdx);
+    }
+
+    private static int segmentIndex(String[] nameParts) {
+        try {
+            return Integer.parseInt(nameParts[nameParts.length - 1]);
+        } catch (NumberFormatException _) {
+            return 0;
+        }
     }
 
     /**
-     * Fast cache-hit for a fully pre-transcoded pass. When a pass wrote its done marker
-     * (see {@link HlsTranscodeService#writeDoneMarker}) every segment it produced is final, so
-     * the requested segment can be served straight from disk — without waiting on the
-     * size-stability window, and crucially without re-triggering a whole-file pass because the
-     * in-memory pass record is gone (e.g. after a restart, or once the completed future was
-     * evicted). Without this, playback ignores the done marker the pre-transcoder wrote and
-     * needlessly re-encodes a file that is already complete on disk.
+     * Serves a segment, or waits for it — and decides what it waits <i>for</i>.
+     * <p>
+     * A segment in the cache directory is whole (it only gets there by an atomic move), so a
+     * hit is served at once. On a miss {@link RangePlanner} either finds a pass that will be at
+     * this segment within {@code seek-wait-seconds}, or a pass that begins at this segment is
+     * requested: that is what lets a viewer resume at minute sixty without waiting for the
+     * first hour to be encoded. The decision is taken again every couple of seconds, so a pass
+     * that died, or that was stopped because its range ended just short of here, is replaced.
      *
-     * @return the segment path when its pass completed on disk and the file is present; else {@code null}
+     * @param rendition        {@code <mediaFileId>_video_<label>} / {@code <mediaFileId>_audio_<idx>_<label>}
+     * @param audioStreamIndex audio stream index, or {@code null} for video
      */
-    private Path completedSegmentOrNull(UUID mediaFileId, Path cacheFile, String segmentPrefix) throws IOException {
-        if (!transcodeService.hasDoneMarker(cacheDir(mediaFileId), segmentPrefix)) {
-            return null;
+    @SuppressWarnings("java:S107") // one request, described once
+    private Path segmentOrWait(UUID mediaFileId, Path cacheFile, String rendition, String segmentPrefix, int index,
+                               String passCategory, String qualityLabel, Integer audioStreamIndex) throws IOException {
+        Path cacheDir = cacheDir(mediaFileId);
+        transcodeService.touchDemand(cacheDir, segmentPrefix, index);
+        Path stable = transcodeService.stableSegmentOrNull(cacheFile);
+        if (stable != null) return stable;
+        Files.createDirectories(cacheDir);
+
+        RangePlanner planner = planners.computeIfAbsent(rendition, _ -> new RangePlanner());
+        long deadline = System.currentTimeMillis() + segmentTimeoutMs;
+        long nextDecision = 0;
+        long nextSync = 0;
+        String waitingOn = null;
+        while (true) {
+            long now = System.currentTimeMillis();
+            if (now >= nextSync) {
+                sharedTmp.syncSegmentFromShared(mediaFileId, cacheFile, segmentPrefix);
+                nextSync = now + SHARED_SYNC_INTERVAL_MS;
+            }
+            stable = transcodeService.stableSegmentOrNull(cacheFile);
+            if (stable != null) return stable;
+            if (transcodeService.hasDoneMarker(cacheDir, segmentPrefix)) {
+                if (!transcodeService.advertises(cacheDir, segmentPrefix, index)) {
+                    // The rendition is complete and this segment is not part of it: the stream
+                    // ended earlier than the playlist the player holds (an older copy) says.
+                    throw new SegmentUnavailableException("Segment not produced by FFmpeg pass: " + cacheFile);
+                }
+                // Marked complete, yet a segment of it is gone: it has to be produced again.
+                transcodeService.withdrawDoneMarker(cacheDir, segmentPrefix);
+            }
+            if (waitingOn != null && transcodeService.hasFailedPass(waitingOn)) {
+                throw new IOException("FFmpeg pass failed for: " + waitingOn);
+            }
+            if (now >= deadline) {
+                throw new IOException("Timeout waiting for HLS segment: " + cacheFile);
+            }
+            if (now >= nextDecision) {
+                nextDecision = now + DECISION_INTERVAL_MS;
+                RangePlanner.Decision decision = planner.decide(index,
+                        new java.util.TreeSet<>(transcodeService.existingSegments(cacheDir, segmentPrefix)), now,
+                        transcodeService.playlistAllowsSeek(cacheDir, segmentPrefix), seekWaitSeconds * 1000L,
+                        transcodeService.activeStarts(rendition));
+                waitingOn = HlsTranscodeService.passKeyFor(rendition, decision.start());
+                if (transcodeService.hasFailedPass(waitingOn)) {
+                    // A pass that failed here is not retried on every request of every viewer.
+                    throw new IOException("FFmpeg pass failed for: " + waitingOn);
+                }
+                if (decision.request()) {
+                    requestPass(mediaFileId, waitingOn, passCategory, qualityLabel, audioStreamIndex, decision);
+                }
+            }
+            try {
+                Thread.sleep(Math.clamp(deadline - now, 10, SEGMENT_POLL_MS));
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while waiting for segment");
+            }
         }
-        if (Files.exists(cacheFile) && Files.size(cacheFile) > 0) {
-            Files.setLastModifiedTime(cacheFile, FileTime.fromMillis(System.currentTimeMillis()));
-            return cacheFile;
-        }
-        return null;
     }
 
     /**
-     * Sends a {@code TRANSCODE_PASS_REQUESTED} event for the given pass unless a pass with this
-     * key is already active, completed, or failed. The media file is only loaded when an event
-     * actually needs to be sent.
-     *
-     * @param audioStreamIndex audio stream index, or {@code null} for video passes
+     * Sends a {@code TRANSCODE_PASS_REQUESTED} event for the stretch the planner asked for. The
+     * media file is only loaded here, when an event actually needs to be sent.
      */
-    private void requestPassIfNeeded(UUID mediaFileId, String passKey, String passCategory,
-                                     String qualityLabel, Integer audioStreamIndex) {
-        if (transcodeService.isPassActive(passKey) || transcodeService.hasCompletedPass(passKey)
-                || transcodeService.hasFailedPass(passKey)) {
-            return;
-        }
+    private void requestPass(UUID mediaFileId, String passKey, String passCategory, String qualityLabel,
+                             Integer audioStreamIndex, RangePlanner.Decision range) {
         PassRequestContext ctx = readOnlyTransaction.execute(status -> {
             MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
             return new PassRequestContext(resolveInputPath(mediaFile), mediaFile.getDirectoryEntity().getName());
@@ -660,6 +782,8 @@ public class HlsService {
                         .passCategory(passCategory)
                         .qualityLabel(qualityLabel)
                         .audioStreamIndex(audioStreamIndex)
+                        .startSegment(range.start() > 0 ? range.start() : null)
+                        .endSegment(range.endExclusive())
                         .requestingNodeUrl(uploads.requesterOf(mediaFileId))
                         .build(),
                 ctx.directoryName());
@@ -867,7 +991,7 @@ public class HlsService {
                 String qualityLabel = vq.getLabel();
                 SegmentGrid grid = transcodeService.gridFor(filePath,
                         vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
-                writeStreamPlaylistIfAbsent(mediaFileId, filename, grid,
+                writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
                         (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", qualityLabel, idx));
             }
         }
@@ -889,7 +1013,7 @@ public class HlsService {
                 int streamIndex = as.getStreamIndex();
                 String bitrateLabel = aq.getLabel();
                 SegmentGrid grid = transcodeService.gridFor(filePath, StreamRole.audio(streamIndex));
-                writeStreamPlaylistIfAbsent(mediaFileId, filename, grid,
+                writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
                         (start, dur, idx) -> String.format(Locale.ROOT, "seg_audio_%d_%s_%05d.ts", streamIndex, bitrateLabel, idx));
             }
         }
@@ -909,7 +1033,7 @@ public class HlsService {
                 // Subtitle segments are written by HlsSubtitleService itself, so they
                 // always exist: this grid is deliberately untrimmed.
                 SegmentGrid grid = transcodeService.gridFor(filePath, StreamRole.subtitle());
-                writeStreamPlaylistIfAbsent(mediaFileId, filename, grid,
+                writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
                         (start, dur, idx) -> String.format(Locale.ROOT, "seg_sub_%s_%05d.vtt", ssId, idx));
             }
         }
@@ -967,12 +1091,48 @@ public class HlsService {
         }
     }
 
-    private void writeStreamPlaylistIfAbsent(UUID mediaFileId, String filename, SegmentGrid grid,
+    private void writeStreamPlaylistIfAbsent(UUID mediaFileId, String filePath, String filename, SegmentGrid grid,
                                               HlsPlaylistBuilder.SegmentNamer namer) throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(filename);
         if (!isCurrentPlaylist(cacheFile)) {
-            writePlaylistAtomically(cacheFile, playlistBuilder.buildVodPlaylist(grid.starts(), grid.end(), namer));
+            String content = seekTagged(filePath, cacheFile,
+                    playlistBuilder.buildVodPlaylist(grid.starts(), grid.end(), namer));
+            retireOlderGeneration(mediaFileId, cacheFile);
+            writePlaylistAtomically(cacheFile, content);
         }
+    }
+
+    /**
+     * Marks the playlist of a rendition whose passes may begin halfway. The node that serves a
+     * viewer reads it from there — it has the playlist, but not necessarily the probe results.
+     */
+    private String seekTagged(String filePath, Path playlist, String content) {
+        String name = playlist.getFileName().toString();
+        boolean audio = name.startsWith("stream_audio_");
+        if (!audio && !name.startsWith("stream_video_")) {
+            return content;
+        }
+        return transcodeService.mayStartHalfway(filePath, playlist.getParent(), audio)
+                ? HlsPlaylistBuilder.withSeekTag(content)
+                : content;
+    }
+
+    /**
+     * A playlist of an older generation is about to be replaced: the segments written for it sit
+     * on that generation's timeline (generation 3 stopped shifting each pass's timestamps), and
+     * a rendition must not be assembled from both. They go before the new playlist appears, so
+     * no player that reads the new one can be handed an old segment.
+     */
+    private void retireOlderGeneration(UUID mediaFileId, Path playlist) {
+        String name = playlist.getFileName().toString();
+        if (!Files.exists(playlist) || !(name.startsWith("stream_video_") || name.startsWith("stream_audio_"))) {
+            return;
+        }
+        String segmentPrefix = "seg_" + name.substring("stream_".length(), name.length() - EXT_M3U8.length()) + "_";
+        log.info("Removing the segments of {} for {}: written by an older generation", segmentPrefix, mediaFileId);
+        transcodeService.deleteSegments(playlist.getParent(), file -> file.startsWith(segmentPrefix)
+                || file.equals(HlsTranscodeService.DONE_MARKER_PREFIX + segmentPrefix));
+        sharedTmp.retire(mediaFileId);
     }
 
     /**
@@ -1012,7 +1172,9 @@ public class HlsService {
     }
 
     private String resolveInputPath(MediaFileEntity mediaFile) {
-        return inputResolver.resolve(mediaFile);
+        String path = inputResolver.resolve(mediaFile);
+        transcodeService.registerSource(path, mediaFile.getId(), mediaFile.getSize());
+        return path;
     }
 
     /** Inside the read transaction: the store of a sidecar .srt in an S3 directory this node is attached to, else null. */

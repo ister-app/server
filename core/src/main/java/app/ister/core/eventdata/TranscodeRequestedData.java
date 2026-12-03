@@ -35,4 +35,9 @@ public class TranscodeRequestedData extends MessageData {
     private List<String> audioLanguages;
     /** Highest video variant to pre-transcode (720 / 480); null means every variant. */
     private Integer maxVideoHeight;
+    /**
+     * Pre-transcode only: where the users this request is for left off. The part of the file from
+     * there on is transcoded first. Null = from the start.
+     */
+    private Long resumeMilliseconds;
 }

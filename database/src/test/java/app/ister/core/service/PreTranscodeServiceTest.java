@@ -51,6 +51,7 @@ class PreTranscodeServiceTest {
     @Mock private EpisodeRepository episodeRepository;
     @Mock private ContinueWatchingService continueWatchingService;
     @Mock private UserSettingsService userSettingsService;
+    @Mock private app.ister.core.repository.WatchStatusRepository watchStatusRepository;
 
     @BeforeEach
     void setUp() {
@@ -114,6 +115,52 @@ class PreTranscodeServiceTest {
         givenEntries(userId, entry(userId, MediaType.EPISODE));
 
         assertTrue(subject.collectMediaFilesToPreTranscode("disk1").mediaFileIds().isEmpty());
+    }
+
+    // ===== Resume position =====
+
+    private static app.ister.core.entity.WatchStatusEntity watchStatus(long progress, boolean watched) {
+        app.ister.core.entity.WatchStatusEntity status = new app.ister.core.entity.WatchStatusEntity();
+        status.setProgressInMilliseconds(progress);
+        status.setWatched(watched);
+        return status;
+    }
+
+    private PreTranscodeTarget onlyTarget() {
+        Set<PreTranscodeTarget> targets = subject.collectMediaFilesToPreTranscode("disk1").targets();
+        assertEquals(1, targets.size());
+        return targets.iterator().next();
+    }
+
+    @Test
+    void aHalfWatchedEpisodeCarriesThePositionToResumeAt() {
+        UUID userId = UUID.randomUUID();
+        EpisodeEntity episode = episode(UUID.randomUUID(), 1, mediaFile(UUID.randomUUID(), "disk1"));
+        givenEntries(userId, episodeEntry(userId, episode));
+        when(watchStatusRepository.findByUserEntityExternalIdAndEpisodeEntity(any(), org.mockito.ArgumentMatchers.eq(episode), any()))
+                .thenReturn(List.of(watchStatus(1_800_000L, false), watchStatus(60_000L, false)));
+
+        assertEquals(Long.valueOf(1_800_000L), onlyTarget().resumeMilliseconds(), "the latest viewing counts");
+    }
+
+    @Test
+    void anItemThatWasNeverStartedIsTranscodedFromItsStart() {
+        UUID userId = UUID.randomUUID();
+        EpisodeEntity episode = episode(UUID.randomUUID(), 1, mediaFile(UUID.randomUUID(), "disk1"));
+        givenEntries(userId, episodeEntry(userId, episode));
+
+        assertNull(onlyTarget().resumeMilliseconds());
+    }
+
+    @Test
+    void aFinishedViewingGivesNoResumePosition() {
+        UUID userId = UUID.randomUUID();
+        EpisodeEntity episode = episode(UUID.randomUUID(), 1, mediaFile(UUID.randomUUID(), "disk1"));
+        givenEntries(userId, episodeEntry(userId, episode));
+        when(watchStatusRepository.findByUserEntityExternalIdAndEpisodeEntity(any(), any(), any()))
+                .thenReturn(List.of(watchStatus(2_500_000L, true)));
+
+        assertNull(onlyTarget().resumeMilliseconds());
     }
 
     // ===== Movies =====

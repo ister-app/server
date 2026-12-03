@@ -200,6 +200,10 @@ app:
         audience: "${OIDC_AUDIENCE:}"
 
       ffmpeg-dir: "${FFMPEG_DIR:/usr/bin}"
+      # The server refuses to start on an FFmpeg older than 9 (FfmpegVersionGuard). false starts it
+      # anyway, with every transcode beginning at the start of the file; meant for CI on a
+      # distribution FFmpeg, not for production.
+      ffmpeg-version-check: "${FFMPEG_VERSION_CHECK:true}"
       # Background ffmpeg/ffprobe (analysis, intro detection, subtitle extraction, pre-transcodes)
       # run under `nice -n <background-nice>` so playback and uploads win the CPU; 0 = off.
       background-nice: "${BACKGROUND_NICE:10}"

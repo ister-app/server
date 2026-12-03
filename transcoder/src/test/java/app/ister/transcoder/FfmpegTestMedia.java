@@ -1,0 +1,199 @@
+package app.ister.transcoder;
+
+import app.ister.core.utils.BackgroundFfmpeg;
+import app.ister.core.utils.Jaffree;
+import com.github.kokorin.jaffree.LogLevel;
+import com.github.kokorin.jaffree.ffmpeg.UrlInput;
+import com.github.kokorin.jaffree.ffmpeg.UrlOutput;
+import com.github.kokorin.jaffree.ffprobe.FFprobeResult;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * Shared plumbing of the tests that run the real FFmpeg (it must be on PATH, as in CI): a
+ * transcode service wired to it, synthetic sources, and readers for what a pass wrote.
+ */
+final class FfmpegTestMedia {
+
+    static final String FFMPEG_DIR = "/usr/bin";
+
+    private FfmpegTestMedia() {
+    }
+
+    static boolean ffmpegInstalled() {
+        return Files.exists(Path.of(FFMPEG_DIR, "ffmpeg"));
+    }
+
+    /**
+     * Whether the installed FFmpeg can run passes that begin halfway. The tests of those skip on
+     * an older one — unless {@code ISTER_REQUIRE_SEEK_TESTS} is set, as it is in the CI job that
+     * runs on the FFmpeg the released image ships: there a skip would mean nothing was tested.
+     */
+    static boolean supportsSeekPasses(Jaffree jaffree) {
+        boolean supported = jaffree.ffmpegMajorVersion() >= HlsTranscodeService.MIN_SEEK_FFMPEG_MAJOR;
+        if (!supported && System.getenv("ISTER_REQUIRE_SEEK_TESTS") != null) {
+            throw new IllegalStateException("FFmpeg " + jaffree.ffmpegMajorVersion()
+                    + " cannot run the seek tests this job exists for");
+        }
+        return supported;
+    }
+
+    static Jaffree jaffree() {
+        Jaffree jaffree = new Jaffree();
+        ReflectionTestUtils.setField(jaffree, "dirOfFFmpeg", FFMPEG_DIR);
+        return jaffree;
+    }
+
+    /** A transcode service on the real FFmpeg, with {@code tmpDir} as its tmp root. */
+    static HlsTranscodeService service(Jaffree jaffree, Path tmpDir) {
+        // BackgroundFfmpeg not initialised: no nice wrapper, every pass runs the real ffmpeg
+        HlsTranscodeService service = new HlsTranscodeService(jaffree, new FfprobeService(jaffree), new BackgroundFfmpeg());
+        ReflectionTestUtils.setField(service, "tmpDir", tmpDir.toString());
+        ReflectionTestUtils.setField(service, "segmentTimeoutMs", 60000L);
+        ReflectionTestUtils.setField(service, "hwaccelProperty", "none");
+        ReflectionTestUtils.setField(service, "maxConcurrentFiles", 2);
+        ReflectionTestUtils.setField(service, "maxConcurrentPasses", 4);
+        ReflectionTestUtils.setField(service, "maxBackgroundFiles", 10);
+        ReflectionTestUtils.setField(service, "maxBackgroundPasses", 4);
+        ReflectionTestUtils.setField(service, "passTimeoutMultiplier", 4.0);
+        ReflectionTestUtils.setField(service, "passTimeoutMinSeconds", 120L);
+        ReflectionTestUtils.setField(service, "passStallTimeoutSeconds", 60L);
+        ReflectionTestUtils.setField(service, "cacheRetentionHours", 2L);
+        service.init();
+        return service;
+    }
+
+    /**
+     * h264 with a 2 s GOP and an AC-3 (MPEG-TS-native) track, video and audio of independent
+     * length — mkv routinely carries an audio track that stops before the video does.
+     */
+    static Path source(Jaffree jaffree, Path dir, double videoSeconds, double audioSeconds, String name) {
+        return source(jaffree, dir, videoSeconds, audioSeconds, name, "ac3", 0);
+    }
+
+    /**
+     * @param audioCodec the audio encoder, e.g. {@code ac3} or {@code aac}
+     * @param bFrames    consecutive B-frames; with any, decode order differs from display order
+     */
+    static Path source(Jaffree jaffree, Path dir, double videoSeconds, double audioSeconds, String name,
+                       String audioCodec, int bFrames) {
+        Path src = dir.resolve(name);
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromUrl("testsrc2=size=640x360:rate=24:duration=" + videoSeconds)
+                        .setFormat("lavfi"))
+                .addInput(UrlInput.fromUrl("sine=frequency=440:duration=" + audioSeconds)
+                        .setFormat("lavfi"))
+                .addOutput(UrlOutput.toPath(src)
+                        .addArguments("-c:v", "libx264")
+                        .addArguments("-preset", "ultrafast")
+                        .addArguments("-bf", String.valueOf(bFrames))
+                        .addArguments("-g", "48")
+                        .addArguments("-keyint_min", "48")
+                        .addArguments("-c:a", audioCodec)
+                        .addArguments("-b:a", "192k"))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return src;
+    }
+
+    /** Pixel format of the first video stream, e.g. {@code yuv420p} or {@code yuv420p10le}. */
+    static String pixelFormat(Jaffree jaffree, Path file, String format) {
+        var probe = jaffree.getFFPROBE()
+                .setShowStreams(true)
+                .setSelectStreams(com.github.kokorin.jaffree.StreamType.VIDEO)
+                .setInput(file)
+                .setLogLevel(LogLevel.ERROR);
+        if (format != null) probe.setFormat(format);
+        var streams = probe.execute().getStreams();
+        return streams.isEmpty() ? null : streams.getFirst().getPixFmt();
+    }
+
+    /** Re-encodes the video of {@code source} with ten bits per sample; the audio is copied. */
+    static Path tenBit(Jaffree jaffree, Path source, Path target) {
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromPath(source))
+                .addOutput(UrlOutput.toPath(target)
+                        .addArguments("-c:v", "libx264")
+                        .addArguments("-preset", "ultrafast")
+                        .addArguments("-pix_fmt", "yuv420p10le")
+                        .addArguments("-g", "48")
+                        .addArguments("-c:a", "copy"))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return target;
+    }
+
+    /** Remuxes {@code source} with its audio delayed, or into another container, without re-encoding. */
+    static Path remux(Jaffree jaffree, Path source, Path target, double audioDelaySeconds) {
+        var ffmpeg = jaffree.getFFMPEG().addInput(UrlInput.fromPath(source));
+        UrlOutput output = UrlOutput.toPath(target).addArguments("-c", "copy");
+        if (audioDelaySeconds > 0) {
+            ffmpeg.addInput(UrlInput.fromPath(source).addArguments("-itsoffset", String.valueOf(audioDelaySeconds)));
+            output.addArguments("-map", "0:v").addArguments("-map", "1:a");
+        }
+        ffmpeg.addOutput(output).setOverwriteOutput(true).setLogLevel(LogLevel.ERROR).execute();
+        return target;
+    }
+
+    /** Presentation timestamps (seconds, exact) of every packet in a file, in file order. */
+    static List<Double> packetTimes(Jaffree jaffree, Path file) {
+        FFprobeResult result = jaffree.getFFPROBE()
+                .setShowEntries("packet=pts,pts_time:stream=index,time_base")
+                .setInput(file)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        long[] timeBase = result.getStreams().isEmpty() ? null
+                : FfprobeService.parseTimeBase(result.getStreams().getFirst().getTimeBase());
+        List<Double> times = new ArrayList<>();
+        for (var packet : result.getPackets()) {
+            times.add(FfprobeService.exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase));
+        }
+        return times;
+    }
+
+    /** Names of the segments with {@code prefix} in {@code dir}, in index order. */
+    static List<String> segments(Path dir, String prefix) throws IOException {
+        try (Stream<Path> files = Files.list(dir)) {
+            return files.map(p -> p.getFileName().toString())
+                    .filter(name -> name.startsWith(prefix) && name.endsWith(".ts"))
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    /** All segments with {@code prefix} glued together the way a player reads them. */
+    static Path concatenate(Path dir, String prefix) throws IOException {
+        // The name must not match the prefix filter, or it would append itself forever.
+        Path all = dir.resolve("concat_" + prefix + "result");
+        try (OutputStream out = Files.newOutputStream(all)) {
+            for (String name : segments(dir, prefix)) {
+                Files.copy(dir.resolve(name), out);
+            }
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+        return all;
+    }
+
+    /** Number of frames FFmpeg can decode from a file. */
+    static long decodableFrames(Jaffree jaffree, Path file, String format) {
+        var probe = jaffree.getFFPROBE()
+                .setCountFrames(true)
+                .setShowEntries("stream=nb_read_frames")
+                .setInput(file)
+                .setLogLevel(LogLevel.ERROR);
+        if (format != null) probe.setFormat(format);
+        var streams = probe.execute().getStreams();
+        return streams.isEmpty() || streams.getFirst().getNbReadFrames() == null ? 0 : streams.getFirst().getNbReadFrames();
+    }
+}

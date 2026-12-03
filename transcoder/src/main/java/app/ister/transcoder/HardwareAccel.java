@@ -22,7 +22,9 @@ public enum HardwareAccel {
     NONE {
         @Override public String[] inputArgs(String device) { return new String[0]; }
         @Override public String encoder()                  { return null; }
-        @Override public String scaleFilter(String wh)     { return "scale=" + wh; }
+        // format=yuv420p: a 10-bit source would otherwise be encoded as High 10, which the
+        // master playlist does not announce (avc1.64…) and most hardware decoders cannot play.
+        @Override public String scaleFilter(String wh)     { return "scale=" + wh + ",format=yuv420p"; }
         @Override public String preset()                   { return "ultrafast"; }
     },
 

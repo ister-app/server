@@ -39,11 +39,15 @@ import java.util.stream.Collectors;
  * Manages background FFmpeg transcoding passes, segment polling, and HLS cache cleanup.
  * <p>
  * A/V sync strategy: instead of running a separate FFmpeg process per segment (which
- * resets the AAC encoder and causes ~21 ms of drift per segment boundary), each quality
- * level gets a single continuous background FFmpeg pass using {@code -f segment}.
- * The first request for a transcoded segment starts the background pass; subsequent
- * requests either find the file already on disk (cache hit) or poll until the pass
- * has written the file.
+ * resets the AAC encoder and causes ~21 ms of drift per segment boundary), a quality level
+ * is produced by continuous FFmpeg passes using {@code -f segment}. A pass does not have to
+ * begin at the start of the file: {@link SeekRecipe} makes one that starts at segment
+ * {@code k} write exactly what a pass from zero would have, so a viewer who resumes halfway
+ * gets a pass that begins where they are, and the segments stay shared between viewers.
+ * <p>
+ * Every pass writes into its own {@link PassWorkDir}; a segment only appears in the cache
+ * directory once FFmpeg has closed it. Requests either find the file there (cache hit) or
+ * poll until a pass has delivered it.
  */
 @Service
 @Slf4j
@@ -68,12 +72,24 @@ public class HlsTranscodeService {
     private static final String AUDIO_SAMPLE_RATE = "48000";
     /** The codec the AAC transcode qualities re-encode to; a source already in this codec is copied instead. */
     private static final String AAC_CODEC = "aac";
-    private static final long PASS_POLL_MS = 250;
+    /** How often a running pass is checked for finished segments — the latency a viewer adds to FFmpeg's own. */
+    private static final long PASS_POLL_MS = 100;
+
+    private static final String VIDEO_PES_LENGTH_OPTION = "omit_video_pes_length=0";
+
+    /** How far the first segment of a pass may start from where its recipe put it. */
+    private static final double TIMING_TOLERANCE_SECONDS = 0.002;
+
+    /** Marker in a cache dir: this file's passes fell back to starting at zero, see {@link #fallBackToLegacyTiming}. */
+    static final String LEGACY_TIMING_MARKER = "legacy_timing";
 
     private static final Set<String> MPEGTS_NATIVE_AUDIO_CODECS = Set.of("aac", "mp3", "ac3", "eac3", "dts");
 
     /** Marker file written after a pass finished successfully: {@code done_<segmentPrefix>}. */
     static final String DONE_MARKER_PREFIX = "done_";
+
+    /** Separates a rendition from the segment a range pass starts at: {@code <id>_video_720p@42}. */
+    static final char RANGE_SEPARATOR = '@';
 
     private static final String SEG_VIDEO_PREFIX = "seg_video_";
 
@@ -113,9 +129,12 @@ public class HlsTranscodeService {
     /** Nice-wrapped ffmpeg for background passes; shared with the analysis handlers in disk. */
     private final BackgroundFfmpeg backgroundFfmpeg;
 
-    /** A segment is considered fully written when its size is unchanged for this long. */
-    @Value("${app.ister.transcoder.hls.segment-stability-ms:200}")
-    private long segmentStabilityMs;
+    /**
+     * Which passes may begin halfway a file: {@code all}, {@code video} (audio always starts at
+     * zero) or {@code off} (every pass starts at zero, as before range passes existed).
+     */
+    @Value("${app.ister.transcoder.hls.seek-start:all}")
+    private String seekStart = "all";
 
     /** A pass is force-stopped after {@code max(duration * multiplier, minimum)} to reap hung FFmpeg processes. */
     @Value("${app.ister.transcoder.hls.pass-timeout-multiplier:4}")
@@ -167,11 +186,20 @@ public class HlsTranscodeService {
     /** Limits the number of media files being transcoded simultaneously. Initialised in {@link #init()}. */
     Semaphore concurrentFileSlots;
 
-    /** Segments observed with a stable size; lets repeat requests skip the stability window. */
-    private final Set<String> knownStableSegments = ConcurrentHashMap.newKeySet();
+    /** Cached container/stream start times per file path — what decides whether a file can be entered halfway. */
+    private final ConcurrentHashMap<String, FfprobeService.SourceTiming> sourceTimingCache = new ConcurrentHashMap<>();
 
-    /** Last observed {size, epochMillis} per still-growing segment, for the non-blocking stability check. */
-    private final ConcurrentHashMap<String, long[]> segmentSizeSamples = new ConcurrentHashMap<>();
+    /** Cached first packet of an audio stream, keyed by file path and stream index. */
+    private final ConcurrentHashMap<String, Double> firstAudioPacketCache = new ConcurrentHashMap<>();
+
+    /**
+     * Start index of every running range pass, per rendition ({@code <cacheDir>/<segmentPrefix>}).
+     * A pass that reaches the start of another one stops there instead of encoding it twice.
+     * The value is when a viewer last asked for a segment this pass is the nearest one below of —
+     * see {@link #touchDemand}.
+     */
+    private final ConcurrentHashMap<String, java.util.concurrent.ConcurrentSkipListMap<Integer, java.util.concurrent.atomic.AtomicLong>>
+            runningRangeStarts = new ConcurrentHashMap<>();
 
     /** Number of active FFmpeg passes per media file ID. */
     private final ConcurrentHashMap<String, AtomicInteger> activePassesPerFile = new ConcurrentHashMap<>();
@@ -227,6 +255,10 @@ public class HlsTranscodeService {
             this.thread = thread;
         }
 
+        synchronized boolean isThread(Thread other) {
+            return thread == other;
+        }
+
         /** Clears the thread so a preemptor can no longer interrupt it (the pass is finishing). */
         synchronized void clearThread() {
             this.thread = null;
@@ -265,6 +297,17 @@ public class HlsTranscodeService {
         transcodeExecutor = Executors.newFixedThreadPool(maxConcurrentPasses);
         backgroundFileBudget = new Semaphore(Math.min(maxBackgroundFiles, maxConcurrentFiles));
         backgroundPassBudget = new Semaphore(Math.min(maxBackgroundPasses, maxConcurrentPasses));
+        discardLeftoverWorkDirs();
+    }
+
+    /** Nothing is running at startup, so every work dir in the tmp root belongs to a pass that died with the last process. */
+    private void discardLeftoverWorkDirs() {
+        if (tmpDir == null) return;
+        try (var dirs = Files.list(Paths.get(tmpDir))) {
+            dirs.filter(Files::isDirectory).forEach(PassWorkDir::discardLeftovers);
+        } catch (IOException _) {
+            // no tmp root yet
+        }
     }
 
     /** FFmpeg builder for a pass: background passes use the nice-wrapper when available. */
@@ -299,7 +342,7 @@ public class HlsTranscodeService {
      * all passes for that file have completed.
      * <p>
      * Slot acquisition happens inside the executor thread, so HTTP handler threads are
-     * never blocked. {@link #waitForSegment} will time out if a slot is not available in time.
+     * never blocked. The segment request will time out if a slot is not available in time.
      */
     public boolean isPassActive(String key) {
         CompletableFuture<Void> cf = activeGenerations.get(key);
@@ -339,8 +382,41 @@ public class HlsTranscodeService {
     static String segmentPrefixOf(String generationKey) {
         int sep = generationKey.indexOf('_');
         if (sep < 0) return null;
-        String rest = generationKey.substring(sep + 1);
+        String rest = renditionOf(generationKey.substring(sep + 1));
         return rest.startsWith("video_") || rest.startsWith("audio_") ? "seg_" + rest + "_" : null;
+    }
+
+    /** A pass key without its {@code @<startSegment>} suffix: the rendition it works on. */
+    public static String renditionOf(String passKey) {
+        int at = passKey.indexOf(RANGE_SEPARATOR);
+        return at < 0 ? passKey : passKey.substring(0, at);
+    }
+
+    /** The key of a pass over {@code rendition} that starts at {@code startSegment}. */
+    public static String passKeyFor(String rendition, int startSegment) {
+        return startSegment <= 0 ? rendition : rendition + RANGE_SEPARATOR + startSegment;
+    }
+
+    /**
+     * A pass that ended without completing its rendition — it reached a segment that was already
+     * there, or the end of what it was asked for — leaves no record: the next request for a
+     * missing segment of the rendition must be able to start a pass.
+     */
+    private void forgetUnlessRenditionDone(String key, CompletableFuture<Void> future) {
+        String segmentPrefix = segmentPrefixOf(key);
+        if (segmentPrefix == null) return;
+        Path cacheDir = Path.of(tmpDir, key.substring(0, key.indexOf('_')));
+        if (!hasDoneMarker(cacheDir, segmentPrefix)) {
+            activeGenerations.remove(key, future);
+        }
+    }
+
+    /** Lets a later request start this pass again; used when its outcome is no longer worth remembering. */
+    public void forgetPass(String key) {
+        CompletableFuture<Void> cf = activeGenerations.get(key);
+        if (cf != null && cf.isDone()) {
+            activeGenerations.remove(key, cf);
+        }
     }
 
     public boolean hasFailedPass(String key) {
@@ -465,12 +541,16 @@ public class HlsTranscodeService {
         runningPasses.put(generationKey, runningPass);
         try {
             passStarter.run();
+            forgetUnlessRenditionDone(generationKey, future);
             future.complete(null);
         } catch (Exception t) {
             if (preemptedKeys.remove(generationKey)) {
                 // Preempted, not failed: forget the pass so a later event can restart it.
                 activeGenerations.remove(generationKey);
-                log.info("Background pass {} preempted by interactive work", generationKey);
+                log.info("Pass {} preempted", generationKey);
+            } else if (t instanceof PassTimingException) {
+                // The file switched to from-zero passes; the retry must not find a failure here.
+                activeGenerations.remove(generationKey);
             }
             future.completeExceptionally(t);
         } finally {
@@ -609,8 +689,28 @@ public class HlsTranscodeService {
         }
     }
 
+    /** Which stretch of a rendition a pass is asked to produce: segments {@code [start, endExclusive)}. */
+    public record PassRange(int start, int endExclusive) {
+        public static PassRange whole() {
+            return new PassRange(0, Integer.MAX_VALUE);
+        }
+
+        /** From the nullable fields of a pass request; absent means "from the start" / "to the end". */
+        public static PassRange of(Integer start, Integer endExclusive) {
+            return new PassRange(start == null ? 0 : Math.max(0, start),
+                    endExclusive == null ? Integer.MAX_VALUE : endExclusive);
+        }
+    }
+
+    /** A pass that started halfway did not land where {@link SeekRecipe} said it would. */
+    static final class PassTimingException extends IllegalStateException {
+        PassTimingException(String message) {
+            super(message);
+        }
+    }
+
     /**
-     * Starts a background video-only FFmpeg pass for the given quality.
+     * Starts a video-only FFmpeg pass for the given quality.
      * Uses {@code -f segment -segment_times} so the encoder runs continuously,
      * eliminating the per-segment PTS reset that causes A/V drift.
      */
@@ -619,39 +719,43 @@ public class HlsTranscodeService {
     }
 
     public void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, boolean background) {
-        try {
-            Files.createDirectories(cacheDir);
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not create cache dir: " + cacheDir, e);
-        }
-        SegmentGrid grid = gridFor(inputPath,
-                quality == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
-        String segmentTimes = buildSegmentTimes(grid);
-        Path outputPattern = cacheDir.resolve(SEG_VIDEO_PREFIX + quality.getLabel() + "_%05d.ts");
+        startVideoPass(inputPath, cacheDir, quality, background, PassRange.whole());
+    }
 
-        log.debug("Starting video pass: quality={} segments={} hwaccel={}", quality.getLabel(), grid.segmentCount(), hwaccelProperty);
+    /**
+     * @param range the segments wanted. A file that cannot be entered halfway (see
+     *              {@link #isSeekable}) is always produced from its first segment.
+     */
+    public void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, boolean background,
+                               PassRange range) {
+        createCacheDir(cacheDir);
+        boolean copy = quality == VideoQuality.COPY;
+        SegmentGrid grid = gridFor(inputPath, copy ? StreamRole.videoCopy() : StreamRole.videoEncode());
+        String segmentPrefix = SEG_VIDEO_PREFIX + quality.getLabel() + "_";
+        boolean seekable = isSeekable(inputPath, cacheDir);
+        int start = passStart(cacheDir, segmentPrefix, grid, range, seekable);
+        if (start < 0) {
+            finishRendition(cacheDir, segmentPrefix, false, -1);
+            return;
+        }
+        SeekRecipe recipe = seekable
+                ? SeekRecipe.video(grid, start, copy, getSourceTiming(inputPath).videoStart())
+                : null;
+        PassWorkDir work = openWorkDir(cacheDir, segmentPrefix, recipe, start, range);
+
+        log.debug("Starting video pass: quality={} segments={} from={} hwaccel={}",
+                quality.getLabel(), grid.segmentCount(), start, hwaccelProperty);
 
         HardwareAccel hw = HardwareAccel.fromString(hwaccelProperty);
 
-        var output = UrlOutput.toUrl(outputPattern.toString())
+        var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat("segment")
                 .addArguments("-segment_format", FORMAT_MPEGTS)
-                // By default the mpegts muxer writes video PES packets with length 0
-                // (unbounded); the final PES of every segment then has no terminator, and a
-                // client reading segments back to back flags it as a corrupt packet on each
-                // boundary — a decode hiccup every few seconds. Explicit PES lengths let the
-                // demuxer see the packet end cleanly. (Packets over 64k fall back to
-                // unbounded, but boundary-final packets are small delta frames in practice.)
-                .addArguments(ARG_SEGMENT_FORMAT_OPTIONS, "omit_video_pes_length=0")
                 .addArguments("-map", "0:v:0")
                 .addArgument("-an");
 
-        if (quality == VideoQuality.COPY) {
+        if (copy) {
             output.addArguments("-c:v", "copy");
-            if (!segmentTimes.isEmpty()) {
-                output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
-                output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
-            }
         } else {
             String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
             String preset = hw.preset();
@@ -663,26 +767,40 @@ public class HlsTranscodeService {
             if (preset != null) {
                 output.addArguments("-preset", preset);
             }
+        }
+
+        UrlInput input = buildInput(inputPath);
+        // By default the mpegts muxer writes video PES packets with length 0
+        // (unbounded); the final PES of every segment then has no terminator, and a
+        // client reading segments back to back flags it as a corrupt packet on each
+        // boundary — a decode hiccup every few seconds. Explicit PES lengths let the
+        // demuxer see the packet end cleanly. (Packets over 64k fall back to
+        // unbounded, but boundary-final packets are small delta frames in practice.)
+        if (recipe != null) {
+            applyRecipe(input, output, recipe, VIDEO_PES_LENGTH_OPTION);
+        } else {
+            output.addArguments(ARG_SEGMENT_FORMAT_OPTIONS, VIDEO_PES_LENGTH_OPTION);
+            String segmentTimes = buildSegmentTimes(grid);
             if (!segmentTimes.isEmpty()) {
-                output.addArguments("-force_key_frames", segmentTimes);
+                if (!copy) {
+                    output.addArguments("-force_key_frames", segmentTimes);
+                }
                 output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
                 output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
             }
         }
 
-        executePassWithTimeout(ffmpegFor(background)
-                .addInput(buildInput(inputPath))
-                .addOutput(output)
-                .setOverwriteOutput(true)
-                .setLogLevel(LogLevel.ERROR),
-                inputPath, "video pass " + quality.getLabel(),
-                cacheDir, SEG_VIDEO_PREFIX + quality.getLabel() + "_");
-        reconcilePlaylist(cacheDir, SEG_VIDEO_PREFIX + quality.getLabel() + "_");
-        writeDoneMarker(cacheDir, SEG_VIDEO_PREFIX + quality.getLabel() + "_");
+        runSegmentPass(ffmpegFor(background)
+                        .addInput(input)
+                        .addOutput(output)
+                        .setOverwriteOutput(true)
+                        .setLogLevel(LogLevel.ERROR),
+                inputPath, "video pass " + quality.getLabel() + (start > 0 ? " from segment " + start : ""),
+                cacheDir, segmentPrefix, work, recipe, start, background);
     }
 
     /**
-     * Starts a background audio-only FFmpeg pass for the given stream index and quality.
+     * Starts an audio-only FFmpeg pass for the given stream index and quality.
      * The encoder runs continuously across all segments, so PTS is never reset.
      * <p>
      * When the source stream is already AAC (the codec the transcode qualities target) and
@@ -698,15 +816,14 @@ public class HlsTranscodeService {
 
     public void startAudioPass(String inputPath, Path cacheDir, int streamIdx, AudioQuality audioQuality,
                                String sourceCodecName, boolean background) {
-        try {
-            Files.createDirectories(cacheDir);
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not create cache dir: " + cacheDir, e);
-        }
+        startAudioPass(inputPath, cacheDir, streamIdx, audioQuality, sourceCodecName, background, PassRange.whole());
+    }
+
+    public void startAudioPass(String inputPath, Path cacheDir, int streamIdx, AudioQuality audioQuality,
+                               String sourceCodecName, boolean background, PassRange range) {
+        createCacheDir(cacheDir);
         SegmentGrid grid = gridFor(inputPath, StreamRole.audio(streamIdx));
-        String segmentTimes = buildSegmentTimes(grid);
-        Path outputPattern = cacheDir.resolve(
-                String.format("seg_audio_%d_%s_%%05d.ts", streamIdx, audioQuality.getLabel()));
+        String segmentPrefix = String.format("seg_audio_%d_%s_", streamIdx, audioQuality.getLabel());
 
         // COPY keeps any MPEG-TS-native codec (DTS, AC-3, MP3, AAC, …) untouched and only
         // falls back to AAC for codecs MPEG-TS cannot carry (FLAC, ALAC). The transcode
@@ -714,12 +831,27 @@ public class HlsTranscodeService {
         boolean copySource = audioQuality == AudioQuality.COPY
                 ? MPEGTS_NATIVE_AUDIO_CODECS.contains(sourceCodecName.toLowerCase(Locale.ROOT))
                 : AAC_CODEC.equalsIgnoreCase(sourceCodecName);
-        log.debug("Starting audio pass: streamIdx={} quality={} sourceCodec={} copy={}",
-                streamIdx, audioQuality.getLabel(), sourceCodecName, copySource);
+
+        boolean seekable = isSeekable(inputPath, cacheDir);
+        // "video" keeps audio on the timeline range passes share, but always starts it at zero.
+        PassRange audioRange = audioMayStartHalfway() ? range : PassRange.whole();
+        int start = passStart(cacheDir, segmentPrefix, grid, audioRange, seekable);
+        SeekRecipe recipe = start < 0 || !seekable ? null
+                : audioRecipe(inputPath, streamIdx, grid, start, copySource);
+        if (start < 0 || (seekable && recipe == null)) {
+            // Nothing left to write: everything asked for exists, or the track ends before
+            // segment `start` — which a pass from zero would have found out by ending there.
+            finishRendition(cacheDir, segmentPrefix, false, start > 0 ? start - 1 : -1);
+            return;
+        }
+        PassWorkDir work = openWorkDir(cacheDir, segmentPrefix, recipe, start, audioRange);
+
+        log.debug("Starting audio pass: streamIdx={} quality={} sourceCodec={} copy={} from={}",
+                streamIdx, audioQuality.getLabel(), sourceCodecName, copySource, start);
 
         // -vn guarantees an attached cover-art picture can never pull FFmpeg into a video
         // encode/mux path; only the explicitly mapped audio stream is written.
-        var output = UrlOutput.toUrl(outputPattern.toString())
+        var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat("segment")
                 .addArguments("-segment_format", FORMAT_MPEGTS)
                 .addArguments("-map", "0:" + streamIdx)
@@ -737,55 +869,289 @@ public class HlsTranscodeService {
                     .addArguments("-ac", "2");
         }
 
-        if (!segmentTimes.isEmpty()) {
-            if (!copySource) {
-                // -force_key_frames drives the AAC encoder to align frames with the cut points;
-                // it is meaningless (and rejected) with -c:a copy.
-                output.addArguments("-force_key_frames", segmentTimes);
+        UrlInput input = MediaFileInputResolver.ffmpegInput(inputPath);
+        if (recipe != null) {
+            applyRecipe(input, output, recipe, null);
+        } else {
+            String segmentTimes = buildSegmentTimes(grid);
+            if (!segmentTimes.isEmpty()) {
+                if (!copySource) {
+                    // -force_key_frames drives the AAC encoder to align frames with the cut points;
+                    // it is meaningless (and rejected) with -c:a copy.
+                    output.addArguments("-force_key_frames", segmentTimes);
+                }
+                output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
+                output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
             }
-            output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
-            output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
+            // No -segment_time fallback: a grid with a single start means one segment
+            // for the whole stream, and cutting it into ten-second pieces the playlist
+            // does not mention is exactly the mismatch this grid exists to prevent.
+            // Files without keyframes get a synthetic grid from SegmentGrid instead.
         }
-        // No -segment_time fallback: a grid with a single start means one segment
-        // for the whole stream, and cutting it into ten-second pieces the playlist
-        // does not mention is exactly the mismatch this grid exists to prevent.
-        // Files without keyframes get a synthetic grid from SegmentGrid instead.
 
-        String segmentPrefix = String.format("seg_audio_%d_%s_", streamIdx, audioQuality.getLabel());
-        executePassWithTimeout(ffmpegFor(background)
-                .addInput(MediaFileInputResolver.ffmpegInput(inputPath))
-                .addOutput(output)
-                .setOverwriteOutput(true)
-                .setLogLevel(LogLevel.ERROR),
-                inputPath, "audio pass " + streamIdx + "/" + audioQuality.getLabel(),
-                cacheDir, segmentPrefix);
-        reconcilePlaylist(cacheDir, segmentPrefix);
-        writeDoneMarker(cacheDir, segmentPrefix);
+        runSegmentPass(ffmpegFor(background)
+                        .addInput(input)
+                        .addOutput(output)
+                        .setOverwriteOutput(true)
+                        .setLogLevel(LogLevel.ERROR),
+                inputPath, "audio pass " + streamIdx + "/" + audioQuality.getLabel()
+                        + (start > 0 ? " from segment " + start : ""),
+                cacheDir, segmentPrefix, work, recipe, start, background);
+    }
+
+    private static void createCacheDir(Path cacheDir) {
+        try {
+            Files.createDirectories(cacheDir);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create cache dir: " + cacheDir, e);
+        }
+    }
+
+    private boolean audioMayStartHalfway() {
+        return "all".equalsIgnoreCase(seekStart);
+    }
+
+    /** Whether a pass of this kind over this file may begin at another segment than the first. */
+    public boolean mayStartHalfway(String inputPath, Path cacheDir, boolean audio) {
+        return (!audio || audioMayStartHalfway()) && isSeekable(inputPath, cacheDir);
     }
 
     /**
-     * Cuts a playlist back to what the finished pass actually wrote.
-     * <p>
-     * The grid is trimmed up front so this should never fire; it is the net for
-     * whatever the prediction cannot reach — a remote input whose audio end could
-     * not be probed, or FFmpeg dropping more than expected on a codec we have not
-     * seen. Counting the directory rather than reading an FFmpeg segment list is
-     * deliberate: it is the same thing the segment endpoint checks
-     * ({@code exists && size > 0}), it also repairs cache directories written
-     * before this existed, and it survives a restart mid-pass.
+     * Whether the rendition's playlist says its passes may begin halfway. The playlist is
+     * written by the node that probed the file and travels to whichever node serves the viewer,
+     * so that node can tell without probing the file itself.
      */
-    void reconcilePlaylist(Path cacheDir, String segmentPrefix) {
+    public boolean playlistAllowsSeek(Path cacheDir, String segmentPrefix) {
+        String playlistName = playlistNameFor(segmentPrefix);
+        if (playlistName == null) return false;
+        try {
+            return Files.readString(cacheDir.resolve(playlistName)).contains(HlsPlaylistBuilder.SEEK_TAG);
+        } catch (IOException _) {
+            return false;
+        }
+    }
+
+    /**
+     * The recipe for an audio pass, or null when the track has no packet left at {@code start}
+     * (it ends before that segment begins).
+     */
+    private SeekRecipe audioRecipe(String inputPath, int streamIdx, SegmentGrid grid, int start, boolean copySource) {
+        if (!copySource) {
+            return SeekRecipe.aacEncode(grid, start, getSourceTiming(inputPath).streamStart(streamIdx));
+        }
+        double firstPacket = start == 0
+                ? firstAudioPacketCache.computeIfAbsent(inputPath + "|" + streamIdx,
+                        _ -> ffprobeService.firstPacketAtOrAfter(inputPath, streamIdx, -1.0))
+                : ffprobeService.firstPacketAtOrAfter(inputPath, streamIdx,
+                        grid.starts().get(start) - SeekRecipe.CUT_TOLERANCE);
+        return Double.isNaN(firstPacket) ? null : SeekRecipe.audioCopy(grid, start, firstPacket);
+    }
+
+    /**
+     * Where a pass over {@code range} really begins: the first segment in it that does not
+     * exist yet, or -1 when there is nothing to do. A file that cannot be entered halfway
+     * starts at zero whatever was asked.
+     */
+    private int passStart(Path cacheDir, String segmentPrefix, SegmentGrid grid, PassRange range, boolean seekable) {
+        if (!seekable) {
+            return hasDoneMarker(cacheDir, segmentPrefix) ? -1 : 0;
+        }
+        int end = Math.min(range.endExclusive(), grid.segmentCount());
+        Set<Integer> existing = existingSegments(cacheDir, segmentPrefix);
+        for (int i = Math.min(range.start(), grid.segmentCount()); i < end; i++) {
+            if (!existing.contains(i)) return i;
+        }
+        return -1;
+    }
+
+    private PassWorkDir openWorkDir(Path cacheDir, String segmentPrefix, SeekRecipe recipe, int start, PassRange range) {
+        try {
+            if (recipe == null) {
+                // A pass that cannot start halfway cannot stop halfway either: it runs through
+                // whatever is already there and only fills what is missing.
+                return new PassWorkDir(cacheDir, segmentPrefix, 0, Integer.MAX_VALUE, false, _ -> false);
+            }
+            var running = runningRangeStarts.computeIfAbsent(rangeKey(cacheDir, segmentPrefix),
+                    _ -> new java.util.concurrent.ConcurrentSkipListMap<>());
+            return new PassWorkDir(cacheDir, segmentPrefix, recipe.firstValidIndex(), range.endExclusive(), true,
+                    index -> index != start && running.containsKey(index));
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create a work dir in " + cacheDir, e);
+        }
+    }
+
+    private static String rangeKey(Path cacheDir, String segmentPrefix) {
+        return cacheDir + "/" + segmentPrefix;
+    }
+
+    private static void applyRecipe(UrlInput input, UrlOutput output, SeekRecipe recipe, String formatOptions) {
+        if (recipe.seeks()) {
+            input.addArguments("-ss", SeekRecipe.format(recipe.seekTo()));
+        }
+        if (recipe.dropPriorPackets()) {
+            output.addArguments("-copypriorss", "0");
+        }
+        // No pass may shift its timestamps: FFmpeg would move each stream by a different amount
+        // (the reorder delay of the video, the priming of the audio), which both breaks the
+        // match between a pass from zero and one from halfway, and leaves a copied video with
+        // B-frames ~80 ms behind its audio. Both muxers have to be told — the inner MPEG-TS one
+        // otherwise shifts the first segment on its own.
+        output.addArguments("-avoid_negative_ts", "disabled")
+                .addArguments(ARG_SEGMENT_FORMAT_OPTIONS,
+                        (formatOptions == null ? "" : formatOptions + ":") + "avoid_negative_ts=disabled");
+        if (recipe.forceKeyFrames() != null && !recipe.forceKeyFrames().isEmpty()) {
+            output.addArguments("-force_key_frames", SeekRecipe.format(recipe.forceKeyFrames()));
+        }
+        if (recipe.segmentTimes().isEmpty()) {
+            // Without a list the muxer falls back to cutting every two seconds.
+            output.addArguments("-segment_time", "1000000");
+        } else {
+            output.addArguments(ARG_SEGMENT_TIMES, SeekRecipe.format(recipe.segmentTimes()));
+        }
+        output.addArguments(ARG_SEGMENT_TIME_DELTA, SeekRecipe.format(SeekRecipe.CUT_TOLERANCE));
+        if (!Double.isNaN(recipe.initialOffset())) {
+            output.addArguments("-initial_offset", SeekRecipe.format(recipe.initialOffset()));
+        }
+        if (recipe.startNumber() != 0) {
+            output.addArguments("-segment_start_number", String.valueOf(recipe.startNumber()));
+        }
+    }
+
+    /**
+     * Runs one pass to its end — of the file, of its range, or up to a segment that is already
+     * there — and settles what that means for the rendition.
+     */
+    @SuppressWarnings("java:S107") // one pass, described once
+    private void runSegmentPass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, String what,
+                                Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe, int start,
+                                boolean background) {
+        var running = recipe == null ? null : runningRangeStarts.get(rangeKey(cacheDir, segmentPrefix));
+        if (running != null) running.put(start, new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()));
+        // Background work has no viewer to lose; it is stopped by preemption, not by lack of demand.
+        java.util.function.BooleanSupplier abandoned = running == null || background
+                ? () -> false
+                : () -> isAbandoned(running, start);
+        boolean ranToTheEnd;
+        try {
+            ranToTheEnd = executePass(ffmpeg, inputPath, what, cacheDir, segmentPrefix, work, recipe, abandoned);
+        } catch (PassTimingException e) {
+            fallBackToLegacyTiming(cacheDir, e);
+            throw e;
+        } finally {
+            if (running != null) running.remove(start);
+            work.discard();
+        }
+        // A pass that reached the end of the file without writing anything started beyond the
+        // end of its stream: the segments from there on will never exist.
+        finishRendition(cacheDir, segmentPrefix, ranToTheEnd && start == 0,
+                ranToTheEnd ? Math.max(work.highestPromoted(), start - 1) : -1);
+    }
+
+    /** How long a pass keeps running after the last request it was the nearest pass for, once another pass is wanted more. */
+    static final long ABANDON_MS = 15_000;
+
+    /**
+     * Records that a viewer asked for {@code index}. It counts for the running pass that is
+     * the nearest at or below that segment — the one that is (or was) writing it.
+     */
+    public void touchDemand(Path cacheDir, String segmentPrefix, int index) {
+        var running = runningRangeStarts.get(rangeKey(cacheDir, segmentPrefix));
+        if (running == null) return;
+        var nearest = running.floorEntry(index);
+        if (nearest != null) nearest.getValue().set(System.currentTimeMillis());
+    }
+
+    /**
+     * A pass is abandoned when its viewer has moved on: nobody asked for its part of the file
+     * for a while, <i>and</i> somebody did ask for another pass's part since. The second half
+     * is what keeps a paused player's pass alive, and a pass whose viewer talks to another node
+     * (this node sees no requests at all then).
+     */
+    private static boolean isAbandoned(java.util.concurrent.ConcurrentSkipListMap<Integer, java.util.concurrent.atomic.AtomicLong> running,
+                                       int start) {
+        var own = running.get(start);
+        if (own == null) return false;
+        long lastWanted = own.get();
+        if (System.currentTimeMillis() - lastWanted < ABANDON_MS) return false;
+        return running.entrySet().stream()
+                .anyMatch(e -> e.getKey() != start && e.getValue().get() > lastWanted);
+    }
+
+    /**
+     * Decides whether a rendition is complete after a pass, and corrects its playlist first.
+     * <p>
+     * The grid is trimmed up front so the correction should never fire; it is the net for
+     * whatever the prediction cannot reach — a remote input whose audio end could not be
+     * probed, or FFmpeg dropping more than expected on a codec we have not seen. Only a pass
+     * that ran to the end of the file may shorten the playlist: a rendition assembled from
+     * several passes has holes that are simply not written <i>yet</i>.
+     *
+     * @param ranFromZeroToEnd one pass wrote the whole rendition, so it is complete by definition
+     * @param lastIndexAtEnd   the last segment a pass wrote before the file ended, or -1 when the
+     *                         pass stopped earlier (its range was done) or wrote nothing
+     */
+    void finishRendition(Path cacheDir, String segmentPrefix, boolean ranFromZeroToEnd, int lastIndexAtEnd) {
+        if (lastIndexAtEnd >= 0) {
+            trimPlaylist(cacheDir, segmentPrefix, lastIndexAtEnd + 1);
+        }
+        if (ranFromZeroToEnd && lastIndexAtEnd < 0 && !existingSegments(cacheDir, segmentPrefix).isEmpty()) {
+            // The whole file was read and every segment it yields was already there.
+            writeDoneMarker(cacheDir, segmentPrefix);
+            return;
+        }
+        if (ranFromZeroToEnd) {
+            writeDoneMarker(cacheDir, segmentPrefix);
+            return;
+        }
+        int advertised = advertisedSegments(cacheDir, segmentPrefix);
+        if (advertised > 0 && existingSegments(cacheDir, segmentPrefix).containsAll(indexes(advertised))) {
+            writeDoneMarker(cacheDir, segmentPrefix);
+        }
+    }
+
+    private static Set<Integer> indexes(int count) {
+        return java.util.stream.IntStream.range(0, count).boxed().collect(Collectors.toSet());
+    }
+
+    /** Indexes of the segments of a rendition that are in the cache directory. */
+    public Set<Integer> existingSegments(Path cacheDir, String segmentPrefix) {
+        Set<Integer> present = new java.util.HashSet<>();
+        try (var files = Files.list(cacheDir)) {
+            files.forEach(p -> {
+                int index = PassWorkDir.indexOf(p.getFileName().toString(), segmentPrefix);
+                if (index >= 0) present.add(index);
+            });
+        } catch (IOException _) {
+            // no cache dir: nothing exists
+        }
+        return present;
+    }
+
+    /** How many segments the rendition's playlist promises, or -1 when it has no playlist (yet). */
+    private int advertisedSegments(Path cacheDir, String segmentPrefix) {
+        String playlistName = playlistNameFor(segmentPrefix);
+        if (playlistName == null) return -1;
+        Path playlist = cacheDir.resolve(playlistName);
+        try {
+            if (!Files.exists(playlist)) return -1;
+            return (int) Files.readAllLines(playlist).stream().filter(l -> l.startsWith("#EXTINF:")).count();
+        } catch (IOException _) {
+            return -1;
+        }
+    }
+
+    /** Cuts a playlist back to {@code produced} segments when it advertises more. */
+    void trimPlaylist(Path cacheDir, String segmentPrefix, int produced) {
         String playlistName = playlistNameFor(segmentPrefix);
         if (playlistName == null) return;
         Path playlist = cacheDir.resolve(playlistName);
         try {
             if (!Files.exists(playlist)) return;
-            int produced = countProducedSegments(cacheDir, segmentPrefix);
             List<String> lines = Files.readAllLines(playlist);
             long advertised = lines.stream().filter(l -> l.startsWith("#EXTINF:")).count();
             if (produced >= advertised) return;
 
-            log.warn("Playlist {} advertised {} segments but the pass wrote {}; trimming it",
+            log.warn("Playlist {} advertised {} segments but the file ended after {}; trimming it",
                     playlistName, advertised, produced);
             HlsService.writePlaylistAtomically(playlist, truncatePlaylist(lines, produced));
             Consumer<Path> listener = playlistRewrittenListener.get();
@@ -794,38 +1160,6 @@ public class HlsTranscodeService {
             // A playlist we could not repair is the situation we already had.
             log.warn("Could not reconcile playlist {}: {}", playlist, e.toString());
         }
-    }
-
-    /**
-     * Segments written from index 0 without a gap. A gap in the middle is worse
-     * than a missing tail — the index is the running order — so the playlist is
-     * cut at the gap and it is logged as an error.
-     */
-    private int countProducedSegments(Path cacheDir, String segmentPrefix) throws IOException {
-        Set<Integer> present = new java.util.HashSet<>();
-        int highest = -1;
-        try (var files = Files.list(cacheDir)) {
-            for (Path p : files.toList()) {
-                String name = p.getFileName().toString();
-                if (name.startsWith(segmentPrefix) && name.endsWith(".ts") && Files.size(p) > 0) {
-                    try {
-                        int idx = Integer.parseInt(
-                                name.substring(segmentPrefix.length(), name.length() - ".ts".length()));
-                        present.add(idx);
-                        highest = Math.max(highest, idx);
-                    } catch (NumberFormatException _) {
-                        // Not one of ours.
-                    }
-                }
-            }
-        }
-        int contiguous = 0;
-        while (present.contains(contiguous)) contiguous++;
-        if (contiguous <= highest) {
-            log.error("Segments {}* have a gap at index {} (highest written is {}); cutting the playlist there",
-                    segmentPrefix, contiguous, highest);
-        }
-        return contiguous;
     }
 
     private static String truncatePlaylist(List<String> lines, int keep) {
@@ -875,6 +1209,39 @@ public class HlsTranscodeService {
         return Files.exists(cacheDir.resolve(DONE_MARKER_PREFIX + segmentPrefix));
     }
 
+    /**
+     * Whether the rendition's playlist lists segment {@code index}. Without a playlist to ask
+     * the answer is yes: only a playlist can say a stream ended earlier.
+     */
+    public boolean advertises(Path cacheDir, String segmentPrefix, int index) {
+        int advertised = advertisedSegments(cacheDir, segmentPrefix);
+        return advertised < 0 || index < advertised;
+    }
+
+    /** A rendition that lost a segment (cleaned up, wiped) is not complete, whatever its marker says. */
+    public void withdrawDoneMarker(Path cacheDir, String segmentPrefix) {
+        try {
+            Files.deleteIfExists(cacheDir.resolve(DONE_MARKER_PREFIX + segmentPrefix));
+        } catch (IOException e) {
+            log.warn("Could not remove the done marker for {} in {}", segmentPrefix, cacheDir, e);
+        }
+    }
+
+    /** Start segments of the passes on {@code rendition} that are queued or running in this process. */
+    public Set<Integer> activeStarts(String rendition) {
+        Set<Integer> starts = new java.util.HashSet<>();
+        activeGenerations.forEach((key, future) -> {
+            if (future.isDone() || !renditionOf(key).equals(rendition)) return;
+            int at = key.indexOf(RANGE_SEPARATOR);
+            try {
+                starts.add(at < 0 ? 0 : Integer.parseInt(key.substring(at + 1)));
+            } catch (NumberFormatException _) {
+                // not a pass key
+            }
+        });
+        return starts;
+    }
+
     // ========== Cache retention ==========
 
     /**
@@ -908,20 +1275,66 @@ public class HlsTranscodeService {
     }
 
     /**
-     * Runs a whole-file FFmpeg pass with two time bounds: an overall bound derived from the media
-     * duration, and a much shorter stall bound. A pass that never writes a segment is force-stopped
-     * after {@link #passStallTimeoutSeconds} so a hung FFmpeg (emitting zero bytes for a specific
+     * Runs a pass with two time bounds: an overall bound derived from the media duration, and
+     * a much shorter stall bound. A pass that never writes anything is force-stopped after
+     * {@link #passStallTimeoutSeconds} so a hung FFmpeg (emitting zero bytes for a specific
      * input) is reaped promptly instead of holding its pool thread and slot for the full duration
      * bound. The pass future then completes exceptionally, so the waiting segment request fails fast.
+     * <p>
+     * While it runs, every segment FFmpeg has closed is moved out of the work dir, and the pass is
+     * stopped as soon as the next one is not its to write.
+     *
+     * @return true when FFmpeg ran to the end of the file, false when the pass was stopped
+     * because its range was done
      */
-    private void executePassWithTimeout(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath,
-                                        String what, Path cacheDir, String segmentPrefix) {
+    private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, String what,
+                                Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe,
+                                java.util.function.BooleanSupplier abandoned) {
         long timeoutSeconds = Math.max((long) (getTotalDuration(inputPath) * passTimeoutMultiplier), passTimeoutMinSeconds);
         var future = ffmpeg.executeAsync();
         long overallDeadline = System.currentTimeMillis() + timeoutSeconds * 1000;
         long stallDeadline = System.currentTimeMillis() + passStallTimeoutSeconds * 1000;
+        boolean verified = recipe == null;
         try {
-            pollUntilPassCompletes(future, overallDeadline, stallDeadline, timeoutSeconds, what, cacheDir, segmentPrefix);
+            while (true) {
+                try {
+                    future.get(PASS_POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    work.promoteAll();
+                    if (!verified) verifyTiming(cacheDir, segmentPrefix, work, recipe, what);
+                    return true; // FFmpeg reached the end of the file
+                } catch (java.util.concurrent.TimeoutException _) {
+                    boolean more = work.promoteClosed();
+                    if (!verified && work.firstPromoted() >= 0) {
+                        verifyTiming(cacheDir, segmentPrefix, work, recipe, what);
+                        verified = true;
+                    }
+                    if (!more) {
+                        future.forceStop();
+                        return false;
+                    }
+                    if (abandoned.getAsBoolean()) {
+                        log.debug("Stopping {}: its viewer moved to another part of the file", what);
+                        future.forceStop();
+                        return false;
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now >= overallDeadline) {
+                        future.forceStop();
+                        throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + what);
+                    }
+                    if (now >= stallDeadline && !work.hasOutput()) {
+                        future.forceStop();
+                        throw new IllegalStateException(
+                                "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + what);
+                    }
+                }
+            }
+        } catch (PassTimingException e) {
+            future.forceStop();
+            throw e;
+        } catch (IOException e) {
+            future.forceStop();
+            throw new IllegalStateException("Could not deliver segments of " + what, e);
         } catch (java.util.concurrent.ExecutionException e) {
             throw new IllegalStateException("FFmpeg failed: " + what, e.getCause());
         } catch (InterruptedException e) {
@@ -931,45 +1344,139 @@ public class HlsTranscodeService {
         }
     }
 
-    private void pollUntilPassCompletes(com.github.kokorin.jaffree.ffmpeg.FFmpegResultFuture future,
-                                        long overallDeadline, long stallDeadline, long timeoutSeconds,
-                                        String what, Path cacheDir, String segmentPrefix)
-            throws java.util.concurrent.ExecutionException, InterruptedException {
-        while (true) {
-            try {
-                future.get(PASS_POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-                return; // pass completed normally
-            } catch (java.util.concurrent.TimeoutException _) {
-                long now = System.currentTimeMillis();
-                if (now >= overallDeadline) {
-                    future.forceStop();
-                    throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + what);
-                }
-                if (now >= stallDeadline && !hasProducedSegment(cacheDir, segmentPrefix)) {
-                    future.forceStop();
-                    throw new IllegalStateException(
-                            "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + what);
-                }
-            }
+    /**
+     * Checks the first segment a recipe-driven pass delivered against where the recipe said it
+     * would begin. The recipes are exact for the containers {@link #isSeekable} lets through,
+     * but "exact" was established on the files we could test; a source that behaves differently
+     * must be noticed here, on its first segment, and not by a viewer hearing the seam.
+     */
+    private void verifyTiming(Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe, String what) {
+        if (work.firstPromoted() != recipe.firstValidIndex()) return;
+        Path first = PassWorkDir.segmentPath(cacheDir, segmentPrefix, recipe.firstValidIndex());
+        double actual;
+        try {
+            actual = ffprobeService.firstPacketOf(first.toString());
+        } catch (RuntimeException e) {
+            log.debug("Could not check the timing of {}: {}", first, e.toString());
+            return;
+        }
+        double expected = recipe.expectedFirstPts() + SeekRecipe.MPEGTS_OFFSET;
+        if (!Double.isNaN(actual) && Math.abs(actual - expected) > TIMING_TOLERANCE_SECONDS) {
+            throw new PassTimingException(String.format(Locale.ROOT,
+                    "%s: segment %d starts at %.6f, expected %.6f", what, recipe.firstValidIndex(), actual, expected));
         }
     }
 
-    /** True if the pass has already written at least one non-empty segment (so it is not stalled). */
-    private boolean hasProducedSegment(Path cacheDir, String segmentPrefix) {
-        if (cacheDir == null || segmentPrefix == null) return true; // no info to judge by — never false-trip
-        try (var files = Files.list(cacheDir)) {
-            return files.anyMatch(p -> {
-                String name = p.getFileName().toString();
-                if (!name.startsWith(segmentPrefix) || !name.endsWith(".ts")) return false;
-                try {
-                    return Files.size(p) > 0;
-                } catch (IOException _) {
-                    return false;
-                }
-            });
-        } catch (IOException _) {
-            return true; // cannot list the dir — don't kill a possibly-healthy pass
+    /**
+     * A file whose passes do not land where the recipes say is produced the old way from now
+     * on: every pass from zero, FFmpeg's own timestamp handling. What was written so far sits
+     * on the other timeline and has to go, together with the passes still writing it.
+     */
+    private void fallBackToLegacyTiming(Path cacheDir, PassTimingException cause) {
+        log.warn("Range passes disabled for {}: {}", cacheDir.getFileName(), cause.getMessage());
+        String mediaFileId = cacheDir.getFileName().toString();
+        try {
+            Files.writeString(cacheDir.resolve(LEGACY_TIMING_MARKER), cause.getMessage());
+        } catch (IOException e) {
+            log.warn("Could not write {} in {}", LEGACY_TIMING_MARKER, cacheDir, e);
         }
+        Thread self = Thread.currentThread();
+        runningPasses.values().stream()
+                .filter(pass -> pass.mediaFileId.equals(mediaFileId) && !pass.isThread(self))
+                .forEach(this::preemptPass);
+        deleteSegments(cacheDir, name -> name.startsWith("seg_") || name.startsWith(DONE_MARKER_PREFIX));
+        withdrawSeekTag(cacheDir);
+    }
+
+    /** Tells the requesting side, through the playlists, that this file is entered at zero only. */
+    private void withdrawSeekTag(Path cacheDir) {
+        try (var files = Files.list(cacheDir)) {
+            for (Path playlist : files.filter(p -> p.getFileName().toString().startsWith("stream_")
+                    && p.getFileName().toString().endsWith(".m3u8")).toList()) {
+                String content = Files.readString(playlist);
+                if (!content.contains(HlsPlaylistBuilder.SEEK_TAG)) continue;
+                HlsService.writePlaylistAtomically(playlist, content.replace(HlsPlaylistBuilder.SEEK_TAG + "\n", ""));
+                Consumer<Path> listener = playlistRewrittenListener.get();
+                if (listener != null) listener.accept(playlist);
+            }
+        } catch (IOException e) {
+            log.warn("Could not update the playlists in {}", cacheDir, e);
+        }
+    }
+
+    /** Deletes the files in a cache dir whose name matches; used when their timeline is no longer valid. */
+    void deleteSegments(Path cacheDir, java.util.function.Predicate<String> nameMatches) {
+        try (var files = Files.list(cacheDir)) {
+            for (Path p : files.toList()) {
+                String name = p.getFileName().toString();
+                if (!Files.isDirectory(p) && nameMatches.test(name) && (name.endsWith(".ts") || name.startsWith(DONE_MARKER_PREFIX))) {
+                    Files.deleteIfExists(p);
+                }
+            }
+        } catch (IOException e) {
+            log.warn("Could not clear segments in {}", cacheDir, e);
+        }
+    }
+
+    /**
+     * Whether passes over this file may begin halfway — and, with that, whether its passes use
+     * the unshifted timeline of {@link SeekRecipe} at all.
+     * <p>
+     * Deliberately narrow. The recipes were verified on Matroska and MP4, on files that start
+     * at zero with every audio track beginning inside the first segment; MPEG-TS sources seek
+     * and report their start differently. Anything else keeps the from-zero pass it always had.
+     */
+    public boolean isSeekable(String inputPath, Path cacheDir) {
+        if ("off".equalsIgnoreCase(seekStart) || !ffmpegSupportsSeekRecipes()
+                || Files.exists(cacheDir.resolve(LEGACY_TIMING_MARKER))) {
+            return false;
+        }
+        List<Double> keyframes = getCachedKeyframes(inputPath);
+        if (keyframes.isEmpty()) {
+            return false; // audio-only: short, and a from-zero copy is nearly free
+        }
+        FfprobeService.SourceTiming timing;
+        try {
+            timing = getSourceTiming(inputPath);
+        } catch (RuntimeException e) {
+            log.debug("Could not probe the start times of {}: {}", inputPath, e.toString());
+            return false;
+        }
+        if (timing == null || !timing.startsAtZero() || !timing.isSeekableContainer()) {
+            return false;
+        }
+        double firstCut = keyframes.size() > 1 ? keyframes.get(1) : getTotalDuration(inputPath);
+        return timing.audioStarts().stream().allMatch(start -> start < firstCut - 0.5);
+    }
+
+    /** The FFmpeg release the seek recipes were established on; older ones time a pass from halfway differently. */
+    static final int MIN_SEEK_FFMPEG_MAJOR = app.ister.core.utils.FfmpegVersionGuard.MIN_MAJOR_VERSION;
+
+    private volatile Boolean seekRecipesSupported;
+
+    /**
+     * Range passes rest on details of how FFmpeg numbers its timestamps, and those changed between
+     * releases: on 6.1 a re-encoded video pass from halfway sits 37 ms beside the pass from zero.
+     * {@code FfmpegVersionGuard} keeps the server from starting on such an FFmpeg; this is what
+     * holds when that check was switched off: every pass starts at zero, as it always did.
+     */
+    private boolean ffmpegSupportsSeekRecipes() {
+        Boolean known = seekRecipesSupported;
+        if (known == null) {
+            int major = jaffree.ffmpegMajorVersion();
+            known = major >= MIN_SEEK_FFMPEG_MAJOR;
+            seekRecipesSupported = known;
+            if (!known && !"off".equalsIgnoreCase(seekStart)) {
+                log.warn("FFmpeg {} found; passes that begin halfway a file need FFmpeg {} or newer. "
+                                + "Every pass starts at the beginning of the file until it is upgraded.",
+                        major < 0 ? "of an unknown version" : String.valueOf(major), MIN_SEEK_FFMPEG_MAJOR);
+            }
+        }
+        return known;
+    }
+
+    FfprobeService.SourceTiming getSourceTiming(String filePath) {
+        return sourceTimingCache.computeIfAbsent(filePath, ffprobeService::getSourceTiming);
     }
 
     private void executeWithTimeout(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, long timeoutSeconds, String what) {
@@ -1060,98 +1567,24 @@ public class HlsTranscodeService {
                 Math.max(60, segmentTimeoutMs / 1000), "audio segment " + outputPath.getFileName());
     }
 
-    // ========== Segment waiting ==========
 
     /**
-     * Polls until the segment file is fully written or the background pass has completed.
+     * Returns the segment when it is in the cache directory, else {@code null}.
      * <p>
-     * Fast path: if the pass is done (normally), all files are fully written — return immediately.
-     * Slow path: the pass is still running; check for stable file size (FFmpeg closes segment N
-     * before opening segment N+1, so two reads 200 ms apart with equal size means "done").
-     *
-     * @throws IOException on timeout or pass failure
-     */
-    Path waitForSegment(Path segmentPath, String generationKey) throws IOException {
-        long deadline = System.currentTimeMillis() + segmentTimeoutMs;
-        long delay = 50;
-
-        while (true) {
-            if (System.currentTimeMillis() >= deadline) {
-                throw new IOException("Timeout waiting for HLS segment: " + segmentPath);
-            }
-
-            CompletableFuture<Void> future = activeGenerations.get(generationKey);
-
-            // A stale record (output wiped from disk) is dropped and polling continues: the
-            // caller's pass request starts a new pass under the same key.
-            if (future != null && future.isDone()
-                    && (future.isCompletedExceptionally() || !forgetIfWipedFromDisk(generationKey, future))) {
-                return resolveCompletedSegment(future, segmentPath, generationKey);
-            }
-
-            // Pass still running: check if FFmpeg has already closed this segment
-            Path stable = stableSegmentOrNull(segmentPath);
-            if (stable != null) return stable;
-
-            try {
-                Thread.sleep(Math.clamp(deadline - System.currentTimeMillis(), 10, delay));
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for segment");
-            }
-            delay = Math.min(delay * 2, 500);
-        }
-    }
-
-    private Path resolveCompletedSegment(CompletableFuture<Void> future, Path segmentPath, String generationKey) throws IOException {
-        if (future.isCompletedExceptionally()) {
-            throw new IOException("FFmpeg pass failed for: " + generationKey);
-        }
-        // Pass completed normally — all segments are fully written
-        if (Files.exists(segmentPath) && Files.size(segmentPath) > 0) {
-            Files.setLastModifiedTime(segmentPath, FileTime.fromMillis(System.currentTimeMillis()));
-            return segmentPath;
-        }
-        throw new SegmentUnavailableException("Segment not produced by FFmpeg pass: " + segmentPath);
-    }
-
-    /**
-     * Returns the path if the segment file exists and its (non-zero) size has been stable
-     * for at least {@code segment-stability-ms}, indicating FFmpeg has fully closed the file.
-     * Returns {@code null} if the file does not exist, is empty, or is still being written.
-     * <p>
-     * Non-blocking: instead of sleeping between two size reads (which used to stall the
-     * calling HTTP/watcher thread for 200 ms per call), the last observed size is remembered
-     * per path and compared on the next call — callers already poll on their own schedule.
-     * Once a segment has been seen stable it is remembered, so repeat requests return instantly.
+     * A segment only gets there by an atomic move out of a {@link PassWorkDir} (or, on a node
+     * that receives it from another, out of a temp file), so "it exists" means "it is whole".
+     * The name is from when that had to be inferred from a file size that stopped changing.
      */
     Path stableSegmentOrNull(Path segmentPath) throws IOException {
-        String key = segmentPath.toString();
-        if (knownStableSegments.contains(key)) {
-            if (Files.exists(segmentPath)) {
-                Files.setLastModifiedTime(segmentPath, FileTime.fromMillis(System.currentTimeMillis()));
-                return segmentPath;
+        try {
+            if (Files.size(segmentPath) == 0) {
+                return null;
             }
-            knownStableSegments.remove(key); // cache dir was cleaned up
-            return null;
-        }
-        if (!Files.exists(segmentPath) || Files.size(segmentPath) == 0) {
-            return null;
-        }
-        long size = Files.size(segmentPath);
-        long now = System.currentTimeMillis();
-        long[] previous = segmentSizeSamples.get(key);
-        if (previous == null || previous[0] != size) {
-            segmentSizeSamples.put(key, new long[]{size, now}); // (re)start the stability window
-            return null;
-        }
-        if (now - previous[1] >= segmentStabilityMs) {
-            segmentSizeSamples.remove(key);
-            knownStableSegments.add(key);
-            Files.setLastModifiedTime(segmentPath, FileTime.fromMillis(now));
+            Files.setLastModifiedTime(segmentPath, FileTime.fromMillis(System.currentTimeMillis()));
             return segmentPath;
+        } catch (java.nio.file.NoSuchFileException _) {
+            return null;
         }
-        return null;
     }
 
     List<Double> getCachedKeyframes(String filePath) {
@@ -1159,7 +1592,45 @@ public class HlsTranscodeService {
     }
 
     private FfprobeService.VideoTiming getVideoTiming(String filePath) {
-        return videoTimingCache.computeIfAbsent(filePath, ffprobeService::getVideoTiming);
+        return videoTimingCache.computeIfAbsent(filePath, this::loadOrScanVideoTiming);
+    }
+
+    /** The scan of every video packet: from the database when it was done before, else from the file. */
+    private FfprobeService.VideoTiming loadOrScanVideoTiming(String filePath) {
+        SourceRef source = sources.get(filePath);
+        KeyframeGridStore store = keyframeGridStore;
+        if (source != null && store != null) {
+            var stored = store.load(source.mediaFileId(), source.fileSize());
+            if (stored.isPresent()) {
+                return stored.get();
+            }
+        }
+        FfprobeService.VideoTiming timing = ffprobeService.getVideoTiming(filePath);
+        if (source != null && store != null) {
+            store.save(source.mediaFileId(), source.fileSize(), timing);
+        }
+        return timing;
+    }
+
+    /** Which media file an input path is, so its keyframe scan can be kept across restarts. */
+    private record SourceRef(UUID mediaFileId, long fileSize) {
+    }
+
+    private final ConcurrentHashMap<String, SourceRef> sources = new ConcurrentHashMap<>();
+
+    private KeyframeGridStore keyframeGridStore;
+
+    /** Optional: without a store every process scans a file once for itself, as before. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setKeyframeGridStore(KeyframeGridStore keyframeGridStore) {
+        this.keyframeGridStore = keyframeGridStore;
+    }
+
+    /** Tells the service which media file {@code filePath} is the input of. */
+    public void registerSource(String filePath, UUID mediaFileId, long fileSize) {
+        if (filePath != null && mediaFileId != null) {
+            sources.put(filePath, new SourceRef(mediaFileId, fileSize));
+        }
     }
 
     /**
@@ -1319,8 +1790,7 @@ public class HlsTranscodeService {
     private void forgetCacheDirState(String dirName) {
         activeGenerations.keySet().removeIf(k -> k.startsWith(dirName));
         generationLocks.keySet().removeIf(k -> k.startsWith(dirName));
-        knownStableSegments.removeIf(k -> k.contains(dirName));
-        segmentSizeSamples.keySet().removeIf(k -> k.contains(dirName));
+        runningRangeStarts.keySet().removeIf(k -> k.contains(dirName));
         if (filesWithAcquiredSlot.remove(dirName)) {
             concurrentFileSlots.release();
             log.warn("Released stale transcode slot during cleanup: {}", dirName);

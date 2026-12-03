@@ -3,28 +3,33 @@ WORKDIR /home/app
 COPY . .
 RUN ./gradlew bootJar
 
-FROM eclipse-temurin:25
+# Fedora, like Dockerfile.native: both images must ship the same FFmpeg. Passes that begin
+# halfway a file (resume, far seeks) depend on how FFmpeg 9 numbers its timestamps; the server
+# refuses to start on an older one.
+FROM fedora:45
 WORKDIR /home/app
 EXPOSE 8080
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN dnf install -y \
+    https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+    https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm \
+    && dnf install -y \
+    java-25-openjdk-headless \
     mkvtoolnix \
-    curl \
-    ca-certificates \
     ffmpeg \
-    libvips-tools \
-    libheif-plugin-libde265 \
-    libimage-exiftool-perl \
-    libva-drm2 \
-    mesa-va-drivers \
-    i965-va-driver \
-    intel-media-va-driver \
-    && rm -rf /var/lib/apt/lists/*
-# Runs as UID/GID 1000, not root. The Ubuntu base already ships a user `ubuntu` on
-# 1000; it is replaced so the name matches. /cache and /tmp/ister are the default
-# mount points (docker-compose.yml), created here so a named volume starts out
-# owned by that user. A bind mount keeps the owner it has on the host: chown it to 1000.
-RUN userdel --remove ubuntu \
-    && useradd --uid 1000 --user-group --home-dir /home/app --no-create-home ister \
+    vips-tools \
+    vips-heif \
+    libheif-freeworld \
+    LibRaw \
+    perl-Image-ExifTool \
+    mesa-va-drivers-freeworld \
+    libva \
+    libva-intel-driver \
+    intel-media-driver \
+    && dnf clean all
+# Runs as UID/GID 1000, not root (same user as Dockerfile.native). /cache and /tmp/ister are
+# the default mount points (docker-compose.yml), created here so a named volume starts
+# out owned by that user. A bind mount keeps the owner it has on the host: chown it to 1000.
+RUN useradd --uid 1000 --user-group --home-dir /home/app --no-create-home ister \
     && mkdir -p /cache /tmp/ister \
     && chown ister:ister /home/app /cache /tmp/ister
 COPY --from=builder /home/app/server/build/libs/server-*.jar /home/app/server.jar

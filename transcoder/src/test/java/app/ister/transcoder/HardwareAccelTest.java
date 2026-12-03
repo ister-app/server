@@ -84,7 +84,7 @@ class HardwareAccelTest {
 
     @Test
     void noneScaleFilterIsScale() {
-        assertEquals("scale=1280:720", HardwareAccel.NONE.scaleFilter("1280:720"));
+        assertEquals("scale=1280:720,format=yuv420p", HardwareAccel.NONE.scaleFilter("1280:720"));
     }
 
     @Test

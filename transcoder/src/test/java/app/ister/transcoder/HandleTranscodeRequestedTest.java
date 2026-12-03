@@ -120,7 +120,7 @@ class HandleTranscodeRequestedTest {
         handler.handle(data);
 
         verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null);
-        verify(hlsService).startAllPasses(id, false, true, PassFilter.preTranscode(null, null));
+        verify(hlsService).startAllPasses(id, false, true, PassFilter.preTranscode(null, null), null);
     }
 
     @Test
@@ -137,12 +137,14 @@ class HandleTranscodeRequestedTest {
                 .preTranscode(true)
                 .audioLanguages(List.of("nld", "eng"))
                 .maxVideoHeight(480)
+                .resumeMilliseconds(1_800_000L)
                 .build();
 
         handler.handle(data);
 
+        // ...and where they left off, so that part of the file is transcoded first.
         verify(hlsService).startAllPasses(id, false, true,
-                PassFilter.preTranscode(List.of("nld", "eng"), 480));
+                PassFilter.preTranscode(List.of("nld", "eng"), 480), 1_800_000L);
     }
 
     @Test

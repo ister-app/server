@@ -29,9 +29,6 @@ public class SharedTmpReadThrough {
     @Value("${app.ister.server.tmp-dir}")
     private String tmpDir;
 
-    /** Same budget as HlsTranscodeService.waitForSegment, for segments produced on another node via the shared tmp store. */
-    @Value("${app.ister.server.hls.segment-timeout-ms:60000}")
-    private long segmentTimeoutMs;
 
     public SharedTmpReadThrough(TmpStoreProvider tmpStoreProvider, HlsTranscodeService transcodeService) {
         this.tmpStoreProvider = tmpStoreProvider;
@@ -58,6 +55,20 @@ public class SharedTmpReadThrough {
         }
     }
 
+    /**
+     * Empties the shared copy of a media file's working directory. Called when a playlist that was
+     * just synced from it turns out to be of an older generation: everything stored there is.
+     */
+    void retire(UUID mediaFileId) {
+        tmpStoreProvider.shared().ifPresent(store -> {
+            try {
+                store.deleteAll(mediaFileId);
+            } catch (IOException e) {
+                log.warn("Could not clear the shared tmp copy of {}: {}", mediaFileId, e.toString());
+            }
+        });
+    }
+
     /** A segment plus, when the pass finished elsewhere, its done marker, so the local fast path applies. */
     void syncSegmentFromShared(UUID mediaFileId, Path segmentFile, String segmentPrefix) {
         if (tmpStoreProvider.shared().isEmpty()) {
@@ -67,36 +78,6 @@ public class SharedTmpReadThrough {
         syncFromShared(mediaFileId, segmentFile);
     }
 
-    /**
-     * Waits for a segment: the local pass, and — with a shared tmp store — a pass running on
-     * another attached node, whose finished segments appear in the store one by one.
-     */
-    Path waitForSegment(UUID mediaFileId, Path cacheFile, String passKey, String segmentPrefix) throws IOException {
-        if (tmpStoreProvider.shared().isEmpty() || transcodeService.isPassActive(passKey)) {
-            return transcodeService.waitForSegment(cacheFile, passKey);
-        }
-        long deadline = System.currentTimeMillis() + segmentTimeoutMs;
-        long delay = 250;
-        while (System.currentTimeMillis() < deadline) {
-            if (transcodeService.isPassActive(passKey)) {
-                // this node picked the pass up after all
-                return transcodeService.waitForSegment(cacheFile, passKey);
-            }
-            syncSegmentFromShared(mediaFileId, cacheFile, segmentPrefix);
-            Path stable = transcodeService.stableSegmentOrNull(cacheFile);
-            if (stable != null) {
-                return stable;
-            }
-            try {
-                Thread.sleep(delay);
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for segment");
-            }
-            delay = Math.min(delay * 2, 1000);
-        }
-        throw new IOException("Timeout waiting for HLS segment from the shared tmp store: " + cacheFile);
-    }
 
     String waitForMasterPlaylist(UUID mediaFileId, Path cacheFile, long timeoutMs) throws IOException {
         long deadline = System.currentTimeMillis() + timeoutMs;

@@ -1,5 +1,5 @@
 ---
-description: "How Ister's FFmpeg-based HLS transcoding works: lazy segments, one continuous pass per quality, background pre-transcoding and multi-node segment uploads."
+description: "How Ister's FFmpeg-based HLS transcoding works: lazy segments, continuous passes that can begin at any segment, background pre-transcoding and multi-node segment uploads."
 ---
 
 # Transcoding
@@ -13,16 +13,65 @@ the periodic pre-transcode task, and the play-queue prefetch.
 
 A `GET .../master.m3u8` cache miss sends `TRANSCODE_REQUESTED`; `HandleTranscodeRequested` →
 `generateAllPlaylists` writes the master and per-stream `.m3u8` files to `tmpDir/{mediaFileId}/`,
-while the HTTP thread polls until they exist. Segments are only produced when asked for: the first
-`.ts` request for a quality level sends `TRANSCODE_PASS_REQUESTED`, and segment requests poll the
-cache directory until the pass has written (and closed) that segment.
+while the HTTP thread polls until they exist. Segments are only produced when asked for: a `.ts`
+request for a segment that does not exist sends `TRANSCODE_PASS_REQUESTED` — for a pass that begins
+at that segment, unless a running pass is about to get there (see the request side, below).
 
-## One continuous pass per quality
+## Continuous passes, from any segment
 
-Each quality level is **one continuous FFmpeg pass over the whole file**, not one process per
-segment, using `-f segment -segment_times` so the encoder never resets PTS — that is what prevents
-A/V drift. The trade-off: passes encode sequentially from t=0, so a forward seek waits for the
-encoder to catch up to the requested segment.
+A quality level is produced by **continuous FFmpeg passes** (`-f segment -segment_times`), never by
+one process per segment: an encoder that is restarted for every segment resets its timestamps, and
+for AAC that is ~21 ms of drift at every boundary. What a pass does not have to do is start at the
+beginning of the file. A viewer who resumes at minute sixty gets a pass that **begins at that
+segment**; the segments it writes are the same files a pass from zero would have written, so two
+viewers at different positions still share them.
+
+That equality is the whole design, and `SeekRecipe` is where it is made. Every pass obeys one rule:
+*segment `i` begins at the first packet at or after `grid[i]` minus 50 ms, in the source's own
+timeline, and no pass shifts its timestamps.* Three properties of FFmpeg shape the arguments:
+
+- `-segment_times` is measured from the first packet the muxer is given, not from zero, so every
+  list is `grid[i] − firstWritten`.
+- With `-ss` before the input FFmpeg rebases timestamps to the seek point; `-initial_offset` puts
+  them back, and for a stream copy `-copypriorss 0` drops what the demuxer returns before the seek
+  point. Both muxers are told `avoid_negative_ts=disabled`: left alone, FFmpeg moves each stream by
+  a different amount (the reorder delay of the video, the priming of the audio), which used to
+  leave a copied video with B-frames ~80 ms behind its audio.
+- The AAC encoder puts its frames on a 1024-sample grid counted from where decoding began. A pass
+  from halfway therefore starts decoding *on that grid*, two frames early, and lets the priming
+  packet and those warm-up frames fall into a throwaway segment `k−1` that is never delivered.
+
+`HlsSeekPassFfmpegTest` runs the real FFmpeg and compares, packet by packet, a pass from halfway
+with one from zero — re-encoded and copied video, re-encoded and copied audio, audio that starts
+later than the video, AAC in MP4. `HlsRangePlaybackFfmpegTest` drives the whole chain as a player
+would. Three guards keep the recipes away from where they were not established:
+
+- **FFmpeg 9 or newer.** On 6.1 a re-encoded video pass from halfway sits 37 ms beside the pass
+  from zero. The server therefore **does not start** on an older (or unidentifiable) FFmpeg:
+  `FfmpegVersionGuard` (core) fails the application context with a message naming the version it
+  found. `FFMPEG_VERSION_CHECK=false` starts it anyway, and every pass then begins at zero, as
+  before; that is for CI on a distribution FFmpeg. Both images ship Fedora's FFmpeg; the CI job `transcoder-ffmpeg` runs the
+  transcoder tests on it and fails if the seek tests skip.
+- **Only files that can be entered halfway** (`HlsTranscodeService.isSeekable`): Matroska/WebM or
+  the MP4 family, container and video starting at zero, every audio track starting inside the first
+  segment. An MPEG-TS source, for one, keeps its pass from zero. The stream playlists carry the
+  verdict as `#EXT-X-ISTER-SEEK:1`, so the node that serves a viewer knows it without probing.
+- **Every pass checks itself.** The first segment a pass delivers must start where its recipe said
+  (±2 ms). If not, the pass fails, the file is marked `legacy_timing`, its segments are removed and
+  it is produced from zero from then on.
+
+`app.ister.transcoder.hls.seek-start` switches the behaviour: `all` (default), `video` (audio
+always starts at zero) or `off`.
+
+### Work directory and delivery
+
+A pass writes into its own `tmp/{id}/.pass-{uuid}/` (`PassWorkDir`). FFmpeg closes segment `i`
+before it opens `i+1`, so the moment `i+1` appears, `i` is moved — atomically — next to the
+playlists. A file in the cache directory is therefore always whole: nothing infers from a file size
+that stopped changing whether FFmpeg is done with it. A stopped or crashed pass leaves no half
+segment behind, an existing segment is never overwritten, and a pass stops as soon as the next
+segment is already there, belongs to another running pass, or lies beyond the range it was asked
+for. Leftover work directories are removed at startup.
 
 This includes the `copy` (direct-play) qualities: video is stream-copied and cut on the same grid
 the playlists advertise (see the next section for where that grid stops), and copy audio keeps any MPEG-TS-native codec (AAC, MP3,
@@ -67,6 +116,13 @@ The visible consequence: for such a file the playlist can end a fraction of a se
 second or so, before the container duration says. No media is lost — the final segment carries it —
 only the advertised duration is now the honest one.
 
+The scan behind the grid — the timestamp of every video packet — takes minutes for a film on a
+network mount, so it is kept: `media_file_keyframe_grid` (V56) holds it per media file, tied to the
+file's size, and `KeyframeGridStore` reads it back before FFprobe is asked. It is a cache: an
+unreachable database or a row of a replaced file means "scan". Playlists written by an older
+generation (`#EXT-X-ISTER-GRID`) are regenerated, and the segments written for them are removed
+first — generation 3 stopped shifting timestamps, and a rendition must not mix both timelines.
+
 ## Concurrency
 
 `transcodeExecutor` is a fixed pool sized by `app.ister.transcoder.hls.max-concurrent-passes`
@@ -78,8 +134,18 @@ why background work is throttled and preemptible (below).
 ### The request side: waiting without holding anything
 
 A playlist or segment request that arrives before the transcoder has produced the file parks in
-a poll loop (`SharedTmpReadThrough`) for up to `master-playlist-timeout-ms` / `segment-timeout-ms`.
-Two things keep that cheap:
+a poll loop for up to `master-playlist-timeout-ms` / `segment-timeout-ms`.
+
+For a segment, `HlsService.segmentOrWait` also decides what it waits *for*. `RangePlanner` (one per
+rendition) sees only which segments exist and which passes this node knows of, and measures how
+fast those advance by watching their segments arrive — the same evidence whether the pass runs in
+this process, on a helper or on another node. If the nearest pass below the requested segment will
+be there within `seek-wait-seconds` (default 8), the request waits; otherwise it asks for a pass
+over `[requested segment, next existing segment)`. The decision is retaken every two seconds, so a
+pass that died or stopped just short is replaced. A pass whose viewer has moved on — no request for
+its stretch for 15 s while another pass of the rendition is being asked for — stops itself.
+
+Two things keep the waiting cheap:
 
 - **No database connection during the wait.** `HlsService` reads its entities in short read-only
   transactions and hands plain values to the loops, and the HLS paths (plus the node-to-node
@@ -118,13 +184,20 @@ player asks for, and starts passes lazily anyway. A finished background pass pul
 pending pass of the same file; otherwise a budget-dropped pass would wait for the next pre-transcode
 cycle.
 
+A pre-transcode also knows where the viewer left off: `PreTranscodeTarget.resumeMilliseconds` (the
+latest unfinished watch status of the users that pulled the file in) travels in
+`TranscodeRequestedData`, and the passes begin at the segment holding that position. The part the
+viewer is about to watch is done first; what lies before it is filled in afterwards.
+
 Background passes (`background=true`) run only on spare capacity (`max-background-files`,
 `max-background-passes`) and are **preempted** — FFmpeg stopped, the event discarded; the
 scheduler/prefetch will resend — as soon as interactive playback needs a slot or thread. Background
 FFmpeg additionally runs under OS niceness (`app.ister.server.background-nice`, default 10, 0 = off; the same `BackgroundFfmpeg` wrapper serves the analysis handlers in disk) via a wrapper
-script generated at startup, falling back to normal priority when `nice` is missing. A successful
-pass writes a `done_<segmentPrefix>` marker; only that marker (not the mere presence of segments)
-lets a later pre-transcode skip the pass. The marker is also what keeps the in-memory record of a
+script generated at startup, falling back to normal priority when `nice` is missing. A rendition
+gets its `done_<segmentPrefix>` marker when every segment its playlist lists exists, whichever
+passes wrote them; only that marker (not the mere presence of segments) lets a later pre-transcode
+skip it. Only a pass that ran to the end of the file may shorten a playlist — a rendition assembled
+from several passes has holes that are simply not written yet. The marker is also what keeps the in-memory record of a
 finished pass honest: a re-analysis wipes the cache dir from the disk module, which cannot reach
 that record, so a completed pass whose marker is gone is forgotten and restarted on the next
 segment request instead of answering "segment not produced" until a restart.
@@ -206,8 +279,10 @@ Transcode queues are directory-scoped (`TranscoderQueueNamingConfig` over `Direc
 [chapter 1](01-event-system.md)), so a transcode runs on the node that owns the source file — or
 on a helper node that lists the directory under `app.ister.helper.disks` with the `TRANSCODE` job,
 which consumes the same queues. When the node that transcodes is not the one serving the playback,
-a watcher thread uploads each stable segment to the owner via `POST /transcode/upload/{id}/{fileName}`
-(`FileController`). When the source itself is remote, `MediaFileInputResolver` feeds FFmpeg the
+a watcher thread uploads each delivered segment to the owner via `POST /transcode/upload/{id}/{fileName}`
+(`FileController`, which writes to a temporary file and moves it into place: there too a segment
+exists only when it is whole). Several passes can work on one rendition; their watchers share one
+record of what was shipped. When the source itself is remote, `MediaFileInputResolver` feeds FFmpeg the
 owner's tokenized `/mediaFile/{id}/download` URL instead of a local path; that endpoint serves byte
 ranges, so FFmpeg's seeks and the transcoder's stream-end probes stay cheap. An `EXTERNAL_SUBTITLE`
 stream's path is owner-local too (cache directory or a sidecar `.srt`), so a remote transcoder
@@ -220,14 +295,13 @@ that node when it is another one (`SegmentUploadCoordinator.uploadTarget`, the c
 push targets and the segment watcher), which reuses the helper-to-owner segment push.
 
 With `app.ister.server.tmp-s3-connection` set, the push target becomes the cluster-shared
-`TmpStore` (`S3TmpStore`, `tmp/{mediaFileId}/…`) instead: the watcher publishes stable segments,
+`TmpStore` (`S3TmpStore`, `tmp/{mediaFileId}/…`) instead: the watcher publishes delivered segments,
 playlists and — last, after the pass — the done marker. The read side is a read-through: every
 `HlsService` lookup checks the local tmp dir first and then pulls the missing playlist, marker or
 segment from the store into it (`SharedTmpReadThrough.syncFromShared`), so the encoder-side
-invariants (size stability, done markers, `keep_until`, the local sweeps) are untouched and
-`HlsController` keeps serving real files. Waiting for a segment produced elsewhere polls the store
-instead of the local pass (`SharedTmpReadThrough.waitForSegment`); that class holds every
-request-side wait loop of HLS playback. The tmp cleanup also sweeps the store, one node per run under an advisory lock;
+invariants (done markers, `keep_until`, the local sweeps) are untouched and
+`HlsController` keeps serving real files. The segment wait loop pulls from the store twice a
+second while it waits, so a segment produced elsewhere is found the same way a local one is. The tmp cleanup also sweeps the store, one node per run under an advisory lock;
 re-analysis (`deleteHlsCache`) drops the published directory too.
 
 

@@ -30,14 +30,26 @@ public class HlsPlaylistBuilder {
      * directory written before the grid was trimmed per stream repairs itself on
      * the next request instead of serving a segment nobody has forever.
      */
-    static final String GRID_TAG = "#EXT-X-ISTER-GRID:2";
+    static final String GRID_TAG = "#EXT-X-ISTER-GRID:3";
+    /**
+     * Marks a rendition whose passes may begin at any segment (see {@link SeekRecipe}). Its
+     * absence means the only pass there is starts at the first segment, so a request for a
+     * later one waits for that pass instead of asking for its own.
+     */
+    static final String SEEK_TAG = "#EXT-X-ISTER-SEEK:1";
+
+    /** Adds {@link #SEEK_TAG} to a stream playlist. */
+    static String withSeekTag(String playlist) {
+        return playlist.contains(SEEK_TAG) ? playlist
+                : playlist.replace(GRID_TAG + "\n", GRID_TAG + "\n" + SEEK_TAG + "\n");
+    }
     /**
      * Same idea for the master playlist: a cached master written before a
      * generation bump is regenerated on the next request. Bump it whenever the
      * master's content changes for an unchanged request (generation 2 dropped
      * the SRT subtitle renditions).
      */
-    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:2";
+    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:3";
     private static final String PREFIX_STREAM_SUB = "stream_sub_";
     private static final String PREFIX_STREAM_AUDIO = "stream_audio_";
     private static final String TAG_M3U = "#EXTM3U\n";

@@ -2,14 +2,17 @@ package app.ister.transcoder;
 
 import app.ister.core.utils.Jaffree;
 import com.github.kokorin.jaffree.LogLevel;
+import com.github.kokorin.jaffree.StreamType;
 import com.github.kokorin.jaffree.ffprobe.FFprobeResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Wraps ffprobe operations needed for on-demand HLS segmentation.
@@ -54,13 +57,18 @@ public class FfprobeService {
      * were being read anyway.
      */
     public VideoTiming getVideoTiming(String filePath) {
+        // Only the three fields the scan uses: a two-hour film has ~170k video packets, and
+        // every extra field is parsed and held for each of them. The stream entry carries the
+        // time base, so timestamps can be taken from the integer pts instead of the rounded
+        // float ffprobe prints (see exactSeconds).
         FFprobeResult result = jaffree.getFFPROBE()
-                .setShowPackets(true)
+                .setShowEntries("packet=pts,pts_time,duration,duration_time,flags:stream=index,time_base")
                 .setSelectStreams("v:0")
                 .setInput(filePath)
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
 
+        long[] timeBase = timeBaseOf(result);
         List<Double> keyframes = new ArrayList<>();
         double lastPts = Double.NEGATIVE_INFINITY;
         double lastKeyframe = Double.NaN;
@@ -68,11 +76,10 @@ public class FfprobeService {
 
         for (var packet : result.getPackets()) {
             String flags = packet.getFlags();
-            Float ptsTime = packet.getPtsTime();
-            if (ptsTime == null) continue;
-            double pts = ptsTime;
-            Float durationTime = packet.getDurationTime();
-            double end = durationTime != null ? pts + durationTime : pts;
+            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+            if (Double.isNaN(pts)) continue;
+            double duration = exactSeconds(packet.getDuration(), packet.getDurationTime(), timeBase);
+            double end = Double.isNaN(duration) ? pts : pts + duration;
             if (Double.isNaN(lastPacketEnd) || end > lastPacketEnd) lastPacketEnd = end;
             if (flags != null && flags.contains("K")) {
                 lastKeyframe = pts;
@@ -86,6 +93,150 @@ public class FfprobeService {
         log.debug("Found {} keyframes in {} (last keyframe {}, last packet ends {})",
                 keyframes.size(), filePath, lastKeyframe, lastPacketEnd);
         return new VideoTiming(keyframes, lastKeyframe, lastPacketEnd);
+    }
+
+    /**
+     * A timestamp in seconds, rounded to the microsecond the way FFmpeg itself rounds it.
+     * <p>
+     * ffprobe's {@code pts_time} comes back from Jaffree as a {@code float}, which at one hour
+     * into a file is only good to a quarter of a millisecond. That never mattered while a cut
+     * had 50 ms of tolerance, but a pass that <i>starts</i> on a keyframe seeks to exactly this
+     * value: rounded up by a fraction of a frame, the seek lands past the keyframe and the pass
+     * begins a whole GOP late. The integer {@code pts} times the stream's time base is exact.
+     *
+     * @return NaN when the packet carries no timestamp
+     */
+    static double exactSeconds(Long ticks, Float printedSeconds, long[] timeBase) {
+        if (ticks != null && timeBase != null) {
+            long micros = Math.round(ticks * (double) timeBase[0] * 1_000_000.0 / timeBase[1]);
+            return micros / 1_000_000.0;
+        }
+        return printedSeconds == null ? Double.NaN : printedSeconds;
+    }
+
+    /** {@code num/den} of the (single selected) stream in a probe result, or null when absent. */
+    private static long[] timeBaseOf(FFprobeResult result) {
+        if (result.getStreams() == null || result.getStreams().isEmpty()) return null;
+        return parseTimeBase(result.getStreams().getFirst().getTimeBase());
+    }
+
+    static long[] parseTimeBase(String timeBase) {
+        if (timeBase == null) return null;
+        int slash = timeBase.indexOf('/');
+        if (slash <= 0) return null;
+        try {
+            long num = Long.parseLong(timeBase.substring(0, slash).trim());
+            long den = Long.parseLong(timeBase.substring(slash + 1).trim());
+            return num > 0 && den > 0 ? new long[]{num, den} : null;
+        } catch (NumberFormatException _) {
+            return null;
+        }
+    }
+
+    /**
+     * Where a file and each of its streams start — what decides whether a pass may begin
+     * halfway (see {@link SeekRecipe}) and where the AAC encoder's frame grid sits.
+     *
+     * @param formatName   ffprobe's {@code format_name}, e.g. {@code matroska,webm}
+     * @param formatStart  the container's start time; NaN when unknown
+     * @param streamStarts start time per absolute stream index; streams without one are absent
+     */
+    public record SourceTiming(String formatName, double formatStart, Map<Integer, Double> streamStarts,
+                               double videoStart, List<Double> audioStarts) {
+
+        /** Start times closer to zero than this are zero: one millisecond is the Matroska time base. */
+        private static final double ZERO_TOLERANCE = 0.0015;
+
+        public double streamStart(int streamIndex) {
+            return streamStarts.getOrDefault(streamIndex, Double.NaN);
+        }
+
+        /** The container and its video start at zero, so source time is also FFmpeg's output time. */
+        public boolean startsAtZero() {
+            return Math.abs(formatStart) < ZERO_TOLERANCE && Math.abs(videoStart) < ZERO_TOLERANCE;
+        }
+
+        /** Matroska/WebM and the MP4 family: the containers the seek recipes were verified on. */
+        public boolean isSeekableContainer() {
+            if (formatName == null) return false;
+            String name = formatName.toLowerCase(Locale.ROOT);
+            return name.contains("matroska") || name.contains("webm") || name.contains("mp4") || name.contains("mov");
+        }
+    }
+
+    /** One cheap probe (headers only): the container's and every stream's start time. */
+    public SourceTiming getSourceTiming(String filePath) {
+        FFprobeResult result = jaffree.getFFPROBE()
+                .setShowFormat(true)
+                .setShowStreams(true)
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        Map<Integer, Double> starts = new HashMap<>();
+        double videoStart = Double.NaN;
+        List<Double> audioStarts = new ArrayList<>();
+        if (result.getStreams() != null) {
+            for (var stream : result.getStreams()) {
+                double start = exactSeconds(stream.getStartPts(), stream.getStartTime(),
+                        parseTimeBase(stream.getTimeBase()));
+                if (stream.getIndex() != null && !Double.isNaN(start)) {
+                    starts.put(stream.getIndex(), start);
+                }
+                if (stream.getCodecType() == StreamType.VIDEO && Double.isNaN(videoStart)) {
+                    videoStart = start;
+                } else if (stream.getCodecType() == StreamType.AUDIO) {
+                    // An audio stream without a start time cannot be placed on the frame grid;
+                    // NaN here makes the caller's "every track starts early" check fail.
+                    audioStarts.add(start);
+                }
+            }
+        }
+        Float formatStart = result.getFormat() == null ? null : result.getFormat().getStartTime();
+        return new SourceTiming(result.getFormat() == null ? null : result.getFormat().getFormatName(),
+                formatStart == null ? Double.NaN : formatStart, Map.copyOf(starts), videoStart,
+                List.copyOf(audioStarts));
+    }
+
+    /**
+     * Timestamp of the first packet of the stream with absolute index {@code streamIndex} at or
+     * after {@code atOrAfter} seconds, or NaN when there is none. With a negative
+     * {@code atOrAfter} that is simply the stream's first packet.
+     * <p>
+     * A stream copy that starts halfway has to begin on a packet, and which packet a from-zero
+     * pass would have cut on is a property of the source: it is looked up, not computed.
+     */
+    public double firstPacketAtOrAfter(String filePath, int streamIndex, double atOrAfter) {
+        String interval = atOrAfter <= 0
+                ? "%+#8"
+                : String.format(Locale.ROOT, "%.6f%%%.6f", Math.max(0.0, atOrAfter - 0.5), atOrAfter + 2.0);
+        FFprobeResult result = jaffree.getFFPROBE()
+                .setShowEntries("packet=pts,pts_time:stream=index,time_base")
+                .setSelectStreams(String.valueOf(streamIndex))
+                .setReadIntervals(interval)
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        long[] timeBase = timeBaseOf(result);
+        double best = Double.NaN;
+        for (var packet : result.getPackets()) {
+            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+            if (Double.isNaN(pts) || pts < atOrAfter - 1e-7) continue;
+            if (Double.isNaN(best) || pts < best) best = pts;
+        }
+        return best;
+    }
+
+    /** Timestamp of the first packet in a produced segment file, or NaN when it has none. */
+    public double firstPacketOf(String segmentFile) {
+        FFprobeResult result = jaffree.getFFPROBE()
+                .setShowEntries("packet=pts,pts_time:stream=index,time_base")
+                .setReadIntervals("%+#1")
+                .setInput(segmentFile)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        long[] timeBase = timeBaseOf(result);
+        return result.getPackets().isEmpty() ? Double.NaN
+                : exactSeconds(result.getPackets().getFirst().getPts(), result.getPackets().getFirst().getPtsTime(), timeBase);
     }
 
     /**
@@ -105,18 +256,19 @@ public class FfprobeService {
         double from = Math.max(0.0, totalDuration - 30.0);
         try {
             FFprobeResult result = jaffree.getFFPROBE()
-                    .setShowPackets(true)
+                    .setShowEntries("packet=pts,pts_time,duration,duration_time:stream=index,time_base")
                     .setSelectStreams(selectStreams)
                     .setReadIntervals(String.format(Locale.ROOT, "%.3f%%+30", from))
                     .setInput(filePath)
                     .setLogLevel(LogLevel.ERROR)
                     .execute();
+            long[] timeBase = timeBaseOf(result);
             double end = Double.NaN;
             for (var packet : result.getPackets()) {
-                Float ptsTime = packet.getPtsTime();
-                if (ptsTime == null) continue;
-                Float durationTime = packet.getDurationTime();
-                double packetEnd = durationTime != null ? ptsTime + durationTime : ptsTime;
+                double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+                if (Double.isNaN(pts)) continue;
+                double duration = exactSeconds(packet.getDuration(), packet.getDurationTime(), timeBase);
+                double packetEnd = Double.isNaN(duration) ? pts : pts + duration;
                 if (Double.isNaN(end) || packetEnd > end) end = packetEnd;
             }
             log.debug("Stream {} of {} ends at {}", selectStreams, filePath, end);

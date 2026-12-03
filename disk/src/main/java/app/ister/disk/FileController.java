@@ -352,8 +352,15 @@ public class FileController {
             HttpServletRequest request) throws IOException {
         Path dir = Path.of(tmpDir, id.toString());
         Files.createDirectories(dir);
+        Path target = dir.resolve(SafeFilename.require(fileName));
+        // A file in this directory counts as complete the moment it exists — HLS serves a
+        // segment without waiting for it to stop growing — so it must appear in one step.
+        Path incoming = dir.resolve(".upload-" + UUID.randomUUID());
         try (InputStream in = request.getInputStream()) {
-            Files.copy(in, dir.resolve(SafeFilename.require(fileName)), StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(in, incoming);
+            Files.move(incoming, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(incoming);
         }
         return ResponseEntity.ok().build();
     }

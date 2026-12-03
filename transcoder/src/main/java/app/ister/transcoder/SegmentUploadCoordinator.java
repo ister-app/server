@@ -12,7 +12,6 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -164,9 +163,22 @@ public class SegmentUploadCoordinator {
 
     // ========== Segment watcher ==========
 
+    /**
+     * What has been shipped per rendition, shared by every watcher on it. Several passes can work
+     * on one rendition at once (each from its own starting segment); each has a watcher, and
+     * without a common record every one of them would ship the whole rendition again.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Shipped> shipped = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record Shipped(Set<String> done, Set<String> inFlight) {
+        Shipped() {
+            this(java.util.concurrent.ConcurrentHashMap.newKeySet(), java.util.concurrent.ConcurrentHashMap.newKeySet());
+        }
+    }
+
     private void watchAndUpload(Path cacheDirPath, String prefix, UploadTarget target,
                                  UUID mediaFileId, CompletableFuture<Void> passFuture) {
-        Set<String> uploaded = new HashSet<>();
+        Shipped uploaded = shipped.computeIfAbsent(cacheDirPath + "/" + prefix + "->" + target, _ -> new Shipped());
         long drainDeadline = -1;
         boolean running = true;
         while (running && (!passFuture.isDone() || !allUploaded(cacheDirPath, prefix, uploaded))) {
@@ -205,11 +217,11 @@ public class SegmentUploadCoordinator {
     }
 
     private boolean scanAndUploadBatch(Path cacheDirPath, String prefix, UploadTarget target,
-                                        UUID mediaFileId, Set<String> uploaded) {
+                                        UUID mediaFileId, Shipped uploaded) {
         try (Stream<Path> files = Files.list(cacheDirPath)) {
             files.filter(p -> p.getFileName().toString().startsWith(prefix)
                            && p.getFileName().toString().endsWith(".ts")
-                           && !uploaded.contains(p.getFileName().toString()))
+                           && !uploaded.done().contains(p.getFileName().toString()))
                  .forEach(p -> tryUploadSegment(target, mediaFileId, p, uploaded));
             Thread.sleep(500);
             return true;
@@ -218,6 +230,7 @@ public class SegmentUploadCoordinator {
             return false;
         } catch (java.nio.file.NoSuchFileException _) {
             log.debug("Cache dir removed, stopping watcher: {}", cacheDirPath);
+            shipped.keySet().removeIf(key -> key.startsWith(cacheDirPath + "/"));
             return false;
         } catch (IOException e) {
             log.warn("Watcher error in {}", cacheDirPath, e);
@@ -225,25 +238,31 @@ public class SegmentUploadCoordinator {
         }
     }
 
-    private void tryUploadSegment(UploadTarget target, UUID mediaFileId, Path p, Set<String> uploaded) {
+    private void tryUploadSegment(UploadTarget target, UUID mediaFileId, Path p, Shipped uploaded) {
+        String name = p.getFileName().toString();
+        if (!uploaded.inFlight().add(name)) {
+            return; // another watcher on this rendition is shipping it right now
+        }
         try {
-            if (transcodeService.stableSegmentOrNull(p) != null) {
+            if (!uploaded.done().contains(name) && transcodeService.stableSegmentOrNull(p) != null) {
                 target.upload(mediaFileId, p);
-                uploaded.add(p.getFileName().toString());
+                uploaded.done().add(name);
             }
         } catch (IOException e) {
             log.warn("Segment upload failed: {}", p, e);
+        } finally {
+            uploaded.inFlight().remove(name);
         }
     }
 
-    private boolean allUploaded(Path cacheDir, String prefix, Set<String> uploaded) {
+    private boolean allUploaded(Path cacheDir, String prefix, Shipped uploaded) {
         try (Stream<Path> files = Files.list(cacheDir)) {
             List<String> all = files
                     .filter(p -> p.getFileName().toString().startsWith(prefix)
                               && p.getFileName().toString().endsWith(".ts"))
                     .map(p -> p.getFileName().toString())
                     .toList();
-            return !all.isEmpty() && uploaded.containsAll(all);
+            return !all.isEmpty() && uploaded.done().containsAll(all);
         } catch (IOException _) {
             return false;
         }

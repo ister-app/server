@@ -2,14 +2,11 @@ package app.ister.transcoder;
 
 import app.ister.core.utils.Jaffree;
 import com.github.kokorin.jaffree.LogLevel;
-import com.github.kokorin.jaffree.ffmpeg.UrlInput;
-import com.github.kokorin.jaffree.ffmpeg.UrlOutput;
 import com.github.kokorin.jaffree.ffprobe.Packet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -33,8 +30,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class HlsSegmentBoundaryIntegrationTest {
 
-    private static final String FFMPEG_DIR = "/usr/bin";
-
     @TempDir
     Path tempDir;
 
@@ -44,25 +39,9 @@ class HlsSegmentBoundaryIntegrationTest {
     @BeforeEach
     void setUp() {
         // Skip (reported as such) rather than fail on a machine without ffmpeg; CI installs it.
-        assumeTrue(Files.exists(Path.of(FFMPEG_DIR, "ffmpeg")), "ffmpeg not installed");
-        jaffree = new Jaffree();
-        ReflectionTestUtils.setField(jaffree, "dirOfFFmpeg", FFMPEG_DIR);
-        FfprobeService ffprobeService = new FfprobeService(jaffree);
-        // not initialised: no nice wrapper, every pass runs the real ffmpeg
-        service = new HlsTranscodeService(jaffree, ffprobeService, new app.ister.core.utils.BackgroundFfmpeg());
-        ReflectionTestUtils.setField(service, "tmpDir", tempDir.toString());
-        ReflectionTestUtils.setField(service, "segmentTimeoutMs", 60000L);
-        ReflectionTestUtils.setField(service, "hwaccelProperty", "none");
-        ReflectionTestUtils.setField(service, "maxConcurrentFiles", 2);
-        ReflectionTestUtils.setField(service, "maxConcurrentPasses", 4);
-        ReflectionTestUtils.setField(service, "maxBackgroundFiles", 10);
-        ReflectionTestUtils.setField(service, "maxBackgroundPasses", 4);
-        ReflectionTestUtils.setField(service, "segmentStabilityMs", 200L);
-        ReflectionTestUtils.setField(service, "passTimeoutMultiplier", 4.0);
-        ReflectionTestUtils.setField(service, "passTimeoutMinSeconds", 120L);
-        ReflectionTestUtils.setField(service, "passStallTimeoutSeconds", 60L);
-        ReflectionTestUtils.setField(service, "cacheRetentionHours", 2L);
-        service.init();
+        assumeTrue(FfmpegTestMedia.ffmpegInstalled(), "ffmpeg not installed");
+        jaffree = FfmpegTestMedia.jaffree();
+        service = FfmpegTestMedia.service(jaffree, tempDir);
     }
 
     @AfterEach
@@ -78,28 +57,8 @@ class HlsSegmentBoundaryIntegrationTest {
         return generateSource(12.0, 12.0, "src.mkv");
     }
 
-    /**
-     * Video and audio of independent length — mkv routinely carries an audio track
-     * that stops before the video does, and the cut grid comes from the video
-     * keyframes, so the last cuts can land past the end of the audio.
-     */
     private Path generateSource(double videoSeconds, double audioSeconds, String name) {
-        Path src = tempDir.resolve(name);
-        jaffree.getFFMPEG()
-                .addInput(UrlInput.fromUrl("testsrc2=size=640x360:rate=24:duration=" + videoSeconds)
-                        .setFormat("lavfi"))
-                .addInput(UrlInput.fromUrl("sine=frequency=440:duration=" + audioSeconds)
-                        .setFormat("lavfi"))
-                .addOutput(UrlOutput.toPath(src)
-                        .addArguments("-c:v", "libx264")
-                        .addArguments("-g", "48")
-                        .addArguments("-keyint_min", "48")
-                        .addArguments("-c:a", "ac3")
-                        .addArguments("-b:a", "192k"))
-                .setOverwriteOutput(true)
-                .setLogLevel(LogLevel.ERROR)
-                .execute();
-        return src;
+        return FfmpegTestMedia.source(jaffree, tempDir, videoSeconds, audioSeconds, name);
     }
 
     private Path concatenate(String prefix) throws IOException {

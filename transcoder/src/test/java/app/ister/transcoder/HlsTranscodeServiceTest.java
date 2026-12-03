@@ -9,6 +9,7 @@ import com.github.kokorin.jaffree.ffmpeg.Output;
 import com.github.kokorin.jaffree.process.Stopper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,7 +68,6 @@ class HlsTranscodeServiceTest {
         ReflectionTestUtils.setField(service, "maxConcurrentPasses", 4);
         ReflectionTestUtils.setField(service, "maxBackgroundFiles", 10);
         ReflectionTestUtils.setField(service, "maxBackgroundPasses", 4);
-        ReflectionTestUtils.setField(service, "segmentStabilityMs", 200L);
         ReflectionTestUtils.setField(service, "passTimeoutMultiplier", 4.0);
         ReflectionTestUtils.setField(service, "passTimeoutMinSeconds", 1800L);
         ReflectionTestUtils.setField(service, "passStallTimeoutSeconds", 60L);
@@ -339,86 +339,15 @@ class HlsTranscodeServiceTest {
     }
 
     @Test
-    void stableSegmentOrNullReturnsPathWhenFileSizeIsStable() throws IOException {
-        ReflectionTestUtils.setField(service, "segmentStabilityMs", 20L);
+    void aSegmentInTheCacheDirIsServedAtOnce() throws IOException {
+        // It only gets there by an atomic move, so there is no "still being written" to wait out.
         Path seg = tempDir.resolve("stable.ts");
         Files.writeString(seg, "video segment data");
 
-        // Non-blocking contract: the first call only records the size sample and returns null
-        assertNull(service.stableSegmentOrNull(seg));
-
-        // Same size after >= segmentStabilityMs -> stable. Poll instead of sleeping on a fixed delay.
-        await().atMost(1, TimeUnit.SECONDS).until(() -> service.stableSegmentOrNull(seg) != null);
-
-        Path result = service.stableSegmentOrNull(seg);
-        assertNotNull(result);
-        assertEquals(seg, result);
-
-        // Memoized as known-stable: repeat calls return instantly
         assertEquals(seg, service.stableSegmentOrNull(seg));
     }
 
     // ========== waitForSegment ==========
-
-    @Test
-    void waitForSegmentTimesOutWhenFileNeverAppears() {
-        ReflectionTestUtils.setField(service, "segmentTimeoutMs", 200L);
-        Path missing = tempDir.resolve("never.ts");
-
-        assertThrows(IOException.class, () -> service.waitForSegment(missing, "no_such_key"));
-    }
-
-    @Test
-    void waitForSegmentReturnsSegmentWhenCompletedPassAndFilePresent() throws IOException {
-        Path seg = tempDir.resolve("seg.ts");
-        Files.writeString(seg, "data");
-        String key = "done_key";
-        activeGenerations().put(key, CompletableFuture.completedFuture(null));
-
-        assertEquals(seg, service.waitForSegment(seg, key));
-    }
-
-    @Test
-    void waitForSegmentThrowsWhenPassFailedExceptionally() {
-        Path seg = tempDir.resolve("seg_failed.ts");
-        String key = "failed_key";
-        activeGenerations().put(key, CompletableFuture.failedFuture(new RuntimeException("crash")));
-
-        assertThrows(IOException.class, () -> service.waitForSegment(seg, key));
-    }
-
-    @Test
-    void waitForSegmentServesSegmentOfANewPassAfterTheOldOutputWasWiped() throws IOException {
-        UUID id = UUID.randomUUID();
-        Path dir = Files.createDirectories(tempDir.resolve(id.toString()));
-        Path seg = dir.resolve("seg_audio_1_copy_00003.ts");
-        String key = id + "_audio_1_copy";
-        activeGenerations().put(key, CompletableFuture.completedFuture(null));
-        // The restarted pass writes the segment and its marker while the request polls.
-        Thread.startVirtualThread(() -> {
-            try {
-                Thread.sleep(300);
-                CompletableFuture<Void> rerun = new CompletableFuture<>();
-                activeGenerations().put(key, rerun);
-                Files.writeString(seg, "data");
-                Files.writeString(dir.resolve("done_seg_audio_1_copy_"), "");
-                rerun.complete(null);
-            } catch (IOException | InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-        });
-
-        assertEquals(seg, service.waitForSegment(seg, key));
-    }
-
-    @Test
-    void waitForSegmentThrowsWhenPassCompletedButSegmentMissing() {
-        Path seg = tempDir.resolve("missing_seg.ts");
-        String key = "done_no_file";
-        activeGenerations().put(key, CompletableFuture.completedFuture(null));
-
-        assertThrows(IOException.class, () -> service.waitForSegment(seg, key));
-    }
 
     // ========== cleanupOldFiles ==========
 
@@ -850,7 +779,7 @@ class HlsTranscodeServiceTest {
         verify(ffmpegMock).executeAsync();
         List<String> args = outputArgsOf(ffmpegMock);
         assertContainsSequence(args, "-c:v", "libx264");
-        assertContainsSequence(args, "-vf", "scale=1280:720");
+        assertContainsSequence(args, "-vf", "scale=1280:720,format=yuv420p");
         assertContainsSequence(args, "-b:v", "2000k");
         // A ceiling, so no segment blows through what the master advertises.
         assertContainsSequence(args, "-maxrate", "4000k");
@@ -930,10 +859,9 @@ class HlsTranscodeServiceTest {
     void startVideoPassKeepsRunningWhileItProducesSegments() throws IOException {
         // The stall deadline has already passed and the FFmpeg future times out on the first poll,
         // so the pass loop really enters its TimeoutException branch and evaluates the stall check.
-        // A segment is on disk → the pass is judged healthy and runs on to completion.
+        // FFmpeg has written into its work dir → the pass is judged healthy and runs on to completion.
         ReflectionTestUtils.setField(service, "passStallTimeoutSeconds", 0L);
         Path cacheDir = Files.createDirectories(tempDir.resolve("producing"));
-        Files.writeString(cacheDir.resolve("seg_video_720p_00000.ts"), "data");
         when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
         when(ffprobeService.getTotalDuration("/test/video.mkv")).thenReturn(10.0);
 
@@ -941,12 +869,21 @@ class HlsTranscodeServiceTest {
         ffmpegFuture.complete(null);
         FFmpeg ffmpegMock = mock(FFmpeg.class, RETURNS_SELF);
         when(jaffree.getFFMPEG()).thenReturn(ffmpegMock);
-        when(ffmpegMock.executeAsync()).thenReturn(new FFmpegResultFuture(ffmpegFuture, NOOP_STOPPER));
+        when(ffmpegMock.executeAsync()).thenAnswer(_ -> {
+            try (var dirs = Files.list(cacheDir)) {
+                Path workDir = dirs.filter(p -> p.getFileName().toString().startsWith(PassWorkDir.DIR_PREFIX))
+                        .findFirst().orElseThrow();
+                Files.writeString(workDir.resolve("seg_video_720p_00000.ts"), "data");
+            }
+            return new FFmpegResultFuture(ffmpegFuture, NOOP_STOPPER);
+        });
 
         service.startVideoPass("/test/video.mkv", cacheDir, VideoQuality.Q720P);
 
         assertEquals(1, ffmpegFuture.timeouts(), "the pass must have gone through the stall check");
         assertTrue(service.hasDoneMarker(cacheDir, "seg_video_720p_"));
+        assertEquals("data", Files.readString(cacheDir.resolve("seg_video_720p_00000.ts")),
+                "the segment must have been delivered out of the work dir");
     }
 
     @Test
@@ -1049,29 +986,14 @@ class HlsTranscodeServiceTest {
     // ========== stableSegmentOrNull / waitForSegment ==========
 
     @Test
-    void stableSegmentOrNullForgetsAKnownSegmentThatWasCleanedUp() throws IOException {
-        ReflectionTestUtils.setField(service, "segmentStabilityMs", 0L);
+    void aSegmentThatWasCleanedUpIsNoLongerServed() throws IOException {
         Path seg = tempDir.resolve("gone.ts");
         Files.writeString(seg, "data");
-
-        assertNull(service.stableSegmentOrNull(seg)); // first call records the size sample
-        assertEquals(seg, service.stableSegmentOrNull(seg)); // now memoized as stable
+        assertEquals(seg, service.stableSegmentOrNull(seg));
 
         Files.delete(seg);
 
         assertNull(service.stableSegmentOrNull(seg));
-    }
-
-    @Test
-    void waitForSegmentReturnsSegmentThatBecomesStableWhilePassIsRunning() throws IOException {
-        ReflectionTestUtils.setField(service, "segmentStabilityMs", 0L);
-        ReflectionTestUtils.setField(service, "segmentTimeoutMs", 5000L);
-        Path seg = tempDir.resolve("running.ts");
-        Files.writeString(seg, "data");
-        String key = "running_video_720p";
-        activeGenerations().put(key, new CompletableFuture<>()); // pass still encoding
-
-        assertEquals(seg, service.waitForSegment(seg, key));
     }
 
     // ========== pass admission failures ==========
@@ -1210,11 +1132,11 @@ class HlsTranscodeServiceTest {
     }
 
     @Test
-    void reconcileTrimsAPlaylistThatPromisesMoreThanThePassWrote() throws IOException {
+    void aPassThatRanToTheEndTrimsAPlaylistThatPromisesMore() throws IOException {
         Path playlist = writePlaylist("stream_video_copy.m3u8", 6);
         writeSegments("seg_video_copy_", 5);
 
-        service.reconcilePlaylist(tempDir, "seg_video_copy_");
+        service.finishRendition(tempDir, "seg_video_copy_", true, 4);
 
         assertEquals(5, extinfCount(playlist));
         String content = Files.readString(playlist);
@@ -1223,58 +1145,135 @@ class HlsTranscodeServiceTest {
         assertTrue(content.endsWith("#EXT-X-ENDLIST\n"));
         assertTrue(content.startsWith("#EXTM3U"));
         assertFalse(Files.exists(tempDir.resolve("stream_video_copy.m3u8.tmp")));
+        assertTrue(service.hasDoneMarker(tempDir, "seg_video_copy_"));
     }
 
     @Test
-    void reconcileLeavesAMatchingPlaylistAlone() throws IOException {
+    void aMatchingPlaylistIsLeftAlone() throws IOException {
         Path playlist = writePlaylist("stream_video_copy.m3u8", 5);
         writeSegments("seg_video_copy_", 5);
         String before = Files.readString(playlist);
 
-        service.reconcilePlaylist(tempDir, "seg_video_copy_");
+        service.finishRendition(tempDir, "seg_video_copy_", true, 4);
 
         assertEquals(before, Files.readString(playlist));
     }
 
     @Test
-    void reconcileIgnoresEmptySegmentFiles() throws IOException {
-        Path playlist = writePlaylist("stream_video_copy.m3u8", 4);
-        writeSegments("seg_video_copy_", 3);
-        Files.writeString(tempDir.resolve("seg_video_copy_00003.ts"), "");
-
-        service.reconcilePlaylist(tempDir, "seg_video_copy_");
-
-        assertEquals(3, extinfCount(playlist));
-    }
-
-    @Test
-    void reconcileCutsAtAGapRatherThanCountingAroundIt() throws IOException {
-        // The index is the running order, so a hole cannot be closed by renumbering.
+    void aPassThatStoppedBeforeTheEndNeverTrimsThePlaylist() throws IOException {
+        // Its range was done; the segments after it are simply not written yet.
         Path playlist = writePlaylist("stream_video_copy.m3u8", 6);
         writeSegments("seg_video_copy_", 2);
-        Files.writeString(tempDir.resolve("seg_video_copy_00003.ts"), "data");
+        String before = Files.readString(playlist);
 
-        service.reconcilePlaylist(tempDir, "seg_video_copy_");
+        service.finishRendition(tempDir, "seg_video_copy_", false, -1);
 
-        assertEquals(2, extinfCount(playlist));
+        assertEquals(before, Files.readString(playlist));
+        assertFalse(service.hasDoneMarker(tempDir, "seg_video_copy_"));
     }
 
     @Test
-    void reconcileNotifiesSoARemotePlaylistCanBeReuploaded() throws IOException {
+    void aRenditionWithAHoleIsNotDone() throws IOException {
+        writePlaylist("stream_video_copy.m3u8", 6);
+        writeSegments("seg_video_copy_", 2);
+        for (int i = 3; i < 6; i++) {
+            Files.writeString(tempDir.resolve(String.format("seg_video_copy_%05d.ts", i)), "data");
+        }
+
+        service.finishRendition(tempDir, "seg_video_copy_", false, -1);
+
+        assertFalse(service.hasDoneMarker(tempDir, "seg_video_copy_"));
+    }
+
+    @Test
+    void aRenditionAssembledFromSeveralPassesIsDoneOnceEverySegmentExists() throws IOException {
+        Path playlist = writePlaylist("stream_video_copy.m3u8", 6);
+        writeSegments("seg_video_copy_", 6);
+
+        service.finishRendition(tempDir, "seg_video_copy_", false, -1);
+
+        assertTrue(service.hasDoneMarker(tempDir, "seg_video_copy_"));
+        assertEquals(6, extinfCount(playlist));
+    }
+
+    @Test
+    void aRangePassReachingTheEndOfTheFileTrimsTheTailItCouldNotWrite() throws IOException {
+        // Started at 3, the file ended after segment 4: the playlist's sixth segment will never exist.
+        Path playlist = writePlaylist("stream_video_copy.m3u8", 6);
+        writeSegments("seg_video_copy_", 5);
+
+        service.finishRendition(tempDir, "seg_video_copy_", false, 4);
+
+        assertEquals(5, extinfCount(playlist));
+        assertTrue(service.hasDoneMarker(tempDir, "seg_video_copy_"), "what is left of the playlist is all there");
+    }
+
+    @Test
+    void trimmingNotifiesSoARemotePlaylistCanBeReuploaded() throws IOException {
         writePlaylist("stream_video_copy.m3u8", 6);
         writeSegments("seg_video_copy_", 5);
         List<Path> rewritten = new java.util.ArrayList<>();
         service.setPlaylistRewrittenListener(rewritten::add);
 
-        service.reconcilePlaylist(tempDir, "seg_video_copy_");
+        service.trimPlaylist(tempDir, "seg_video_copy_", 5);
 
         assertEquals(1, rewritten.size());
         assertEquals("stream_video_copy.m3u8", rewritten.getFirst().getFileName().toString());
     }
 
     @Test
-    void reconcileDoesNothingWithoutAPlaylist() {
-        assertDoesNotThrow(() -> service.reconcilePlaylist(tempDir, "seg_video_copy_"));
+    void finishingDoesNothingWithoutAPlaylist() {
+        assertDoesNotThrow(() -> service.finishRendition(tempDir, "seg_video_copy_", false, 3));
+    }
+
+    @Test
+    void passKeysCarryTheSegmentARangePassStartsAt() {
+        assertEquals("id_video_720p", HlsTranscodeService.passKeyFor("id_video_720p", 0));
+        assertEquals("id_video_720p@42", HlsTranscodeService.passKeyFor("id_video_720p", 42));
+        assertEquals("id_video_720p", HlsTranscodeService.renditionOf("id_video_720p@42"));
+        assertEquals("id_audio_1_192k", HlsTranscodeService.renditionOf("id_audio_1_192k"));
+        assertEquals("seg_video_720p_", HlsTranscodeService.segmentPrefixOf("id_video_720p@42"));
+    }
+
+    // ========== keyframe grid kept in the database ==========
+
+    @Test
+    void theKeyframeScanIsStoredForTheMediaFileItBelongsTo() {
+        KeyframeGridStore store = mock(KeyframeGridStore.class);
+        service.setKeyframeGridStore(store);
+        UUID id = UUID.randomUUID();
+        FfprobeService.VideoTiming scanned = timing(List.of(0.0, 5.0));
+        when(store.load(id, 77L)).thenReturn(Optional.empty());
+        when(ffprobeService.getVideoTiming("/test/stored.mkv")).thenReturn(scanned);
+        service.registerSource("/test/stored.mkv", id, 77L);
+
+        assertEquals(List.of(0.0, 5.0), service.getCachedKeyframes("/test/stored.mkv"));
+
+        verify(store).save(id, 77L, scanned);
+    }
+
+    @Test
+    void aStoredKeyframeScanSparesTheFileFromBeingReadAgain() {
+        KeyframeGridStore store = mock(KeyframeGridStore.class);
+        service.setKeyframeGridStore(store);
+        UUID id = UUID.randomUUID();
+        when(store.load(id, 77L)).thenReturn(Optional.of(timing(List.of(0.0, 4.0, 8.0))));
+        service.registerSource("/test/known.mkv", id, 77L);
+
+        assertEquals(List.of(0.0, 4.0, 8.0), service.getCachedKeyframes("/test/known.mkv"));
+
+        verify(ffprobeService, never()).getVideoTiming("/test/known.mkv");
+    }
+
+    @Test
+    void aFileNobodyRegisteredIsScannedAndNotStored() {
+        KeyframeGridStore store = mock(KeyframeGridStore.class);
+        service.setKeyframeGridStore(store);
+        when(ffprobeService.getVideoTiming("/test/loose.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
+
+        service.getCachedKeyframes("/test/loose.mkv");
+
+        verifyNoInteractions(store);
     }
 
     @Test

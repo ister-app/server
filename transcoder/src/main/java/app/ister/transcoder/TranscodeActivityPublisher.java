@@ -84,9 +84,11 @@ public class TranscodeActivityPublisher {
 
     /** The pass's slice of the generation key: "{mediaFileId}_video_720p" -> "video_720p". */
     private static String qualityOf(String generationKey, String mediaFileId) {
-        return generationKey.startsWith(mediaFileId + "_")
-                ? generationKey.substring(mediaFileId.length() + 1)
-                : generationKey;
+        // A range pass (<rendition>@<startSegment>) reports as its rendition: the clients show a quality.
+        String rendition = HlsTranscodeService.renditionOf(generationKey);
+        return rendition.startsWith(mediaFileId + "_")
+                ? rendition.substring(mediaFileId.length() + 1)
+                : rendition;
     }
 
     private ActivitySubjects.Subject subjectFor(String mediaFileId) {

@@ -1,0 +1,223 @@
+package app.ister.transcoder;
+
+import lombok.extern.slf4j.Slf4j;
+
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.IntPredicate;
+import java.util.stream.Stream;
+
+/**
+ * The private directory one FFmpeg pass writes into, and the only door through which its
+ * segments reach the cache directory players are served from.
+ * <p>
+ * FFmpeg closes segment {@code i} before it opens {@code i+1}, so the moment {@code i+1} appears
+ * here, {@code i} is complete and is moved — atomically, same filesystem — next to the playlists.
+ * Three things follow from that:
+ * <ul>
+ *   <li>a file in the cache directory is always whole: nothing has to guess from a file size
+ *       that stopped growing whether FFmpeg is done with it;</li>
+ *   <li>a pass that is stopped or crashes leaves no half segment behind: what it was writing
+ *       dies with this directory;</li>
+ *   <li>a segment that is already there is never overwritten, so two passes meeting on the same
+ *       stretch of a file cannot damage each other's output.</li>
+ * </ul>
+ */
+@Slf4j
+final class PassWorkDir {
+
+    /** Prefix of the work directories; dot-prefixed so nothing that lists segments looks inside. */
+    static final String DIR_PREFIX = ".pass-";
+
+    private static final String SEGMENT_SUFFIX = ".ts";
+
+    private final Path cacheDir;
+    private final Path workDir;
+    private final String segmentPrefix;
+    private final int firstValidIndex;
+    private final int endExclusive;
+    private final boolean stopAtExisting;
+    private final IntPredicate claimedElsewhere;
+
+    private int promoted;
+    private int firstPromoted = -1;
+    private int highestPromoted = -1;
+
+    /**
+     * @param firstValidIndex  lower indexes written by the pass are throwaway (the AAC warm-up)
+     * @param endExclusive     the pass has no business producing this index or beyond
+     * @param stopAtExisting   stop at the first segment that is already there; false for a pass
+     *                         that can only run from start to end and fills what is missing
+     * @param claimedElsewhere whether another running pass has started at the given index
+     */
+    PassWorkDir(Path cacheDir, String segmentPrefix, int firstValidIndex, int endExclusive,
+                boolean stopAtExisting, IntPredicate claimedElsewhere) throws IOException {
+        this.cacheDir = cacheDir;
+        this.segmentPrefix = segmentPrefix;
+        this.firstValidIndex = firstValidIndex;
+        this.endExclusive = endExclusive;
+        this.stopAtExisting = stopAtExisting;
+        this.claimedElsewhere = claimedElsewhere;
+        this.workDir = cacheDir.resolve(DIR_PREFIX + UUID.randomUUID());
+        Files.createDirectories(workDir);
+    }
+
+    /** The {@code %05d} pattern FFmpeg writes to. */
+    Path outputPattern() {
+        return workDir.resolve(segmentPrefix + "%05d" + SEGMENT_SUFFIX);
+    }
+
+    Path dir() {
+        return workDir;
+    }
+
+    static Path segmentPath(Path cacheDir, String segmentPrefix, int index) {
+        return cacheDir.resolve(String.format("%s%05d%s", segmentPrefix, index, SEGMENT_SUFFIX));
+    }
+
+    /** True once FFmpeg has written anything at all — a pass that has not is stalled, not slow. */
+    boolean hasOutput() {
+        if (promoted > 0) return true;
+        try (Stream<Path> files = Files.list(workDir)) {
+            return files.anyMatch(p -> {
+                try {
+                    return Files.size(p) > 0;
+                } catch (IOException _) {
+                    return false;
+                }
+            });
+        } catch (IOException _) {
+            return true; // cannot tell: never reap a pass that may be healthy
+        }
+    }
+
+    /**
+     * Moves every segment FFmpeg has finished to the cache directory.
+     *
+     * @return false when the pass has nothing left to do: it reached the end of its range, a
+     * segment that already exists, or the start of another running pass
+     */
+    boolean promoteClosed() throws IOException {
+        TreeMap<Integer, Path> written = list();
+        if (written.size() < 2) return true;
+        int open = written.lastKey();
+        for (var entry : written.headMap(open).entrySet()) {
+            promote(entry.getKey(), entry.getValue());
+            if (isRangeEnd(entry.getKey() + 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** After FFmpeg exited normally every file it left is complete, the last one included. */
+    void promoteAll() throws IOException {
+        for (var entry : list().entrySet()) {
+            promote(entry.getKey(), entry.getValue());
+        }
+    }
+
+    /** The index after a segment this pass just finished belongs to someone else, or to nobody. */
+    private boolean isRangeEnd(int next) {
+        return next >= endExclusive
+                || (stopAtExisting && next >= firstValidIndex
+                        && (Files.exists(segmentPath(cacheDir, segmentPrefix, next)) || claimedElsewhere.test(next)));
+    }
+
+    private void promote(int index, Path source) throws IOException {
+        Path target = segmentPath(cacheDir, segmentPrefix, index);
+        if (index < firstValidIndex || index >= endExclusive || Files.size(source) == 0) {
+            Files.deleteIfExists(source);
+            return;
+        }
+        try {
+            // Without REPLACE_EXISTING a rename still replaces on POSIX; the check is what
+            // keeps a segment another pass finished first.
+            if (Files.exists(target)) {
+                Files.deleteIfExists(source);
+            } else {
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+            }
+        } catch (FileAlreadyExistsException _) {
+            Files.deleteIfExists(source);
+        }
+        promoted++;
+        if (firstPromoted < 0) firstPromoted = index;
+        highestPromoted = Math.max(highestPromoted, index);
+    }
+
+    private TreeMap<Integer, Path> list() throws IOException {
+        TreeMap<Integer, Path> written = new TreeMap<>();
+        try (Stream<Path> files = Files.list(workDir)) {
+            files.forEach(p -> {
+                int index = indexOf(p.getFileName().toString(), segmentPrefix);
+                if (index >= 0) written.put(index, p);
+            });
+        } catch (NoSuchFileException _) {
+            // discarded underneath us (cache cleanup): nothing left to promote
+        }
+        return written;
+    }
+
+    /** The index in {@code <prefix>NNNNN.ts}, or -1 when the name is not one of the prefix's segments. */
+    static int indexOf(String fileName, String segmentPrefix) {
+        if (!fileName.startsWith(segmentPrefix) || !fileName.endsWith(SEGMENT_SUFFIX)) return -1;
+        try {
+            return Integer.parseInt(fileName.substring(segmentPrefix.length(),
+                    fileName.length() - SEGMENT_SUFFIX.length()));
+        } catch (NumberFormatException _) {
+            return -1;
+        }
+    }
+
+    /** Segments this pass delivered to the cache directory (or found already there). */
+    int promotedCount() {
+        return promoted;
+    }
+
+    /** The first index delivered, or -1. */
+    int firstPromoted() {
+        return firstPromoted;
+    }
+
+    /** The highest index delivered, or -1. */
+    int highestPromoted() {
+        return highestPromoted;
+    }
+
+    /** Removes the work directory with whatever FFmpeg was still writing. */
+    void discard() {
+        deleteRecursively(workDir);
+    }
+
+    static void deleteRecursively(Path dir) {
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException e) {
+                    log.debug("Could not delete {}: {}", p, e.toString());
+                }
+            });
+        } catch (IOException _) {
+            // already gone
+        }
+    }
+
+    /** Removes work directories a crashed or restarted server left in a cache directory. */
+    static void discardLeftovers(Path cacheDir) {
+        try (Stream<Path> files = Files.list(cacheDir)) {
+            files.filter(p -> p.getFileName().toString().startsWith(DIR_PREFIX) && Files.isDirectory(p))
+                    .forEach(PassWorkDir::deleteRecursively);
+        } catch (IOException _) {
+            // no cache dir yet
+        }
+    }
+}

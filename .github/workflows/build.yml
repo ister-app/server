@@ -79,9 +79,43 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          # The server refuses to start on an FFmpeg older than 9 and Ubuntu's is older: the
+          # Spring context tests here run with the check off (passes from zero only). What needs
+          # FFmpeg 9 is tested by the transcoder-ffmpeg job below.
+          FFMPEG_VERSION_CHECK: "false"
         run: ./gradlew build check jacocoTestReport sonar --info
       # The *IntegrationTest classes skip themselves when no container runtime is reachable, which
       # would leave the step above green without ever having run Flyway or the native queries.
       - name: Check that the integration tests ran
         if: always()
         run: ci/check-integration-tests.sh
+
+  # The job above runs on Ubuntu's FFmpeg, which is older than the one both images ship
+  # (Fedora's, see Dockerfile and Dockerfile.native). Passes that begin halfway a file only exist
+  # on FFmpeg 9 and newer (a server does not even start on an older one unless told to), so up
+  # there their tests skip. Here they run, on the very FFmpeg a
+  # release contains — and ISTER_REQUIRE_SEEK_TESTS turns a skip into a failure, so this job
+  # cannot go green without having compared a pass from halfway against one from zero.
+  transcoder-ffmpeg:
+    name: Transcoder tests on the image's FFmpeg
+    if: ${{ github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Install FFmpeg as the images do
+        run: |
+          dnf install -y \
+            https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+            https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm
+          dnf install -y ffmpeg mkvtoolnix git tar gzip unzip findutils which
+          ffmpeg -version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 25
+          distribution: 'zulu'
+      - name: Run the transcoder tests
+        env:
+          ISTER_REQUIRE_SEEK_TESTS: "true"
+        run: ./gradlew :transcoder:test --info

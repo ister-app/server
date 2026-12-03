@@ -77,7 +77,8 @@ See [Search](06-search-typesense.md) for the enable/reindex procedure.
 
 | Setting | Env var | Default | Notes |
 | --- | --- | --- | --- |
-| FFmpeg directory | `FFMPEG_DIR` | `/usr/bin` | directory holding `ffmpeg`/`ffprobe` |
+| FFmpeg directory | `FFMPEG_DIR` | `/usr/bin` | directory holding `ffmpeg`/`ffprobe`. **FFmpeg 9 or newer is required**: the server refuses to start on an older one and says which version it found (the official images ship the right one) |
+| FFmpeg version check | `FFMPEG_VERSION_CHECK` | `true` | `false` starts the server on an older FFmpeg anyway; every transcode then begins at the start of the file, so resuming and far seeks wait. Not meant for production |
 | mkvextract | `MKVEXTRACT` | `/usr/bin/mkvextract` | unpacks DVD (VobSub) subtitle tracks for the bitmap-subtitle sprite sheets; Blu-ray (PGS) needs only FFmpeg |
 | `app.ister.transcoder.hls.hwaccel` | `HLS_HWACCEL` | `none` | `vaapi` (Intel/AMD) or `nvdec` (NVIDIA); the compose file shows the required device mappings |
 | `app.ister.transcoder.hls.hwaccel-device` | `HLS_HWACCEL_DEVICE` | `/dev/dri/renderD128` | VAAPI only |
@@ -97,7 +98,8 @@ architecture guide, [Transcoding](../../architecture/en/04-transcoding.md).
 | `BACKGROUND_NICE` (`app.ister.server.background-nice`) | `10` | `nice` value for background ffmpeg/ffprobe — background passes **and** analysis (probing, crop and intro detection, subtitle extraction) — so playback and uploads win the CPU; `0` = off |
 | `NICE_PATH` (`app.ister.server.nice-path`) | `/usr/bin/nice` | path to the `nice` binary used for the above |
 | `app.ister.transcoder.hls.cache-retention-hours` | `2` | a transcode cache dir is removed only after being untouched this long (and past its keep-until) |
-| `app.ister.transcoder.hls.segment-stability-ms` | `200` | a segment file must be unchanged this long before it counts as finished |
+| `HLS_SEEK_START` (`app.ister.transcoder.hls.seek-start`) | `all` | which passes may begin halfway a file, so resuming or seeking far ahead does not wait for everything before it: `all`, `video` (audio always starts at zero) or `off`. The server only starts on FFmpeg 9 or newer; with `FFMPEG_VERSION_CHECK=false` on an older one every pass starts at zero whatever is set here |
+| `HLS_SEEK_WAIT_SECONDS` (`app.ister.transcoder.hls.seek-wait-seconds`) | `8` | how long a viewer waits for a running pass to reach their segment before a pass is started at that segment |
 | `app.ister.transcoder.hls.pass-timeout-multiplier` | `4` | pass timeout = media duration × this |
 | `app.ister.transcoder.hls.pass-timeout-min-seconds` | `1800` | …but never below this floor |
 | `app.ister.transcoder.hls.pass-stall-timeout-seconds` | `60` | abort a pass that writes no new segment for this long |

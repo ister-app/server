@@ -10,3 +10,9 @@ app:
         hwaccel-device: "${HLS_HWACCEL_DEVICE:/dev/dri/renderD128}"
         # Maximum number of media files that may be transcoded simultaneously
         max-concurrent-files: "${HLS_MAX_CONCURRENT_FILES:2}"
+        # Which passes may begin halfway a file, so that resuming or seeking far ahead does not wait
+        # for everything before it: all | video (audio always starts at zero) | off
+        seek-start: "${HLS_SEEK_START:all}"
+        # How long a viewer waits for a running pass to reach their segment before a pass is
+        # started at that segment
+        seek-wait-seconds: "${HLS_SEEK_WAIT_SECONDS:8}"

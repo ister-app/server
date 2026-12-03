@@ -19,4 +19,52 @@ public class Jaffree {
     public FFprobe getFFPROBE() {
         return FFprobe.atPath(Paths.get(dirOfFFmpeg));
     }
+
+    private volatile Integer ffmpegMajorVersion;
+
+    /**
+     * The major version of the configured FFmpeg ({@code 9} for {@code ffmpeg version 9.0.2}), or
+     * -1 when it cannot be told: no binary, or a build that reports a git revision instead of a
+     * release. Asked once; the binary does not change under a running server.
+     */
+    public int ffmpegMajorVersion() {
+        Integer known = ffmpegMajorVersion;
+        if (known == null) {
+            known = probeMajorVersion();
+            ffmpegMajorVersion = known;
+        }
+        return known;
+    }
+
+    private int probeMajorVersion() {
+        if (dirOfFFmpeg == null) {
+            return -1;
+        }
+        try {
+            Process process = new ProcessBuilder(Paths.get(dirOfFFmpeg, "ffmpeg").toString(), "-version")
+                    .redirectErrorStream(true)
+                    .start();
+            String firstLine;
+            try (var reader = process.inputReader()) {
+                firstLine = reader.readLine();
+                reader.transferTo(java.io.Writer.nullWriter());
+            }
+            process.waitFor();
+            return parseMajorVersion(firstLine);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return -1;
+        } catch (java.io.IOException | RuntimeException _) {
+            return -1;
+        }
+    }
+
+    /** {@code ffmpeg version 9.0.2 Copyright…} and {@code ffmpeg version n9.1-12-gabc…} → 9; a git build → -1. */
+    static int parseMajorVersion(String versionLine) {
+        if (versionLine == null) {
+            return -1;
+        }
+        var matcher = java.util.regex.Pattern.compile("^ffmpeg version n?(\\d+)\\.").matcher(versionLine);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : -1;
+    }
 }

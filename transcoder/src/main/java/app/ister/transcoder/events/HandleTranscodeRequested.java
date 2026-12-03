@@ -53,7 +53,8 @@ public class HandleTranscodeRequested implements Handle<TranscodeRequestedData> 
                     log.debug("Skipping pre-transcode passes for {} - already transcoding or recently completed", data.getMediaFileId());
                 } else {
                     hlsService.startAllPasses(data.getMediaFileId(), data.getDirect(), data.getTranscode(),
-                            PassFilter.preTranscode(data.getAudioLanguages(), data.getMaxVideoHeight()));
+                            PassFilter.preTranscode(data.getAudioLanguages(), data.getMaxVideoHeight()),
+                            data.getResumeMilliseconds());
                 }
             }
         } catch (IOException e) {

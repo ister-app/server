@@ -52,7 +52,7 @@ class HandlePreTranscodeRecentlyWatchedTest {
 
     private static PreTranscodeCollection collection(Set<UUID> ids) {
         Set<PreTranscodeTarget> targets = ids.stream()
-                .map(id -> new PreTranscodeTarget(id, Set.of("nl", "en"), null))
+                .map(id -> new PreTranscodeTarget(id, Set.of("nl", "en"), null, 90_000L))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         return new PreTranscodeCollection(targets, Set.of());
     }
@@ -91,6 +91,8 @@ class HandlePreTranscodeRecentlyWatchedTest {
         assertTrue(sent.stream().allMatch(d -> Boolean.TRUE.equals(d.getPreTranscode())));
         assertTrue(sent.stream().allMatch(d -> Boolean.FALSE.equals(d.getDirect())));
         assertTrue(sent.stream().allMatch(d -> Boolean.TRUE.equals(d.getTranscode())));
+        assertTrue(sent.stream().allMatch(d -> Long.valueOf(90_000L).equals(d.getResumeMilliseconds())),
+                "the resume position travels with the request");
     }
 
     @Test

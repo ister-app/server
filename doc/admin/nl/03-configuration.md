@@ -78,7 +78,8 @@ Zie [Zoeken](06-search-typesense.md) voor de procedure om in te schakelen en te 
 
 | Instelling | Env var | Standaard | Opmerkingen |
 | --- | --- | --- | --- |
-| FFmpeg-map | `FFMPEG_DIR` | `/usr/bin` | map met `ffmpeg`/`ffprobe` |
+| FFmpeg-map | `FFMPEG_DIR` | `/usr/bin` | map met `ffmpeg`/`ffprobe`. **FFmpeg 9 of nieuwer is vereist**: op een oudere weigert de server te starten en meldt hij welke versie hij vond (de officiële images bevatten de juiste) |
+| FFmpeg-versiecontrole | `FFMPEG_VERSION_CHECK` | `true` | `false` start de server toch op een oudere FFmpeg; elke transcode begint dan aan het begin van het bestand, dus hervatten en ver spoelen wachten. Niet bedoeld voor productie |
 | mkvextract | `MKVEXTRACT` | `/usr/bin/mkvextract` | pakt dvd-ondertiteltracks (VobSub) uit voor de sprite-sheets van bitmap-ondertitels; blu-ray (PGS) heeft alleen FFmpeg nodig |
 | `app.ister.transcoder.hls.hwaccel` | `HLS_HWACCEL` | `none` | `vaapi` (Intel/AMD) of `nvdec` (NVIDIA); het compose-bestand toont de benodigde device-mappings |
 | `app.ister.transcoder.hls.hwaccel-device` | `HLS_HWACCEL_DEVICE` | `/dev/dri/renderD128` | alleen VAAPI |
@@ -98,7 +99,8 @@ mechaniek erachter staat in de architectuurgids, [Transcoding](../../architectur
 | `BACKGROUND_NICE` (`app.ister.server.background-nice`) | `10` | `nice`-waarde voor achtergrond-ffmpeg/ffprobe — achtergrondpasses **en** analyse (probing, crop- en introdetectie, ondertitelextractie) — zodat afspelen en uploads de CPU winnen; `0` = uit |
 | `NICE_PATH` (`app.ister.server.nice-path`) | `/usr/bin/nice` | pad naar de `nice`-binary voor bovenstaande |
 | `app.ister.transcoder.hls.cache-retention-hours` | `2` | een transcode-cachemap wordt pas verwijderd na zo lang onaangeraakt (en voorbij zijn keep-until) |
-| `app.ister.transcoder.hls.segment-stability-ms` | `200` | een segmentbestand moet zo lang ongewijzigd zijn voordat het als klaar telt |
+| `HLS_SEEK_START` (`app.ister.transcoder.hls.seek-start`) | `all` | welke passes halverwege een bestand mogen beginnen, zodat hervatten of ver vooruit spoelen niet wacht op alles wat ervoor ligt: `all`, `video` (audio begint altijd bij nul) of `off`. De server start alleen op FFmpeg 9 of nieuwer; met `FFMPEG_VERSION_CHECK=false` op een oudere begint elke pass bij nul, wat hier ook staat |
+| `HLS_SEEK_WAIT_SECONDS` (`app.ister.transcoder.hls.seek-wait-seconds`) | `8` | hoe lang een kijker wacht tot een lopende pass zijn segment bereikt voordat er een pass bij dat segment wordt gestart |
 | `app.ister.transcoder.hls.pass-timeout-multiplier` | `4` | pass-timeout = mediaduur × dit |
 | `app.ister.transcoder.hls.pass-timeout-min-seconds` | `1800` | …maar nooit onder deze ondergrens |
 | `app.ister.transcoder.hls.pass-stall-timeout-seconds` | `60` | breek een pass af die zo lang geen nieuw segment schrijft |

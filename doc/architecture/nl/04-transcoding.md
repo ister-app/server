@@ -1,5 +1,5 @@
 ---
-description: "Hoe HLS-transcoding met FFmpeg in Ister werkt: lazy segmenten, één continue pass per kwaliteit, pre-transcoding op de achtergrond en multi-node-uploads."
+description: "Hoe HLS-transcoding met FFmpeg in Ister werkt: lazy segmenten, continue passes die bij elk segment kunnen beginnen, pre-transcoding op de achtergrond en multi-node-uploads."
 ---
 
 # Transcoding
@@ -14,16 +14,70 @@ interactieve playback, de periodieke pre-transcode-taak en de playqueue-prefetch
 Een cache-miss op `GET .../master.m3u8` stuurt `TRANSCODE_REQUESTED`; `HandleTranscodeRequested` →
 `generateAllPlaylists` schrijft de master- en per-stream-`.m3u8`-bestanden naar
 `tmpDir/{mediaFileId}/`, terwijl de HTTP-thread pollt tot ze bestaan. Segmenten worden pas
-geproduceerd als erom gevraagd wordt: het eerste `.ts`-verzoek voor een kwaliteitsniveau stuurt
-`TRANSCODE_PASS_REQUESTED`, en segmentverzoeken pollen de cache-directory tot de pass dat segment
-geschreven (en gesloten) heeft.
+geproduceerd als erom gevraagd wordt: een `.ts`-verzoek voor een segment dat niet bestaat stuurt
+`TRANSCODE_PASS_REQUESTED` — voor een pass die bij dat segment begint, tenzij een lopende pass er
+bijna is (zie de verzoekkant, verderop).
 
-## Eén continue pass per kwaliteit
+## Continue passes, vanaf elk segment
 
-Elk kwaliteitsniveau is **één continue FFmpeg-pass over het hele bestand**, geen proces per segment,
-met `-f segment -segment_times` zodat de encoder de PTS nooit reset — dát voorkomt A/V-drift. De
-keerzijde: passes encoderen sequentieel vanaf t=0, dus een sprong vooruit wacht tot de encoder het
-gevraagde segment heeft ingehaald.
+Een kwaliteitsniveau wordt geproduceerd door **continue FFmpeg-passes** (`-f segment
+-segment_times`), nooit door één proces per segment: een encoder die voor elk segment opnieuw start
+reset zijn tijdstempels, en bij AAC is dat ~21 ms drift op elke grens. Wat een pass niet hoeft, is
+aan het begin van het bestand beginnen. Wie op minuut zestig hervat, krijgt een pass die **bij dat
+segment begint**; de segmenten die hij schrijft zijn dezelfde bestanden die een pass vanaf nul zou
+hebben geschreven, dus twee kijkers op verschillende posities delen ze nog steeds.
+
+Die gelijkheid is het hele ontwerp, en `SeekRecipe` is waar ze gemaakt wordt. Elke pass volgt één
+regel: *segment `i` begint bij het eerste pakket op of na `grid[i]` min 50 ms, in de tijdlijn van de
+bron zelf, en geen pass verschuift zijn tijdstempels.* Drie eigenschappen van FFmpeg bepalen de
+argumenten:
+
+- `-segment_times` wordt gemeten vanaf het eerste pakket dat de muxer krijgt, niet vanaf nul; elke
+  lijst is dus `grid[i] − eersteGeschreven`.
+- Met `-ss` vóór de input zet FFmpeg de tijdstempels op nul bij het seekpunt; `-initial_offset` zet
+  ze terug, en bij een stream-copy gooit `-copypriorss 0` weg wat de demuxer vóór het seekpunt
+  teruggeeft. Beide muxers krijgen `avoid_negative_ts=disabled`: uit zichzelf verschuift FFmpeg elke
+  stream een ander stukje (de reorder-vertraging van de video, de priming van de audio), waardoor
+  gekopieerde video met B-frames voorheen ~80 ms achter zijn audio lag.
+- De AAC-encoder legt zijn frames op een raster van 1024 samples, geteld vanaf waar het decoderen
+  begon. Een pass vanaf halverwege begint daarom *op dat raster* te decoderen, twee frames te vroeg,
+  en laat het priming-pakket en die opwarmframes in een wegwerpsegment `k−1` vallen dat nooit wordt
+  afgeleverd.
+
+`HlsSeekPassFfmpegTest` draait de echte FFmpeg en vergelijkt, pakket voor pakket, een pass vanaf
+halverwege met een pass vanaf nul — opnieuw gecodeerde en gekopieerde video, opnieuw gecodeerde en
+gekopieerde audio, audio die later begint dan de video, AAC in MP4. `HlsRangePlaybackFfmpegTest`
+doorloopt de hele keten zoals een speler dat doet. Drie waarborgen houden de recepten weg van waar
+ze niet zijn vastgesteld:
+
+- **FFmpeg 9 of nieuwer.** Op 6.1 ligt een opnieuw gecodeerde videopass vanaf halverwege 37 ms naast
+  de pass vanaf nul. De server **start daarom niet** op een oudere (of onherkenbare) FFmpeg:
+  `FfmpegVersionGuard` (core) laat de applicatiecontext falen met een melding die de gevonden versie
+  noemt. `FFMPEG_VERSION_CHECK=false` start hem toch, en dan begint elke pass bij nul, zoals
+  voorheen; dat is bedoeld voor CI op de FFmpeg van een distributie. Beide images bevatten de FFmpeg van Fedora; de CI-job
+  `transcoder-ffmpeg` draait de transcoder-tests daarop en faalt als de seek-tests worden
+  overgeslagen.
+- **Alleen bestanden waar je halverwege in kunt** (`HlsTranscodeService.isSeekable`): Matroska/WebM
+  of de MP4-familie, container en video die op nul beginnen, elke audiotrack die binnen het eerste
+  segment begint. Een MPEG-TS-bron bijvoorbeeld houdt zijn pass vanaf nul. De stream-playlists
+  dragen het oordeel als `#EXT-X-ISTER-SEEK:1`, zodat de node die een kijker bedient het weet zonder
+  zelf te proben.
+- **Elke pass controleert zichzelf.** Het eerste segment dat een pass aflevert moet beginnen waar
+  zijn recept zei (±2 ms). Zo niet, dan faalt de pass, krijgt het bestand de markering
+  `legacy_timing`, worden zijn segmenten verwijderd en wordt het voortaan vanaf nul geproduceerd.
+
+`app.ister.transcoder.hls.seek-start` schakelt het gedrag: `all` (standaard), `video` (audio begint
+altijd bij nul) of `off`.
+
+### Werkmap en aflevering
+
+Een pass schrijft in zijn eigen `tmp/{id}/.pass-{uuid}/` (`PassWorkDir`). FFmpeg sluit segment `i`
+voordat het `i+1` opent; zodra `i+1` verschijnt, wordt `i` dus — atomisch — naast de playlists
+gezet. Een bestand in de cache-directory is daardoor altijd compleet: niets leidt meer uit een
+bestandsgrootte die niet meer verandert af of FFmpeg ermee klaar is. Een gestopte of gecrashte pass
+laat geen half segment achter, een bestaand segment wordt nooit overschreven, en een pass stopt
+zodra het volgende segment er al is, van een andere lopende pass is, of voorbij het gevraagde bereik
+ligt. Achtergebleven werkmappen worden bij het opstarten verwijderd.
 
 Dat geldt ook voor de `copy`-kwaliteiten (direct spelen): video wordt stream-gekopieerd en geknipt
 op hetzelfde raster dat de playlists adverteren (zie de volgende paragraaf voor waar dat raster
@@ -70,6 +124,14 @@ Het zichtbare gevolg: bij zo'n bestand kan de playlist een fractie van een secon
 seconde of zo, eerder eindigen dan de containerduur zegt. Er gaat geen beeld of geluid verloren — het
 laatste segment draagt het — alleen de geadverteerde duur is nu de eerlijke.
 
+De scan achter het grid — de tijdstempel van elk videopakket — duurt minuten voor een film op een
+netwerkmount en wordt daarom bewaard: `media_file_keyframe_grid` (V56) bevat hem per mediabestand,
+gekoppeld aan de bestandsgrootte, en `KeyframeGridStore` leest hem terug voordat FFprobe wordt
+gevraagd. Het is een cache: een onbereikbare database of een rij van een vervangen bestand betekent
+"scannen". Playlists van een oudere generatie (`#EXT-X-ISTER-GRID`) worden opnieuw gegenereerd, en
+de segmenten die ervoor geschreven zijn worden eerst verwijderd — generatie 3 verschuift geen
+tijdstempels meer, en een rendition mag de twee tijdlijnen niet mengen.
+
 ## Concurrency
 
 `transcodeExecutor` is een vaste pool ter grootte van
@@ -82,8 +144,20 @@ preëmptabel is (zie hieronder).
 ### De verzoekkant: wachten zonder iets vast te houden
 
 Een playlist- of segmentverzoek dat binnenkomt voordat de transcoder het bestand heeft
-geproduceerd, parkeert in een pollloop (`SharedTmpReadThrough`) tot maximaal
-`master-playlist-timeout-ms` / `segment-timeout-ms`. Twee dingen houden dat goedkoop:
+geproduceerd, parkeert in een pollloop tot maximaal
+`master-playlist-timeout-ms` / `segment-timeout-ms`.
+
+Voor een segment beslist `HlsService.segmentOrWait` ook *waarop* het wacht. `RangePlanner` (één per
+rendition) ziet alleen welke segmenten bestaan en welke passes deze node kent, en meet hoe snel die
+opschieten door hun segmenten te zien binnenkomen — hetzelfde bewijs, of de pass nu in dit proces
+draait, op een helper of op een andere node. Is de dichtstbijzijnde pass onder het gevraagde segment
+er binnen `seek-wait-seconds` (standaard 8), dan wacht het verzoek; anders vraagt het een pass aan
+over `[gevraagd segment, eerstvolgend bestaand segment)`. De beslissing wordt elke twee seconden
+opnieuw genomen, zodat een pass die stierf of net te vroeg stopte wordt vervangen. Een pass waarvan
+de kijker verder is gegaan — 15 s geen verzoek voor zijn stuk terwijl er wel om een andere pass van
+de rendition wordt gevraagd — stopt zichzelf.
+
+Twee dingen houden het wachten goedkoop:
 
 - **Geen databaseverbinding tijdens het wachten.** `HlsService` leest zijn entiteiten in korte
   read-only-transacties en geeft platte waarden aan de loops, en de HLS-paden (plus de
@@ -125,13 +199,21 @@ waar een speler om vraagt, en start passes toch al lazy. Een afgeronde achtergro
 volgende wachtende pass van hetzelfde bestand binnen; anders zou een wegens budget gedropte pass
 moeten wachten op de volgende pre-transcode-cyclus.
 
+Een pre-transcode weet ook waar de kijker gebleven was: `PreTranscodeTarget.resumeMilliseconds` (de
+laatste onafgemaakte watch-status van de gebruikers die het bestand binnentrokken) reist mee in
+`TranscodeRequestedData`, en de passes beginnen bij het segment waarin die positie valt. Het deel
+dat de kijker gaat zien komt eerst; wat ervoor ligt wordt daarna aangevuld.
+
 Achtergrondpasses (`background=true`) draaien alleen op restcapaciteit (`max-background-files`,
 `max-background-passes`) en worden **gepreëmpt** — FFmpeg gestopt, het event vervalt; de
 scheduler/prefetch stuurt later opnieuw — zodra interactieve playback een slot of thread nodig
 heeft. Achtergrond-FFmpeg draait daarnaast met OS-niceness (`app.ister.server.background-nice`, default 10, 0 = uit; dezelfde `BackgroundFfmpeg`-wrapper bedient de analyse-handlers in disk)
 via een bij startup gegenereerd wrapper-script, met terugval op normale prioriteit als `nice`
-ontbreekt. Een succesvolle pass schrijft een `done_<segmentPrefix>`-marker; alleen die marker (niet
-de enkele aanwezigheid van segmenten) laat een latere pre-transcode de pass overslaan. Diezelfde
+ontbreekt. Een rendition krijgt haar `done_<segmentPrefix>`-marker zodra elk segment uit haar playlist
+bestaat, welke passes ze ook schreven; alleen die marker (niet de enkele aanwezigheid van segmenten)
+laat een latere pre-transcode haar overslaan. Alleen een pass die tot het einde van het bestand liep
+mag een playlist inkorten — een rendition die uit meerdere passes is opgebouwd heeft gaten die
+simpelweg nog niet geschreven zijn. Diezelfde
 marker houdt de administratie van afgeronde passes in het geheugen eerlijk: een her-analyse wist de
 cache-dir vanuit de disk-module, die daar niet bij kan, dus een afgeronde pass waarvan de marker
 verdwenen is wordt vergeten en bij de volgende segment-request opnieuw gestart, in plaats van tot
@@ -217,8 +299,10 @@ Transcode-queues zijn directory-gescoped (`TranscoderQueueNamingConfig` boven op
 `DirectoryQueueNames`, [hoofdstuk 1](01-event-system.md)), dus een transcode draait op de node die
 het bronbestand bezit — of op een helper-node die de directory onder `app.ister.helper.disks` met de
 `TRANSCODE`-job opsomt en dezelfde queues meeleest. Als de node die transcodeert niet de node is die
-het afspelen bedient, uploadt een watcher-thread elk stabiel segment naar de eigenaar via `POST
-/transcode/upload/{id}/{fileName}` (`FileController`). Is de bron zelf remote, dan voert
+het afspelen bedient, uploadt een watcher-thread elk afgeleverd segment naar de eigenaar via `POST
+/transcode/upload/{id}/{fileName}` (`FileController`, dat naar een tijdelijk bestand schrijft en het
+dan op zijn plek zet: ook daar bestaat een segment pas als het compleet is). Meerdere passes kunnen
+aan één rendition werken; hun watchers delen één administratie van wat verstuurd is. Is de bron zelf remote, dan voert
 `MediaFileInputResolver` FFmpeg de getokeniseerde `/mediaFile/{id}/download`-URL van de eigenaar in
 plaats van een lokaal pad; dat endpoint serveert byte-ranges, zodat FFmpeg's seeks en de
 stream-eind-probes van de transcoder goedkoop blijven. Ook het pad van een
@@ -234,14 +318,14 @@ de klasse die de push-doelen en de segment-watcher beheert), wat de segment-push
 eigenaar hergebruikt.
 
 Met `app.ister.server.tmp-s3-connection` gezet wordt het push-doel in plaats daarvan de
-cluster-gedeelde `TmpStore` (`S3TmpStore`, `tmp/{mediaFileId}/…`): de watcher publiceert stabiele
+cluster-gedeelde `TmpStore` (`S3TmpStore`, `tmp/{mediaFileId}/…`): de watcher publiceert afgeleverde
 segmenten, playlists en — als laatste, na de pass — de done-markering. De leeskant is een
 read-through: elke `HlsService`-lookup kijkt eerst in de lokale tmp-map en haalt daarna de
 ontbrekende playlist, markering of het segment uit de opslag daarnaartoe
 (`SharedTmpReadThrough.syncFromShared`), zodat de invarianten aan de encoderkant
-(groottestabiliteit, done-markeringen, `keep_until`, de lokale sweeps) onaangeroerd blijven en
-`HlsController` echte bestanden blijft serveren. Wachten op een elders geproduceerd segment pollt de
-opslag in plaats van de lokale pass (`SharedTmpReadThrough.waitForSegment`); die klasse bevat elke
-wachtloop aan de verzoekkant van HLS-afspelen. De
+(done-markeringen, `keep_until`, de lokale sweeps) onaangeroerd blijven en
+`HlsController` echte bestanden blijft serveren. De wachtloop voor segmenten haalt tijdens het
+wachten twee keer per seconde uit de opslag, zodat een elders geproduceerd segment op dezelfde
+manier wordt gevonden als een lokaal. De
 tmp-opschoning veegt ook de opslag, één node per run onder een advisory lock; heranalyse
 (`deleteHlsCache`) verwijdert de gepubliceerde map ook.

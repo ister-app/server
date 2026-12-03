@@ -102,6 +102,9 @@ class PostgresRepositoryIntegrationTest {
     private ScheduledJobRunRepository scheduledJobRunRepository;
 
     @Autowired
+    private MediaFileKeyframeGridRepository keyframeGridRepository;
+
+    @Autowired
     private MediaFileStreamRepository mediaFileStreamRepository;
 
     @Autowired
@@ -1420,6 +1423,54 @@ class PostgresRepositoryIntegrationTest {
                 .startInMilliseconds(startMs)
                 .endInMilliseconds(endMs)
                 .build();
+    }
+
+    // ===== media_file_keyframe_grid (V56) =====
+
+    @Test
+    void aKeyframeGridIsStoredAndReplacedPerMediaFile() {
+        MediaFileEntity mediaFile = persistMediaFile("/films/grid.mkv");
+        em.flush();
+
+        keyframeGridRepository.upsert(mediaFile.getId(), 1L, "0.0,2.0,4.083333", 4.083333, 6.0);
+        em.clear();
+        var stored = keyframeGridRepository.findById(mediaFile.getId()).orElseThrow();
+        assertEquals("0.0,2.0,4.083333", stored.getCutCandidates());
+        assertEquals(4.083333, stored.getLastKeyframe());
+        assertEquals(6.0, stored.getLastPacketEnd());
+        assertEquals(1L, stored.getFileSize());
+        assertNotNull(stored.getDateCreated());
+
+        // The file was replaced and scanned again: one row, the new scan.
+        keyframeGridRepository.upsert(mediaFile.getId(), 2L, "0.0,3.0", 3.0, 5.0);
+        em.clear();
+        stored = keyframeGridRepository.findById(mediaFile.getId()).orElseThrow();
+        assertEquals("0.0,3.0", stored.getCutCandidates());
+        assertEquals(2L, stored.getFileSize());
+        assertEquals(1, keyframeGridRepository.count());
+    }
+
+    @Test
+    void aKeyframeGridForAMediaFileThatIsGoneIsNotStored() {
+        // A scan can take minutes; the file may have been removed from the library meanwhile.
+        UUID gone = UUID.randomUUID();
+
+        keyframeGridRepository.upsert(gone, 1L, "0.0,2.0", 2.0, 4.0);
+
+        assertTrue(keyframeGridRepository.findById(gone).isEmpty());
+    }
+
+    @Test
+    void theKeyframeGridGoesWithItsMediaFile() {
+        MediaFileEntity mediaFile = persistMediaFile("/films/removed.mkv");
+        em.flush();
+        keyframeGridRepository.upsert(mediaFile.getId(), 1L, "0.0,2.0", 2.0, 4.0);
+
+        em.getEntityManager().createNativeQuery("DELETE FROM media_file_entity WHERE id = :id")
+                .setParameter("id", mediaFile.getId()).executeUpdate();
+        em.clear();
+
+        assertTrue(keyframeGridRepository.findById(mediaFile.getId()).isEmpty());
     }
 
     private MediaFileEntity persistMediaFile(String path) {

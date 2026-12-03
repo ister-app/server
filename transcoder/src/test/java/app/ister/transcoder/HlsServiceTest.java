@@ -91,7 +91,6 @@ class HlsServiceTest {
         ReflectionTestUtils.setField(transcodeService, "maxConcurrentPasses", 4);
         ReflectionTestUtils.setField(transcodeService, "maxBackgroundFiles", 10);
         ReflectionTestUtils.setField(transcodeService, "maxBackgroundPasses", 4);
-        ReflectionTestUtils.setField(transcodeService, "segmentStabilityMs", 200L);
         ReflectionTestUtils.setField(transcodeService, "passTimeoutMultiplier", 4.0);
         ReflectionTestUtils.setField(transcodeService, "passTimeoutMinSeconds", 1800L);
         ReflectionTestUtils.setField(transcodeService, "cacheRetentionHours", 2L);
@@ -107,12 +106,12 @@ class HlsServiceTest {
         ReflectionTestUtils.setField(uploadCoordinator, "uploadDrainTimeoutMs", 5000L);
         sharedTmp = new SharedTmpReadThrough(tmpStoreProvider, transcodeService);
         ReflectionTestUtils.setField(sharedTmp, "tmpDir", tempDir.toString());
-        ReflectionTestUtils.setField(sharedTmp, "segmentTimeoutMs", 5000L);
         hlsService = new HlsService(playlistBuilder, subtitleService,
                 new HlsBitmapSubtitleService(jaffree, "/usr/bin/mkvextract"), transcodeService,
                 mediaFileRepository, mediaFileStreamRepository, messageSender,
                 remoteNodeClient, inputResolver, objectStoreRegistry, tmpStoreProvider, amqpAdmin, transactionManager,
                 uploadCoordinator, sharedTmp);
+        ReflectionTestUtils.setField(hlsService, "segmentTimeoutMs", 5000L);
         ReflectionTestUtils.setField(hlsService, "tmpDir", tempDir.toString());
     }
 
@@ -2077,13 +2076,10 @@ class HlsServiceTest {
 
     @Test
     void getVideoSegmentServesStableSegmentWithoutRequestingAPass() throws IOException {
-        ReflectionTestUtils.setField(transcodeService, "segmentStabilityMs", 0L);
         UUID id = UUID.randomUUID();
         Path cacheDir = Files.createDirectories(tempDir.resolve(id.toString()));
         Path segment = cacheDir.resolve("seg_video_720p_00000.ts");
         Files.writeString(segment, "video-data");
-        // First observation records the size sample; the segment is stable from the next call on.
-        transcodeService.stableSegmentOrNull(segment);
 
         Path result = hlsService.getVideoSegment(id, "seg_video_720p_00000.ts");
 
@@ -2212,7 +2208,7 @@ class HlsServiceTest {
         String cached = """
                 #EXTM3U
                 #EXT-X-VERSION:6
-                #EXT-X-ISTER-GRID:2
+                #EXT-X-ISTER-GRID:3
                 #EXTINF:5.000000,
                 seg_video_720p_00000.ts
                 #EXT-X-ENDLIST

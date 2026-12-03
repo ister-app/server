@@ -27,4 +27,11 @@ public class TranscodePassRequestedData extends MessageData {
     private Integer audioStreamIndex;
     /** True for pre-transcode/prefetch work; background passes never delay interactive playback. */
     private Boolean background;
+    /**
+     * First segment wanted; null (older producers) or 0 = from the start. A file that cannot be
+     * entered halfway is produced from its first segment whatever is asked here.
+     */
+    private Integer startSegment;
+    /** Exclusive end: the next segment that already exists. Null = to the end of the file. */
+    private Integer endSegment;
 }

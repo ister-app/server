@@ -77,6 +77,7 @@ public class HandlePreTranscodeRecentlyWatched implements Handle<PreTranscodeRec
                                 .keepUntilEpochMillis(keepUntilEpochMillis)
                                 .audioLanguages(List.copyOf(target.audioLanguages()))
                                 .maxVideoHeight(target.maxVideoHeight())
+                                .resumeMilliseconds(target.resumeMilliseconds())
                                 .build(),
                         diskName)
         );
