@@ -1015,6 +1015,11 @@ class HlsServiceTest {
 
         transcodeService.ensurePassStarted(id + "_video_720p",
                 () -> transcodeService.startVideoPass("/test/video.mkv", cacheDir, VideoQuality.Q720P));
+        // The pass was started here, not through a request: until its thread has taken its place
+        // the request side sees nobody working on the rendition and would ask for a pass itself
+        // (a duplicate the transcoder ignores, but one this test has no media file row for).
+        await().atMost(5, TimeUnit.SECONDS)
+                .until(() -> Files.exists(cacheDir.resolve("seg_video_720p_00000.ts")));
         hlsService.getVideoSegment(id, "seg_video_720p_00000.ts");
 
         // Wait until the pass future completes

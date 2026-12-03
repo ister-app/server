@@ -725,6 +725,10 @@ public class HlsService {
             stable = transcodeService.stableSegmentOrNull(cacheFile);
             if (stable != null) return stable;
             if (transcodeService.hasDoneMarker(cacheDir, segmentPrefix)) {
+                // A pass may have delivered the segment and finished between the check above
+                // and this one: look again before concluding anything from the marker.
+                stable = transcodeService.stableSegmentOrNull(cacheFile);
+                if (stable != null) return stable;
                 if (!transcodeService.advertises(cacheDir, segmentPrefix, index)) {
                     // The rendition is complete and this segment is not part of it: the stream
                     // ended earlier than the playlist the player holds (an older copy) says.
@@ -751,6 +755,10 @@ public class HlsService {
                     throw new IOException("FFmpeg pass failed for: " + waitingOn);
                 }
                 if (decision.request()) {
+                    // The pass that was on its way may just have delivered it and ended, which
+                    // to the planner looks like nobody working on it.
+                    stable = transcodeService.stableSegmentOrNull(cacheFile);
+                    if (stable != null) return stable;
                     requestPass(mediaFileId, waitingOn, passCategory, qualityLabel, audioStreamIndex, decision);
                 }
             }
