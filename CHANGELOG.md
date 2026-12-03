@@ -1,5 +1,24 @@
 # Changelog
 
+## server v6.2.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.2.0` |
+| `ghcr.io/ister-app/migrations` | `6.2.0` |
+
+### Features
+
+- feat(transcoder): start a transcode at the segment a viewer asks for ([`2ae5cbc5`](https://github.com/ister-app/server/commit/2ae5cbc5))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.2.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.1.0...v6.2.0
+
 ## server v6.1.0
 
 | Image | Tag |
