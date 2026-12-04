@@ -1,5 +1,25 @@
 # Changelog
 
+## server v6.2.1
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.2.1` |
+| `ghcr.io/ister-app/migrations` | `6.2.1` |
+
+### Fixes
+
+- fix(transcoder): look for the segment again before acting on a finished pass ([`39b65c64`](https://github.com/ister-app/server/commit/39b65c64))
+- fix(transcoder): wait for a stopped FFmpeg before removing its work directory ([`4a07273a`](https://github.com/ister-app/server/commit/4a07273a))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.2.1
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.2.0...v6.2.1
+
 ## server v6.2.0
 
 | Image | Tag |
