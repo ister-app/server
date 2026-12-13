@@ -99,16 +99,16 @@ public class HandlePhotoFileFound implements Handle<PhotoFileFoundData> {
 
     @Override
     public void handle(PhotoFileFoundData data) {
-        Optional<DirectoryEntity> directory = transactionTemplate.execute(_ ->
-                directoryRepository.findById(data.getDirectoryEntityUUID()));
+        DirectoryEntity directory = transactionTemplate.execute(_ ->
+                directoryRepository.findById(data.getDirectoryEntityUUID()).orElse(null));
         Optional<PhotoAssetEntity> asset = photoAssetRepository.findById(data.getPhotoAssetEntityUUID());
-        if (directory == null || directory.isEmpty() || asset.isEmpty()) {
+        if (directory == null || asset.isEmpty()) {
             log.debug("PhotoFileFound: asset or directory gone for {}, skipping", data.getPath());
             return;
         }
-        ActivityContext.report(ActivitySubjects.describe(directory.get())
+        ActivityContext.report(ActivitySubjects.describe(directory)
                 .withTitle(ActivitySubjects.fileName(data.getPath())));
-        Result result = read(directory.get(), asset.get());
+        Result result = read(directory, asset.get());
         transactionTemplate.executeWithoutResult(_ -> persist(asset.get().getId(), result));
     }
 
@@ -133,7 +133,7 @@ public class HandlePhotoFileFound implements Handle<PhotoFileFoundData> {
             } finally {
                 PhotoPreviewService.deleteQuietly(preview);
             }
-        } catch (java.nio.file.NoSuchFileException e) {
+        } catch (java.nio.file.NoSuchFileException _) {
             // Deleted between the scan and now; the next scan sweeps the row.
             log.info("Photo {} is gone, leaving it to the next scan", asset.getPath());
             return null;

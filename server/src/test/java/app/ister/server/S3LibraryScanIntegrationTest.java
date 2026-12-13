@@ -28,7 +28,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -185,7 +184,7 @@ class S3LibraryScanIntegrationTest {
     private void assertHlsIsPublishedToAndReadThroughFromTheSharedTmpStore(MediaFileEntity mediaFile) throws Exception {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-token");
-        RestTemplate rest = new RestTemplate();
+        TestRest rest = new TestRest();
         String base = "http://localhost:%d/hls/%s/".formatted(port, mediaFile.getId());
 
         String master = rest.exchange(base + "master.m3u8?direct=true&transcode=false", HttpMethod.GET,
@@ -264,7 +263,7 @@ class S3LibraryScanIntegrationTest {
         ImageEntity still = imageRepository.findByDirectoryEntity(sharedCache).getFirst();
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-token");
-        ResponseEntity<byte[]> response = new RestTemplate().exchange(
+        ResponseEntity<byte[]> response = new TestRest().exchange(
                 "http://localhost:%d/images/%s/download".formatted(port, still.getId()),
                 HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
         assertEquals(200, response.getStatusCode().value());
@@ -304,7 +303,7 @@ class S3LibraryScanIntegrationTest {
     private void assertCoverServed(ImageEntity cover) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-token");
-        ResponseEntity<byte[]> response = new RestTemplate().exchange(
+        ResponseEntity<byte[]> response = new TestRest().exchange(
                 "http://localhost:%d/images/%s/download".formatted(port, cover.getId()),
                 HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
         assertEquals(200, response.getStatusCode().value());

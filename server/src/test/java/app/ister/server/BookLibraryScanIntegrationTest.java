@@ -24,7 +24,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -280,7 +279,7 @@ class BookLibraryScanIntegrationTest {
         MediaFileEntity epubFile = mediaFileRepository.findByBookEntityId(book.getId()).getFirst();
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-token");
-        ResponseEntity<String> response = new RestTemplate().exchange(
+        ResponseEntity<String> response = new TestRest().exchange(
                 "http://localhost:%d/epub/%s/resource/OEBPS/chapter_1.xhtml".formatted(port, epubFile.getId()),
                 HttpMethod.GET, new HttpEntity<>(headers), String.class);
         assertEquals(200, response.getStatusCode().value());

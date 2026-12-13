@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,7 +57,7 @@ class ScannedCacheTest {
         MediaFileEntity videoRow = MediaFileEntity.builder().path("/p/clip.mov").build();
         when(mediaFileRepository.findByDirectoryEntity(directoryEntity)).thenReturn(List.of(videoRow));
         when(otherPathFileRepository.findByDirectoryEntity(directoryEntity)).thenReturn(List.of());
-        var photoAssetRepository = org.mockito.Mockito.mock(app.ister.core.repository.PhotoAssetRepository.class);
+        var photoAssetRepository = mock(app.ister.core.repository.PhotoAssetRepository.class);
         when(photoAssetRepository.findPathsByDirectoryEntityId(null))
                 .thenReturn(List.of("/p/read.jpg", "/p/unread.jpg", "/p/clip.mov", "/p/gone.jpg"));
         when(photoAssetRepository.findUnprocessedPathsByDirectoryEntityId(null)).thenReturn(List.of("/p/unread.jpg"));

@@ -152,7 +152,7 @@ final class FfmpegTestMedia {
                 .setInput(file)
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
-        long[] timeBase = result.getStreams().isEmpty() ? null
+        FfprobeService.TimeBase timeBase = result.getStreams().isEmpty() ? null
                 : FfprobeService.parseTimeBase(result.getStreams().getFirst().getTimeBase());
         List<Double> times = new ArrayList<>();
         for (var packet : result.getPackets()) {

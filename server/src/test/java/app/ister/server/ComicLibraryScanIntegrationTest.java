@@ -27,7 +27,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -154,7 +153,7 @@ class ComicLibraryScanIntegrationTest {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-token");
-        RestTemplate rest = new RestTemplate();
+        TestRest rest = new TestRest();
         MediaFileEntity cbz = mediaFileRepository.findByBookEntityId(volumeByName("fairytail_vol12").getId()).getFirst();
         MediaFileEntity pdf = mediaFileRepository.findByBookEntityId(volumeByName("fairytail_vol1").getId()).getFirst();
 
@@ -201,7 +200,7 @@ class ComicLibraryScanIntegrationTest {
     }
 
     /** Manifest + page serving for the cbz, natural page order (page2 before page10). */
-    private void verifyCbzManifestAndPages(RestTemplate rest, HttpHeaders headers, MediaFileEntity cbz) {
+    private void verifyCbzManifestAndPages(TestRest rest, HttpHeaders headers, MediaFileEntity cbz) {
         ResponseEntity<String> manifest = rest.exchange(
                 "http://localhost:%d/comic/%s/manifest".formatted(port, cbz.getId()),
                 HttpMethod.GET, new HttpEntity<>(headers), String.class);
@@ -221,7 +220,7 @@ class ComicLibraryScanIntegrationTest {
      * Ranged read of the pdf (pdf.js style), plus its rasterized pages: full-size and a
      * thumbnail-bucket width, with an out-of-range page as a 404.
      */
-    private void verifyPdfRangeAndRasterizedPages(RestTemplate rest, HttpHeaders headers, MediaFileEntity pdf)
+    private void verifyPdfRangeAndRasterizedPages(TestRest rest, HttpHeaders headers, MediaFileEntity pdf)
             throws IOException {
         HttpHeaders rangeHeaders = new HttpHeaders();
         rangeHeaders.setBearerAuth("test-token");

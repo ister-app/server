@@ -187,7 +187,7 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
-    void copiedVideoAndAudioShareOneTimeline() throws IOException {
+    void copiedVideoAndAudioShareOneTimeline() {
         // No pass shifts its timestamps, so the first video frame and the first audio packet
         // sit where the source has them. FFmpeg's own handling moved the video of a file with
         // B-frames ~80 ms behind its audio, each pass normalising by a different amount.
@@ -283,7 +283,7 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
-    void anMpegTsSourceIsAlwaysProducedFromItsFirstSegment() throws IOException {
+    void anMpegTsSourceIsAlwaysProducedFromItsFirstSegment() {
         // MPEG-TS seeks and reports its start differently; such a file keeps the from-zero pass.
         Path src = FfmpegTestMedia.remux(jaffree, matroska(), tempDir.resolve("src.ts"), 0);
 
@@ -296,7 +296,7 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
-    void withSeekStartVideoTheAudioStartsAtZeroButVideoDoesNot() throws IOException {
+    void withSeekStartVideoTheAudioStartsAtZeroButVideoDoesNot() {
         ReflectionTestUtils.setField(service, "seekStart", "video");
         Path src = matroska();
 
@@ -309,7 +309,7 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
-    void withSeekStartOffEveryPassStartsAtZero() throws IOException {
+    void withSeekStartOffEveryPassStartsAtZero() {
         ReflectionTestUtils.setField(service, "seekStart", "off");
         Path src = matroska();
 

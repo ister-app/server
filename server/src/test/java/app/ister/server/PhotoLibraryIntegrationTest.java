@@ -46,6 +46,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.Month;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -168,11 +169,11 @@ class PhotoLibraryIntegrationTest {
 
         verifyScanReadEveryFile(directory);
         verifyNobodySeesUnassignedPhotos();
-        assignRootsToTheirOwners(directory);
+        assignRootsToTheirOwners();
         verifyTimelineAndBytesForTheOwner();
         verifyOtherUsersAreDeniedEvenAsAdmin();
-        verifyUploadWithHashVerificationAndDedup(directory);
-        verifySharedAlbum(directory);
+        verifyUploadWithHashVerificationAndDedup();
+        verifySharedAlbum();
         verifyTrashAndPurge();
         verifyBackupTokenOnlyOpensTheUploadEndpoints();
     }
@@ -187,7 +188,7 @@ class PhotoLibraryIntegrationTest {
         });
 
         PhotoAssetEntity still = asset("IMG_0001.JPG");
-        assertEquals(LocalDateTime.of(2024, 5, 1, 12, 0, 0), still.getTakenAt(), "EXIF DateTimeOriginal");
+        assertEquals(LocalDateTime.of(2024, Month.MAY, 1, 12, 0, 0), still.getTakenAt(), "EXIF DateTimeOriginal");
         assertEquals(120, still.getTakenAtOffsetMinutes());
         assertEquals(300, still.getWidth(), "orientation 6: width and height as displayed");
         assertEquals(400, still.getHeight());
@@ -214,11 +215,11 @@ class PhotoLibraryIntegrationTest {
                 "a video gets a media file row for the HLS pipeline");
 
         PhotoAssetEntity heic = asset("sample.heic");
-        assertEquals(LocalDateTime.of(2023, 12, 24, 18, 30, 0), heic.getTakenAt());
+        assertEquals(LocalDateTime.of(2023, Month.DECEMBER, 24, 18, 30, 0), heic.getTakenAt());
         assertNotNull(heic.getPreviewPath(), "libheif decoded the HEIC");
         assertEquals("Apple", heic.getMake());
 
-        assertEquals(LocalDateTime.of(2023, 1, 1, 10, 10, 10), asset("PXL_20230101_101010.jpg").getTakenAt(),
+        assertEquals(LocalDateTime.of(2023, Month.JANUARY, 1, 10, 10, 10), asset("PXL_20230101_101010.jpg").getTakenAt(),
                 "no EXIF: the date in the file name");
 
         PhotoAssetEntity motion = asset("motion.jpg");
@@ -240,7 +241,7 @@ class PhotoLibraryIntegrationTest {
                 .path("photoConfig").path("available").asBoolean());
     }
 
-    private void assignRootsToTheirOwners(DirectoryEntity directory) throws Exception {
+    private void assignRootsToTheirOwners() throws Exception {
         graphql(BOB, "{ photoTimelineBuckets { month } }"); // the first authenticated request creates Bob's user row
         JsonNode roots = graphql(ANNA, "{ photoRoots { id name photoCount owner { id } } }").path("photoRoots");
         assertEquals(2, roots.size());
@@ -341,7 +342,7 @@ class PhotoLibraryIntegrationTest {
 
     // ---- uploading -------------------------------------------------------------------------------
 
-    private void verifyUploadWithHashVerificationAndDedup(DirectoryEntity directory) throws Exception {
+    private void verifyUploadWithHashVerificationAndDedup() throws Exception {
         Path source = BASE.resolve("upload.jpg");
         writeJpeg(source, 640, 480);
         byte[] bytes = Files.readAllBytes(source);
@@ -413,7 +414,7 @@ class PhotoLibraryIntegrationTest {
 
     // ---- sharing ---------------------------------------------------------------------------------
 
-    private void verifySharedAlbum(DirectoryEntity directory) throws Exception {
+    private void verifySharedAlbum() throws Exception {
         String albumId = graphql(ANNA, "mutation { createPhotoAlbum(name: \"Summer: 2024\") { id isOwner canManage } }")
                 .path("createPhotoAlbum").path("id").asString();
         String stillId = asset("IMG_0001.JPG").getId().toString();
@@ -633,9 +634,9 @@ class PhotoLibraryIntegrationTest {
         try {
             return new ProcessBuilder(command).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0;
-        } catch (IOException e) {
+        } catch (IOException _) {
             return false;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return false;
         }

@@ -90,7 +90,7 @@ class HlsRangePlaybackFfmpegTest {
         var tmpStores = new app.ister.core.storage.TmpStoreProvider((app.ister.core.storage.TmpStore) null);
         RemoteNodeClient remoteNodeClient = mock(RemoteNodeClient.class);
         SegmentUploadCoordinator uploads = new SegmentUploadCoordinator(transcodeService, remoteNodeClient, inputResolver, tmpStores);
-        SharedTmpReadThrough sharedTmp = new SharedTmpReadThrough(tmpStores, transcodeService);
+        SharedTmpReadThrough sharedTmp = new SharedTmpReadThrough(tmpStores);
         ReflectionTestUtils.setField(sharedTmp, "tmpDir", tmp.toString());
         MessageSender messageSender = mock(MessageSender.class);
         hlsService = new HlsService(new HlsPlaylistBuilder(), mock(HlsSubtitleService.class),

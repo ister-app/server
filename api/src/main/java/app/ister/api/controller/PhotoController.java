@@ -351,7 +351,7 @@ public class PhotoController {
 
     @SchemaMapping(typeName = "Photo", field = "sizeBytes")
     public double sizeBytes(PhotoAssetEntity asset) {
-        return asset.getSize();
+        return (double) asset.getSize();
     }
 
     @SchemaMapping(typeName = "Photo", field = "hasPreview")
@@ -442,8 +442,10 @@ public class PhotoController {
         if (input == null) {
             return Optional.of(PhotoFilter.of(PhotoFilter.Scope.MINE));
         }
-        PhotoFilter.Scope scope = input.scope() != null ? input.scope()
-                : input.albumId() != null ? PhotoFilter.Scope.ALBUM : PhotoFilter.Scope.MINE;
+        PhotoFilter.Scope scope = input.scope();
+        if (scope == null) {
+            scope = input.albumId() != null ? PhotoFilter.Scope.ALBUM : PhotoFilter.Scope.MINE;
+        }
         if (scope == PhotoFilter.Scope.ALBUM
                 && (input.albumId() == null || accessService.albumAccess(input.albumId(), user).isEmpty())) {
             return Optional.empty();

@@ -20,7 +20,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -152,7 +151,7 @@ class PodcastIntegrationTest {
         String mutation = """
                 {"query": "mutation { subscribePodcast(feedUrl: \\"%s\\") { id title active } }"}
                 """.formatted(feedUrl);
-        ResponseEntity<Map> response = new RestTemplate().exchange(
+        ResponseEntity<Map> response = new TestRest().exchange(
                 "http://localhost:%d/graphql".formatted(port),
                 org.springframework.http.HttpMethod.POST, new HttpEntity<>(mutation, headers), Map.class);
         assertEquals(200, response.getStatusCode().value());

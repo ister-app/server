@@ -26,6 +26,9 @@ public class JwkSetHttpClientConfig {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
+    // Spring Security's builder takes its HTTP client only as RestOperations, and RestTemplate is
+    // the one implementation of that; there is no RestClient variant to move to yet.
+    @SuppressWarnings({"removal", "java:S5738"})
     @Bean
     JwkSetUriJwtDecoderBuilderCustomizer jwkSetUriJdkHttpClient() {
         return builder -> builder.restOperations(

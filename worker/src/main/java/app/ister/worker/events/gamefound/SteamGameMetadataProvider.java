@@ -50,9 +50,14 @@ public class SteamGameMetadataProvider implements GameMetadataProvider {
     @Override
     public boolean enrich(GameEntity game) {
         Long appId = game.getSteamAppId();
-        if (!enabled || appId == null || GameArtwork.present(imageRepository.findByGameEntityId(game.getId()))) {
-            return false;
+        if (enabled && appId != null && !GameArtwork.present(imageRepository.findByGameEntityId(game.getId()))) {
+            downloadAfterCommit(game, appId);
         }
+        // The images arrive through IMAGE_FOUND; nothing on the entity itself changes here.
+        return false;
+    }
+
+    private void downloadAfterCommit(GameEntity game, long appId) {
         Runnable downloads = () -> {
             download(game, appId, "library_600x900.jpg", ImageType.COVER);
             download(game, appId, "library_hero.jpg", ImageType.BACKGROUND);
@@ -67,8 +72,6 @@ public class SteamGameMetadataProvider implements GameMetadataProvider {
         } else {
             downloads.run();
         }
-        // The images arrive through IMAGE_FOUND; nothing on the entity itself changed.
-        return false;
     }
 
     private void download(GameEntity game, long appId, String file, ImageType type) {

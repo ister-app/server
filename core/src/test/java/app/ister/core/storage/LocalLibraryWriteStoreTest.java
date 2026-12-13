@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -163,8 +164,9 @@ class LocalLibraryWriteStoreTest {
     }
 
     @Test
-    void requireWritableAcceptsFoldersThatDoNotExistYet() throws IOException {
-        store.requireWritable(List.of(target("New Show (2020)/Season 01/s01e01.mkv")));
+    void requireWritableAcceptsFoldersThatDoNotExistYet() {
+        List<String> targets = List.of(target("New Show (2020)/Season 01/s01e01.mkv"));
+        assertDoesNotThrow(() -> store.requireWritable(targets));
     }
 
     @Test

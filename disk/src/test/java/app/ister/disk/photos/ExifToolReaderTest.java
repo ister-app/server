@@ -3,6 +3,7 @@ package app.ister.disk.photos;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.time.Month;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -31,7 +32,7 @@ class ExifToolReaderTest {
                   "GPSLatitude": 52.1,
                   "GPSLongitude": 5.1
                 }]""");
-        assertEquals(LocalDateTime.of(2024, 5, 1, 12, 0, 0), m.takenAt());
+        assertEquals(LocalDateTime.of(2024, Month.MAY, 1, 12, 0, 0), m.takenAt());
         assertEquals(120, m.offsetMinutes());
         // Orientation 6 is a quarter turn: the picture is shown 3000 wide and 4000 high.
         assertEquals(3000, m.width());
@@ -52,7 +53,7 @@ class ExifToolReaderTest {
                   "CreateDate":"2024:05:01 12:00:00+00:00","ImageWidth":1920,"ImageHeight":1080,
                   "Rotation":90,"Duration":2.5,"ContentIdentifier":"ABC-123"}]""");
         // Apple's CreationDate carries the real local time; CreateDate is UTC-based.
-        assertEquals(LocalDateTime.of(2024, 5, 1, 14, 0, 0), m.takenAt());
+        assertEquals(LocalDateTime.of(2024, Month.MAY, 1, 14, 0, 0), m.takenAt());
         assertEquals(120, m.offsetMinutes());
         assertEquals(1080, m.width(), "a rotated video is portrait");
         assertEquals(1920, m.height());

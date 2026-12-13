@@ -42,8 +42,11 @@ final class ProcessRunner {
         }
         if (process.exitValue() != 0) {
             String error = stderr.toString(StandardCharsets.UTF_8).strip();
+            if (error.length() > 500) {
+                error = error.substring(0, 500);
+            }
             throw new IOException(command.getFirst() + " exited with " + process.exitValue()
-                    + (error.isEmpty() ? "" : ": " + (error.length() > 500 ? error.substring(0, 500) : error)));
+                    + (error.isEmpty() ? "" : ": " + error));
         }
         return stdout.toString(StandardCharsets.UTF_8);
     }

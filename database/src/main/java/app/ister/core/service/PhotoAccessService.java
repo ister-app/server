@@ -60,7 +60,7 @@ public class PhotoAccessService {
     /** For the REST filter: is this id a photo the caller may see? Unknown ids are not visible. */
     @Transactional(readOnly = true)
     public boolean canView(UUID assetId, Authentication authentication) {
-        return photoAssetRepository.findById(assetId).map(asset -> canView(asset, authentication)).orElse(false);
+        return viewable(assetId, authentication);
     }
 
     /**
@@ -69,11 +69,21 @@ public class PhotoAccessService {
      */
     @Transactional(readOnly = true)
     public Optional<Boolean> canViewMediaFile(UUID mediaFileId, Authentication authentication) {
-        return mediaFileRepository.findPhotoAssetIdById(mediaFileId).map(assetId -> canView(assetId, authentication));
+        return mediaFileRepository.findPhotoAssetIdById(mediaFileId).map(assetId -> viewable(assetId, authentication));
     }
 
     @Transactional(readOnly = true)
     public boolean canView(PhotoAssetEntity asset, Authentication authentication) {
+        return viewable(asset, authentication);
+    }
+
+    // The public entry points above each open the (read-only) transaction; these two do the work,
+    // so that none of them reaches another through "this" and its transaction proxy.
+    private boolean viewable(UUID assetId, Authentication authentication) {
+        return photoAssetRepository.findById(assetId).map(asset -> viewable(asset, authentication)).orElse(false);
+    }
+
+    private boolean viewable(PhotoAssetEntity asset, Authentication authentication) {
         Optional<UserEntity> user = userOf(authentication);
         if (user.isEmpty()) {
             return false;
@@ -81,7 +91,7 @@ public class PhotoAccessService {
         // The clip of a live photo is seen through its still.
         if (asset.getLiveParentId() != null) {
             return photoAssetRepository.findById(asset.getLiveParentId())
-                    .map(parent -> canView(parent, authentication)).orElse(false);
+                    .map(parent -> viewable(parent, authentication)).orElse(false);
         }
         UUID userId = user.get().getId();
         Optional<PhotoRootEntity> root = photoRootRepository.findById(asset.getPhotoRootEntityId());
@@ -113,7 +123,8 @@ public class PhotoAccessService {
             if (user.getId().equals(asset.getUploadedByUserEntityId())) {
                 return true;
             }
-            return albumAccess(root.get().getPhotoAlbumEntityId(), user).map(AlbumAccess::canManage).orElse(false);
+            return photoAlbumRepository.findById(root.get().getPhotoAlbumEntityId())
+                    .flatMap(album -> albumAccess(album, user)).map(AlbumAccess::canManage).orElse(false);
         }
         return root.get().isVisibleToAll() && libraryAccessService.isAdmin(authentication);
     }

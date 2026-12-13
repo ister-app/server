@@ -7,7 +7,7 @@ import app.ister.disk.events.mediafilefound.MediaFileFoundCreateBackground;
 import io.trbl.blurhash.BlurHash;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -23,7 +23,7 @@ import java.util.List;
  * fraction of the memory a full decode takes; for a video ffmpeg grabs one frame first.
  */
 @Slf4j
-@Component
+@Service
 public class PhotoPreviewService {
 
     private static final Duration TIMEOUT = Duration.ofMinutes(3);

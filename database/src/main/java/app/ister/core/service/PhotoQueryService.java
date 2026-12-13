@@ -27,7 +27,12 @@ import java.util.UUID;
  *
  * <p>Access is part of the SQL, not a filter afterwards: a query can only return what the scope
  * lets the caller see. Callers resolve album access before asking for {@code Scope.ALBUM}.
+ *
+ * <p>The SQL text is concatenated, but only ever from the constant fragments in this class (and
+ * one {@code int} LIMIT); every value that comes from a caller is a bound parameter. That is what
+ * the S2077 suppression below stands for: keep it true when adding a clause.
  */
+@SuppressWarnings("java:S2077")
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -170,19 +175,18 @@ public class PhotoQueryService {
 
     private Where where(PhotoFilter filter, UserEntity user, Optional<Set<UUID>> allowedLibraryIds) {
         String shared = "(r.visible_to_all AND " + libraryClause(allowedLibraryIds) + ")";
-        Where where;
-        switch (filter.scope()) {
-            case MINE -> where = new Where("r.owner_user_entity_id = :userId");
-            case SHARED -> where = new Where(shared);
+        Where where = switch (filter.scope()) {
+            case MINE -> new Where("r.owner_user_entity_id = :userId");
+            case SHARED -> new Where(shared);
             case ALBUM -> {
-                where = new Where("EXISTS (SELECT 1 FROM photo_album_asset_entity sel "
+                Where album = new Where("EXISTS (SELECT 1 FROM photo_album_asset_entity sel "
                         + "WHERE sel.photo_asset_entity_id = a.id AND sel.photo_album_entity_id = :albumId)");
-                where.params.put("albumId", filter.albumId());
+                album.params.put("albumId", filter.albumId());
+                yield album;
             }
-            case ALL -> where = new Where("(r.owner_user_entity_id = :userId OR " + shared + " OR " + IN_VISIBLE_ALBUM + ")");
-            case TRASH -> where = new Where("(a.trashed_by_user_entity_id = :userId OR r.owner_user_entity_id = :userId)");
-            default -> throw new IllegalArgumentException("Unknown scope " + filter.scope());
-        }
+            case ALL -> new Where("(r.owner_user_entity_id = :userId OR " + shared + " OR " + IN_VISIBLE_ALBUM + ")");
+            case TRASH -> new Where("(a.trashed_by_user_entity_id = :userId OR r.owner_user_entity_id = :userId)");
+        };
         if (where.sql.contains(":userId")) {
             where.params.put("userId", user.getId());
         }

@@ -24,15 +24,13 @@ import java.util.UUID;
 public class SharedTmpReadThrough {
 
     private final TmpStoreProvider tmpStoreProvider;
-    private final HlsTranscodeService transcodeService;
 
     @Value("${app.ister.server.tmp-dir}")
     private String tmpDir;
 
 
-    public SharedTmpReadThrough(TmpStoreProvider tmpStoreProvider, HlsTranscodeService transcodeService) {
+    public SharedTmpReadThrough(TmpStoreProvider tmpStoreProvider) {
         this.tmpStoreProvider = tmpStoreProvider;
-        this.transcodeService = transcodeService;
     }
 
     /**

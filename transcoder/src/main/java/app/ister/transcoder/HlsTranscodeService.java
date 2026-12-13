@@ -56,6 +56,9 @@ public class HlsTranscodeService {
 
     private static final String FORMAT_MPEGTS = "mpegts";
     private static final String ARG_SEGMENT_TIMES = "-segment_times";
+    private static final String ARG_FORCE_KEY_FRAMES = "-force_key_frames";
+    private static final String EXTINF = "#EXTINF:";
+    private static final String EXT_M3U8 = ".m3u8";
     private static final String ARG_SEGMENT_TIME_DELTA = "-segment_time_delta";
     private static final String ARG_SEGMENT_FORMAT_OPTIONS = "-segment_format_options";
     /**
@@ -754,20 +757,7 @@ public class HlsTranscodeService {
                 .addArguments("-map", "0:v:0")
                 .addArgument("-an");
 
-        if (copy) {
-            output.addArguments("-c:v", "copy");
-        } else {
-            String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
-            String preset = hw.preset();
-            output.addArguments("-c:v", codec)
-                    .addArguments("-vf", hw.scaleFilter(quality.getScale()))
-                    .addArguments("-b:v", quality.getBitrate())
-                    .addArguments("-maxrate", quality.getMaxRate())
-                    .addArguments("-bufsize", quality.getMaxRate());
-            if (preset != null) {
-                output.addArguments("-preset", preset);
-            }
-        }
+        addVideoCodec(output, quality, hw);
 
         UrlInput input = buildInput(inputPath);
         // By default the mpegts muxer writes video PES packets with length 0
@@ -780,14 +770,7 @@ public class HlsTranscodeService {
             applyRecipe(input, output, recipe, VIDEO_PES_LENGTH_OPTION);
         } else {
             output.addArguments(ARG_SEGMENT_FORMAT_OPTIONS, VIDEO_PES_LENGTH_OPTION);
-            String segmentTimes = buildSegmentTimes(grid);
-            if (!segmentTimes.isEmpty()) {
-                if (!copy) {
-                    output.addArguments("-force_key_frames", segmentTimes);
-                }
-                output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
-                output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
-            }
+            addGridCuts(output, grid, !copy);
         }
 
         runSegmentPass(ffmpegFor(background)
@@ -797,6 +780,59 @@ public class HlsTranscodeService {
                         .setLogLevel(LogLevel.ERROR),
                 inputPath, "video pass " + quality.getLabel() + (start > 0 ? " from segment " + start : ""),
                 cacheDir, segmentPrefix, work, recipe, start, background);
+    }
+
+    private static void addVideoCodec(UrlOutput output, VideoQuality quality, HardwareAccel hw) {
+        if (quality == VideoQuality.COPY) {
+            output.addArguments("-c:v", "copy");
+            return;
+        }
+        String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
+        String preset = hw.preset();
+        output.addArguments("-c:v", codec)
+                .addArguments("-vf", hw.scaleFilter(quality.getScale()))
+                .addArguments("-b:v", quality.getBitrate())
+                .addArguments("-maxrate", quality.getMaxRate())
+                .addArguments("-bufsize", quality.getMaxRate());
+        if (preset != null) {
+            output.addArguments("-preset", preset);
+        }
+    }
+
+    private static void addAudioCodec(UrlOutput output, AudioQuality audioQuality, boolean copySource) {
+        if (copySource) {
+            output.addArguments("-c:a", "copy");
+            return;
+        }
+        // COPY has no bitrate of its own; its AAC fallback mirrors the 192k quality.
+        String bitrate = audioQuality.getBitrate() != null ? audioQuality.getBitrate() : "192k";
+        output.addArguments("-c:a", AAC_CODEC)
+                .addArguments("-af", AUDIO_TIMESTAMP_FILTER)
+                .addArguments("-ar", AUDIO_SAMPLE_RATE)
+                .addArguments("-b:a", bitrate)
+                .addArguments("-ac", "2");
+    }
+
+    /**
+     * The cut points of a pass from zero (a range pass gets its own from {@link SeekRecipe}).
+     * No -segment_time fallback: a grid with a single start means one segment for the whole
+     * stream, and cutting it into ten-second pieces the playlist does not mention is exactly
+     * the mismatch this grid exists to prevent. Files without keyframes get a synthetic grid
+     * from SegmentGrid instead.
+     *
+     * @param forceKeyFrames makes the encoder align its frames with the cut points; meaningless
+     *                       (and rejected) when the stream is copied
+     */
+    private void addGridCuts(UrlOutput output, SegmentGrid grid, boolean forceKeyFrames) {
+        String segmentTimes = buildSegmentTimes(grid);
+        if (segmentTimes.isEmpty()) {
+            return;
+        }
+        if (forceKeyFrames) {
+            output.addArguments(ARG_FORCE_KEY_FRAMES, segmentTimes);
+        }
+        output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
+        output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
     }
 
     /**
@@ -857,36 +893,13 @@ public class HlsTranscodeService {
                 .addArguments("-map", "0:" + streamIdx)
                 .addArgument("-vn");
 
-        if (copySource) {
-            output.addArguments("-c:a", "copy");
-        } else {
-            // COPY has no bitrate of its own; its AAC fallback mirrors the 192k quality.
-            String bitrate = audioQuality.getBitrate() != null ? audioQuality.getBitrate() : "192k";
-            output.addArguments("-c:a", AAC_CODEC)
-                    .addArguments("-af", AUDIO_TIMESTAMP_FILTER)
-                    .addArguments("-ar", AUDIO_SAMPLE_RATE)
-                    .addArguments("-b:a", bitrate)
-                    .addArguments("-ac", "2");
-        }
+        addAudioCodec(output, audioQuality, copySource);
 
         UrlInput input = MediaFileInputResolver.ffmpegInput(inputPath);
         if (recipe != null) {
             applyRecipe(input, output, recipe, null);
         } else {
-            String segmentTimes = buildSegmentTimes(grid);
-            if (!segmentTimes.isEmpty()) {
-                if (!copySource) {
-                    // -force_key_frames drives the AAC encoder to align frames with the cut points;
-                    // it is meaningless (and rejected) with -c:a copy.
-                    output.addArguments("-force_key_frames", segmentTimes);
-                }
-                output.addArguments(ARG_SEGMENT_TIMES, segmentTimes);
-                output.addArguments(ARG_SEGMENT_TIME_DELTA, "0.05");
-            }
-            // No -segment_time fallback: a grid with a single start means one segment
-            // for the whole stream, and cutting it into ten-second pieces the playlist
-            // does not mention is exactly the mismatch this grid exists to prevent.
-            // Files without keyframes get a synthetic grid from SegmentGrid instead.
+            addGridCuts(output, grid, !copySource);
         }
 
         runSegmentPass(ffmpegFor(background)
@@ -1000,7 +1013,7 @@ public class HlsTranscodeService {
                 .addArguments(ARG_SEGMENT_FORMAT_OPTIONS,
                         (formatOptions == null ? "" : formatOptions + ":") + "avoid_negative_ts=disabled");
         if (recipe.forceKeyFrames() != null && !recipe.forceKeyFrames().isEmpty()) {
-            output.addArguments("-force_key_frames", SeekRecipe.format(recipe.forceKeyFrames()));
+            output.addArguments(ARG_FORCE_KEY_FRAMES, SeekRecipe.format(recipe.forceKeyFrames()));
         }
         if (recipe.segmentTimes().isEmpty()) {
             // Without a list the muxer falls back to cutting every two seconds.
@@ -1033,7 +1046,7 @@ public class HlsTranscodeService {
                 : () -> isAbandoned(running, start);
         boolean ranToTheEnd;
         try {
-            ranToTheEnd = executePass(ffmpeg, inputPath, what, cacheDir, segmentPrefix, work, recipe, abandoned);
+            ranToTheEnd = executePass(ffmpeg, inputPath, new PassRun(what, cacheDir, segmentPrefix, work, recipe), abandoned);
         } catch (PassTimingException e) {
             fallBackToLegacyTiming(cacheDir, e);
             throw e;
@@ -1134,7 +1147,7 @@ public class HlsTranscodeService {
         Path playlist = cacheDir.resolve(playlistName);
         try {
             if (!Files.exists(playlist)) return -1;
-            return (int) Files.readAllLines(playlist).stream().filter(l -> l.startsWith("#EXTINF:")).count();
+            return (int) Files.readAllLines(playlist).stream().filter(l -> l.startsWith(EXTINF)).count();
         } catch (IOException _) {
             return -1;
         }
@@ -1148,7 +1161,7 @@ public class HlsTranscodeService {
         try {
             if (!Files.exists(playlist)) return;
             List<String> lines = Files.readAllLines(playlist);
-            long advertised = lines.stream().filter(l -> l.startsWith("#EXTINF:")).count();
+            long advertised = lines.stream().filter(l -> l.startsWith(EXTINF)).count();
             if (produced >= advertised) return;
 
             log.warn("Playlist {} advertised {} segments but the file ended after {}; trimming it",
@@ -1168,7 +1181,7 @@ public class HlsTranscodeService {
         int i = 0;
         while (i < lines.size()) {
             String line = lines.get(i);
-            boolean segment = line.startsWith("#EXTINF:");
+            boolean segment = line.startsWith(EXTINF);
             if (line.startsWith("#EXT-X-ENDLIST") || (segment && kept >= keep)) break;
             sb.append(line).append("\n");
             if (segment) {
@@ -1188,7 +1201,7 @@ public class HlsTranscodeService {
         if (!segmentPrefix.startsWith("seg_") || !segmentPrefix.endsWith("_")) return null;
         String middle = segmentPrefix.substring("seg_".length(), segmentPrefix.length() - 1);
         if (!middle.startsWith("video_") && !middle.startsWith("audio_")) return null;
-        return "stream_" + middle + ".m3u8";
+        return "stream_" + middle + EXT_M3U8;
     }
 
     /**
@@ -1287,60 +1300,107 @@ public class HlsTranscodeService {
      * @return true when FFmpeg ran to the end of the file, false when the pass was stopped
      * because its range was done
      */
-    private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, String what,
-                                Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe,
+    private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, PassRun run,
                                 java.util.function.BooleanSupplier abandoned) {
         long timeoutSeconds = Math.max((long) (getTotalDuration(inputPath) * passTimeoutMultiplier), passTimeoutMinSeconds);
         var future = ffmpeg.executeAsync();
-        long overallDeadline = System.currentTimeMillis() + timeoutSeconds * 1000;
-        long stallDeadline = System.currentTimeMillis() + passStallTimeoutSeconds * 1000;
-        boolean verified = recipe == null;
+        PassWatch watch = new PassWatch(run, abandoned, timeoutSeconds);
         try {
-            while (true) {
-                try {
-                    future.get(PASS_POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-                    work.promoteAll();
-                    if (!verified) verifyTiming(cacheDir, segmentPrefix, work, recipe, what);
-                    return true; // FFmpeg reached the end of the file
-                } catch (java.util.concurrent.TimeoutException _) {
-                    boolean more = work.promoteClosed();
-                    if (!verified && work.firstPromoted() >= 0) {
-                        verifyTiming(cacheDir, segmentPrefix, work, recipe, what);
-                        verified = true;
-                    }
-                    if (!more) {
-                        stopAndWait(future);
-                        return false;
-                    }
-                    if (abandoned.getAsBoolean()) {
-                        log.debug("Stopping {}: its viewer moved to another part of the file", what);
-                        stopAndWait(future);
-                        return false;
-                    }
-                    long now = System.currentTimeMillis();
-                    if (now >= overallDeadline) {
-                        stopAndWait(future);
-                        throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + what);
-                    }
-                    if (now >= stallDeadline && !work.hasOutput()) {
-                        stopAndWait(future);
-                        throw new IllegalStateException(
-                                "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + what);
-                    }
-                }
-            }
-        } catch (PassTimingException e) {
-            stopAndWait(future);
-            throw e;
+            return awaitPass(future, watch);
         } catch (IOException e) {
             stopAndWait(future);
-            throw new IllegalStateException("Could not deliver segments of " + what, e);
+            throw new IllegalStateException("Could not deliver segments of " + run.what(), e);
         } catch (java.util.concurrent.ExecutionException e) {
-            throw new IllegalStateException("FFmpeg failed: " + what, e.getCause());
+            throw new IllegalStateException("FFmpeg failed: " + run.what(), e.getCause());
         } catch (InterruptedException e) {
             stopAndWait(future);
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted during FFmpeg run: " + what, e);
+            throw new IllegalStateException("Interrupted during FFmpeg run: " + run.what(), e);
+        } catch (RuntimeException e) {
+            // A timing mismatch, a timeout or a stall (see PassWatch): FFmpeg must not outlive its pass.
+            stopAndWait(future);
+            throw e;
+        }
+    }
+
+    /** @return true when FFmpeg reached the end of the file, false when the pass was stopped */
+    private boolean awaitPass(com.github.kokorin.jaffree.ffmpeg.FFmpegResultFuture future, PassWatch watch)
+            throws IOException, InterruptedException, java.util.concurrent.ExecutionException {
+        while (true) {
+            try {
+                future.get(PASS_POLL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                watch.finished();
+                return true;
+            } catch (java.util.concurrent.TimeoutException _) {
+                if (!watch.stillNeeded()) {
+                    stopAndWait(future);
+                    return false;
+                }
+            }
+        }
+    }
+
+    /** What one pass writes and where. */
+    private record PassRun(String what, Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe) {
+    }
+
+    /** The deadlines of one running pass, and whether its first segment was checked yet. */
+    private final class PassWatch {
+        private final PassRun run;
+        private final java.util.function.BooleanSupplier abandoned;
+        private final long timeoutSeconds;
+        private final long overallDeadline;
+        private final long stallDeadline;
+        private boolean verified;
+
+        PassWatch(PassRun run, java.util.function.BooleanSupplier abandoned, long timeoutSeconds) {
+            this.run = run;
+            this.abandoned = abandoned;
+            this.timeoutSeconds = timeoutSeconds;
+            this.overallDeadline = System.currentTimeMillis() + timeoutSeconds * 1000;
+            this.stallDeadline = System.currentTimeMillis() + passStallTimeoutSeconds * 1000;
+            this.verified = run.recipe() == null;
+        }
+
+        /** FFmpeg ended by itself: deliver what it left. */
+        void finished() throws IOException {
+            run.work().promoteAll();
+            if (!verified) verify();
+        }
+
+        /**
+         * One poll while FFmpeg runs: delivers the segments it closed.
+         *
+         * @return false when the pass has to stop: the next segment is not its to write, or
+         * its viewer left
+         * @throws IllegalStateException when the pass ran out of time or never wrote anything
+         */
+        boolean stillNeeded() throws IOException {
+            boolean more = run.work().promoteClosed();
+            if (!verified && run.work().firstPromoted() >= 0) {
+                verify();
+                verified = true;
+            }
+            if (!more) {
+                return false;
+            }
+            if (abandoned.getAsBoolean()) {
+                log.debug("Stopping {}: its viewer moved to another part of the file", run.what());
+                return false;
+            }
+            long now = System.currentTimeMillis();
+            if (now >= overallDeadline) {
+                throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + run.what());
+            }
+            if (now >= stallDeadline && !run.work().hasOutput()) {
+                throw new IllegalStateException(
+                        "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + run.what());
+            }
+            return true;
+        }
+
+        private void verify() {
+            verifyTiming(run.cacheDir(), run.segmentPrefix(), run.work(), run.recipe(), run.what());
         }
     }
 
@@ -1412,7 +1472,7 @@ public class HlsTranscodeService {
     private void withdrawSeekTag(Path cacheDir) {
         try (var files = Files.list(cacheDir)) {
             for (Path playlist : files.filter(p -> p.getFileName().toString().startsWith("stream_")
-                    && p.getFileName().toString().endsWith(".m3u8")).toList()) {
+                    && p.getFileName().toString().endsWith(EXT_M3U8)).toList()) {
                 String content = Files.readString(playlist);
                 if (!content.contains(HlsPlaylistBuilder.SEEK_TAG)) continue;
                 HlsService.writePlaylistAtomically(playlist, content.replace(HlsPlaylistBuilder.SEEK_TAG + "\n", ""));
@@ -1486,7 +1546,7 @@ public class HlsTranscodeService {
             int major = jaffree.ffmpegMajorVersion();
             known = major >= MIN_SEEK_FFMPEG_MAJOR;
             seekRecipesSupported = known;
-            if (!known && !"off".equalsIgnoreCase(seekStart)) {
+            if (major < MIN_SEEK_FFMPEG_MAJOR && !"off".equalsIgnoreCase(seekStart)) {
                 log.warn("FFmpeg {} found; passes that begin halfway a file need FFmpeg {} or newer. "
                                 + "Every pass starts at the beginning of the file until it is upgraded.",
                         major < 0 ? "of an unknown version" : String.valueOf(major), MIN_SEEK_FFMPEG_MAJOR);
@@ -1779,7 +1839,7 @@ public class HlsTranscodeService {
             // exemption is deliberately this narrow: a dir with extracted subtitles or
             // other leftovers (but no .ts) must still age out, or the cache disk fills.
             boolean playlistsOnly = !files.isEmpty()
-                    && files.stream().allMatch(f -> f.getFileName().toString().endsWith(".m3u8"));
+                    && files.stream().allMatch(f -> f.getFileName().toString().endsWith(EXT_M3U8));
             if (playlistsOnly) {
                 return;
             }

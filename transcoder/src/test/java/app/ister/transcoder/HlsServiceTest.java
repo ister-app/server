@@ -104,7 +104,7 @@ class HlsServiceTest {
                 new app.ister.core.storage.TmpStoreProvider((app.ister.core.storage.TmpStore) null);
         uploadCoordinator = new SegmentUploadCoordinator(transcodeService, remoteNodeClient, inputResolver, tmpStoreProvider);
         ReflectionTestUtils.setField(uploadCoordinator, "uploadDrainTimeoutMs", 5000L);
-        sharedTmp = new SharedTmpReadThrough(tmpStoreProvider, transcodeService);
+        sharedTmp = new SharedTmpReadThrough(tmpStoreProvider);
         ReflectionTestUtils.setField(sharedTmp, "tmpDir", tempDir.toString());
         hlsService = new HlsService(playlistBuilder, subtitleService,
                 new HlsBitmapSubtitleService(jaffree, "/usr/bin/mkvextract"), transcodeService,

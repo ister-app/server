@@ -34,7 +34,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -215,7 +214,7 @@ class GameLibraryScanIntegrationTest {
 
         verifyScanCreatedTheGames();
 
-        RestTemplate rest = new RestTemplate();
+        TestRest rest = new TestRest();
         GameEntity steam = gameByName("Stardew Valley");
         GameEntity tetris = gameByName("Tetris");
         verifyManifestAndRangedFiles(rest, steam, tetris);
@@ -281,7 +280,7 @@ class GameLibraryScanIntegrationTest {
         assertTrue(steam.getManifestSavePaths().contains("<winAppData>/StardewValley/Saves"));
     }
 
-    private void verifyManifestAndRangedFiles(RestTemplate rest, GameEntity steam, GameEntity tetris) throws Exception {
+    private void verifyManifestAndRangedFiles(TestRest rest, GameEntity steam, GameEntity tetris) throws Exception {
         JsonNode manifest = MAPPER.readTree(rest.exchange(url("/game/%s/manifest", steam.getId()),
                 HttpMethod.GET, new HttpEntity<>(auth()), String.class).getBody());
         assertEquals("STEAM", manifest.get("form").asText());
@@ -314,7 +313,7 @@ class GameLibraryScanIntegrationTest {
                 () -> rest.exchange(missing, HttpMethod.GET, authed, byte[].class));
     }
 
-    private void verifySaves(RestTemplate rest, GameEntity game) throws Exception {
+    private void verifySaves(TestRest rest, GameEntity game) throws Exception {
         HttpHeaders zip = auth();
         zip.setContentType(MediaType.parseMediaType("application/zip"));
 
@@ -360,7 +359,7 @@ class GameLibraryScanIntegrationTest {
         assertEquals(0, othersList.size());
     }
 
-    private void verifyAchievements(RestTemplate rest, GameEntity game) throws Exception {
+    private void verifyAchievements(TestRest rest, GameEntity game) throws Exception {
         HttpHeaders json = auth();
         json.setContentType(MediaType.APPLICATION_JSON);
         String report = """
@@ -380,7 +379,7 @@ class GameLibraryScanIntegrationTest {
         assertEquals(1, again.get("unlocked").asInt());
     }
 
-    private void verifyGraphQl(RestTemplate rest, GameEntity tetris, GameEntity steam) throws Exception {
+    private void verifyGraphQl(TestRest rest, GameEntity tetris, GameEntity steam) throws Exception {
         JsonNode played = graphql(rest, """
                 mutation { recordGamePlayed(gameId: "%s", durationMs: 90000) { id progressInMilliseconds } }
                 """.formatted(tetris.getId()));
@@ -433,7 +432,7 @@ class GameLibraryScanIntegrationTest {
         assertTrue(platforms.at("/data/gamePlatforms").size() >= 10);
     }
 
-    private JsonNode graphql(RestTemplate rest, String query) throws Exception {
+    private JsonNode graphql(TestRest rest, String query) throws Exception {
         HttpHeaders headers = auth();
         headers.setContentType(MediaType.APPLICATION_JSON);
         String body = MAPPER.writeValueAsString(Map.of("query", query));
@@ -443,7 +442,7 @@ class GameLibraryScanIntegrationTest {
         return response;
     }
 
-    private JsonNode post(RestTemplate rest, String url, HttpHeaders headers, byte[] body) throws Exception {
+    private JsonNode post(TestRest rest, String url, HttpHeaders headers, byte[] body) throws Exception {
         return MAPPER.readTree(rest.exchange(url, HttpMethod.POST, new HttpEntity<>(body, headers), String.class).getBody());
     }
 

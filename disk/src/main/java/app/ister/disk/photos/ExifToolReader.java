@@ -29,9 +29,10 @@ public class ExifToolReader {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(60);
-    // "2024:05:01 12:00:00", optionally ".123" and "+02:00" / "Z"
-    private static final Pattern DATE = Pattern.compile(
-            "(\\d{4}):(\\d{2}):(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?\\s*(Z|[+-]\\d{2}:?\\d{2})?.*");
+    // "2024:05:01 12:00:00"; what may follow it (".123", "+02:00" / "Z") is read by offsetAfter
+    private static final Pattern DATE = Pattern.compile("(\\d{4}):(\\d{2}):(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})");
+    private static final Pattern OFFSET = Pattern.compile("([+-])(\\d{2}):?(\\d{2})");
+    private static final Pattern OFFSET_OR_UTC = Pattern.compile("Z|[+-]\\d{2}:?\\d{2}");
 
     private final PhotoProperties properties;
 
@@ -130,8 +131,9 @@ public class ExifToolReader {
         if (value == null) {
             return null;
         }
-        Matcher m = DATE.matcher(value.strip());
-        if (!m.matches()) {
+        String text = value.strip();
+        Matcher m = DATE.matcher(text);
+        if (!m.lookingAt()) {
             return null;
         }
         try {
@@ -141,10 +143,26 @@ public class ExifToolReader {
             }
             LocalDateTime local = LocalDateTime.of(year, Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)),
                     Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
-            return new Taken(local, parseOffset(m.group(7)));
+            return new Taken(local, offsetAfter(text, m.end()));
         } catch (DateTimeException _) {
             return null;
         }
+    }
+
+    /** The UTC offset behind a date: after optional fractional seconds and blanks, or null. */
+    private static Integer offsetAfter(String text, int from) {
+        int i = from;
+        if (i + 1 < text.length() && text.charAt(i) == '.' && Character.isDigit(text.charAt(i + 1))) {
+            i++;
+            while (i < text.length() && Character.isDigit(text.charAt(i))) {
+                i++;
+            }
+        }
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
+            i++;
+        }
+        Matcher m = OFFSET_OR_UTC.matcher(text).region(i, text.length());
+        return m.lookingAt() ? parseOffset(m.group()) : null;
     }
 
     static Integer parseOffset(String value) {
@@ -155,7 +173,7 @@ public class ExifToolReader {
         if ("Z".equals(v)) {
             return 0;
         }
-        Matcher m = Pattern.compile("([+-])(\\d{2}):?(\\d{2})").matcher(v);
+        Matcher m = OFFSET.matcher(v);
         if (!m.matches()) {
             return null;
         }

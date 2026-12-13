@@ -22,8 +22,10 @@ public final class PhotoPaths {
     /** Top-level folder that holds one sub-folder per album with uploads of its own. */
     public static final String ALBUMS_FOLDER = "albums";
 
+    private static final String JPEG = "image/jpeg";
+
     private static final Map<String, String> IMAGE_TYPES = Map.ofEntries(
-            Map.entry("jpg", "image/jpeg"), Map.entry("jpeg", "image/jpeg"), Map.entry("jpe", "image/jpeg"),
+            Map.entry("jpg", JPEG), Map.entry("jpeg", JPEG), Map.entry("jpe", JPEG),
             Map.entry("png", "image/png"), Map.entry("webp", "image/webp"), Map.entry("gif", "image/gif"),
             Map.entry("heic", "image/heic"), Map.entry("heif", "image/heif"), Map.entry("avif", "image/avif"),
             Map.entry("tif", "image/tiff"), Map.entry("tiff", "image/tiff"),
@@ -39,11 +41,15 @@ public final class PhotoPaths {
     /** What a browser (and Flutter) decodes itself; everything else is only shown through a derived JPEG. */
     private static final Set<String> WEB_IMAGE_TYPES = Set.of("jpg", "jpeg", "jpe", "png", "webp", "gif");
 
-    // 20240501_120000, IMG_20240501_120000, PXL_20240501_120000123, 2024-05-01 12.00.00, 2024-05-01_12-00-00
-    private static final Pattern DATE_TIME = Pattern.compile(
-            "(?<![0-9])((?:19|20)[0-9]{2})[-_.]?([01][0-9])[-_.]?([0-3][0-9])[-_. T]?([0-2][0-9])[-_.:]?([0-5][0-9])[-_.:]?([0-5][0-9])");
+    // A date not preceded by another digit: year (19xx/20xx), month, day, each optionally separated.
+    private static final String DATE_PART = "(?<!\\d)((?:19|20)\\d{2})[-_.]?([01]\\d)[-_.]?([0-3]\\d)";
+
+    // 20240501_120000, IMG_20240501_120000, PXL_20240501_120000123, 2024-05-01 12.00.00, 2024-05-01_12-00-00:
+    // a DATE directly followed by a TIME. Two patterns rather than one, to keep each readable.
+    private static final Pattern DATE = Pattern.compile(DATE_PART);
+    private static final Pattern TIME = Pattern.compile("[-_. T]?([0-2]\\d)[-_.:]?([0-5]\\d)[-_.:]?([0-5]\\d)");
     // IMG-20240501-WA0001
-    private static final Pattern DATE_ONLY = Pattern.compile("(?<![0-9])((?:19|20)[0-9]{2})[-_.]?([01][0-9])[-_.]?([0-3][0-9])(?![0-9])");
+    private static final Pattern DATE_ONLY = Pattern.compile(DATE_PART + "(?!\\d)");
 
     private PhotoPaths() {
     }
@@ -145,25 +151,31 @@ public final class PhotoPaths {
     /** The date a camera or messenger wrote into the file name, when there is one. */
     public static Optional<LocalDateTime> takenAtFromFileName(String path) {
         String name = fileNameOf(path);
-        Matcher full = DATE_TIME.matcher(name);
-        if (full.find()) {
-            Optional<LocalDateTime> parsed = dateTime(full, true);
-            if (parsed.isPresent()) {
-                return parsed;
+        Matcher full = DATE.matcher(name);
+        Matcher time = TIME.matcher(name);
+        // The first date that has a time behind it, from any start position.
+        for (int from = 0; from <= name.length() && full.find(from); from = full.start() + 1) {
+            if (time.region(full.end(), name.length()).lookingAt()) {
+                Optional<LocalDateTime> parsed = dateTime(full, time);
+                if (parsed.isPresent()) {
+                    return parsed;
+                }
+                break;
             }
         }
         Matcher date = DATE_ONLY.matcher(name);
         if (date.find()) {
-            return dateTime(date, false);
+            return dateTime(date, null);
         }
         return Optional.empty();
     }
 
-    private static Optional<LocalDateTime> dateTime(Matcher m, boolean withTime) {
+    /** @param time the matched {@link #TIME}, or null for a date alone (noon then) */
+    private static Optional<LocalDateTime> dateTime(Matcher m, Matcher time) {
         try {
-            int hour = withTime ? Integer.parseInt(m.group(4)) : 12;
-            int minute = withTime ? Integer.parseInt(m.group(5)) : 0;
-            int second = withTime ? Integer.parseInt(m.group(6)) : 0;
+            int hour = time != null ? Integer.parseInt(time.group(1)) : 12;
+            int minute = time != null ? Integer.parseInt(time.group(2)) : 0;
+            int second = time != null ? Integer.parseInt(time.group(3)) : 0;
             return Optional.of(LocalDateTime.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
                     Integer.parseInt(m.group(3)), hour, minute, second));
         } catch (DateTimeException _) {

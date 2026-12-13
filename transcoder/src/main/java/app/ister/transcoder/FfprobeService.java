@@ -68,7 +68,7 @@ public class FfprobeService {
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
 
-        long[] timeBase = timeBaseOf(result);
+        TimeBase timeBase = timeBaseOf(result);
         List<Double> keyframes = new ArrayList<>();
         double lastPts = Double.NEGATIVE_INFINITY;
         double lastKeyframe = Double.NaN;
@@ -106,28 +106,32 @@ public class FfprobeService {
      *
      * @return NaN when the packet carries no timestamp
      */
-    static double exactSeconds(Long ticks, Float printedSeconds, long[] timeBase) {
+    static double exactSeconds(Long ticks, Float printedSeconds, TimeBase timeBase) {
         if (ticks != null && timeBase != null) {
-            long micros = Math.round(ticks * (double) timeBase[0] * 1_000_000.0 / timeBase[1]);
+            long micros = Math.round(ticks * (double) timeBase.num() * 1_000_000.0 / timeBase.den());
             return micros / 1_000_000.0;
         }
         return printedSeconds == null ? Double.NaN : printedSeconds;
     }
 
+    /** A stream's time base: one tick lasts {@code num/den} seconds. */
+    record TimeBase(long num, long den) {
+    }
+
     /** {@code num/den} of the (single selected) stream in a probe result, or null when absent. */
-    private static long[] timeBaseOf(FFprobeResult result) {
+    private static TimeBase timeBaseOf(FFprobeResult result) {
         if (result.getStreams() == null || result.getStreams().isEmpty()) return null;
         return parseTimeBase(result.getStreams().getFirst().getTimeBase());
     }
 
-    static long[] parseTimeBase(String timeBase) {
+    static TimeBase parseTimeBase(String timeBase) {
         if (timeBase == null) return null;
         int slash = timeBase.indexOf('/');
         if (slash <= 0) return null;
         try {
             long num = Long.parseLong(timeBase.substring(0, slash).trim());
             long den = Long.parseLong(timeBase.substring(slash + 1).trim());
-            return num > 0 && den > 0 ? new long[]{num, den} : null;
+            return num > 0 && den > 0 ? new TimeBase(num, den) : null;
         } catch (NumberFormatException _) {
             return null;
         }
@@ -216,7 +220,7 @@ public class FfprobeService {
                 .setInput(filePath)
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
-        long[] timeBase = timeBaseOf(result);
+        TimeBase timeBase = timeBaseOf(result);
         double best = Double.NaN;
         for (var packet : result.getPackets()) {
             double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
@@ -234,7 +238,7 @@ public class FfprobeService {
                 .setInput(segmentFile)
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
-        long[] timeBase = timeBaseOf(result);
+        TimeBase timeBase = timeBaseOf(result);
         return result.getPackets().isEmpty() ? Double.NaN
                 : exactSeconds(result.getPackets().getFirst().getPts(), result.getPackets().getFirst().getPtsTime(), timeBase);
     }
@@ -262,7 +266,7 @@ public class FfprobeService {
                     .setInput(filePath)
                     .setLogLevel(LogLevel.ERROR)
                     .execute();
-            long[] timeBase = timeBaseOf(result);
+            TimeBase timeBase = timeBaseOf(result);
             double end = Double.NaN;
             for (var packet : result.getPackets()) {
                 double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);

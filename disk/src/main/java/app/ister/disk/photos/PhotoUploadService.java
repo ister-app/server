@@ -165,35 +165,41 @@ public class PhotoUploadService {
                 return state(running.get());
             }
             requireSpace(store, request.size());
-            PhotoRootEntity root = album == null ? rootOfUser(directory, user) : rootOfAlbum(directory, album);
-            String folder = album == null
-                    ? root.getName() + "/" + yearMonth(request.takenAtEpochMs())
-                    : root.getName();
-            String target = freeTarget(directory, store, PathStrings.join(directory.getPath(), folder), fileName);
-            @SuppressWarnings("java:S3252") // Lombok @SuperBuilder declares builder() on the subclass itself
-            PhotoUploadEntity upload = uploadRepository.save(PhotoUploadEntity.builder()
-                    .userEntityId(user.getId())
-                    .directoryEntityId(directory.getId())
-                    .photoAlbumEntityId(request.albumId())
-                    .fileName(fileName)
-                    .targetPath(target)
-                    .size(request.size())
-                    .sha256(sha256)
-                    .status(PhotoUploadStatus.ACTIVE)
-                    .deviceId(blankToNull(request.deviceId()))
-                    .deviceAssetId(blankToNull(request.deviceAssetId()))
-                    .build());
-            try {
-                store.requireWritable(List.of(target));
-                Staged staged = store.begin(upload.getId(), upload.getId(), target, request.size());
-                upload.setS3UploadId(staged.uploadId());
-            } catch (AccessDeniedException e) {
-                throw UploadException.notWritable(e);
-            } catch (IOException e) {
-                throw new UploadException(HttpStatus.SERVICE_UNAVAILABLE, "Cannot stage " + target + ": " + e.getMessage());
-            }
-            return state(uploadRepository.save(upload));
+            return state(begin(user, request, directory, store, album, fileName, sha256));
         });
+    }
+
+    /** Reserves the target path and opens the staging area for a new upload. */
+    private PhotoUploadEntity begin(UserEntity user, CreateRequest request, DirectoryEntity directory,
+                                    LibraryWriteStore store, PhotoAlbumEntity album, String fileName, String sha256) {
+        PhotoRootEntity root = album == null ? rootOfUser(directory, user) : rootOfAlbum(directory, album);
+        String folder = album == null
+                ? root.getName() + "/" + yearMonth(request.takenAtEpochMs())
+                : root.getName();
+        String target = freeTarget(directory, store, PathStrings.join(directory.getPath(), folder), fileName);
+        @SuppressWarnings("java:S3252") // Lombok @SuperBuilder declares builder() on the subclass itself
+        PhotoUploadEntity upload = uploadRepository.save(PhotoUploadEntity.builder()
+                .userEntityId(user.getId())
+                .directoryEntityId(directory.getId())
+                .photoAlbumEntityId(request.albumId())
+                .fileName(fileName)
+                .targetPath(target)
+                .size(request.size())
+                .sha256(sha256)
+                .status(PhotoUploadStatus.ACTIVE)
+                .deviceId(blankToNull(request.deviceId()))
+                .deviceAssetId(blankToNull(request.deviceAssetId()))
+                .build());
+        try {
+            store.requireWritable(List.of(target));
+            Staged staged = store.begin(upload.getId(), upload.getId(), target, request.size());
+            upload.setS3UploadId(staged.uploadId());
+        } catch (AccessDeniedException e) {
+            throw UploadException.notWritable(e);
+        } catch (IOException e) {
+            throw new UploadException(HttpStatus.SERVICE_UNAVAILABLE, "Cannot stage " + target + ": " + e.getMessage());
+        }
+        return uploadRepository.save(upload);
     }
 
     public UploadState state(UserEntity user, UUID uploadId) {
@@ -256,7 +262,7 @@ public class PhotoUploadService {
         LibraryWriteStore store = storeFor(directory);
         try {
             store.complete(staged(upload), parts(upload), upload.getSize(), false);
-        } catch (FileAlreadyExistsException e) {
+        } catch (FileAlreadyExistsException _) {
             throw new UploadException(HttpStatus.CONFLICT, "A file appeared at " + upload.getTargetPath()
                     + " while the upload ran; start it again");
         } catch (AccessDeniedException e) {
