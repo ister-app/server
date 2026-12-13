@@ -67,6 +67,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -486,7 +487,7 @@ class PhotoUploadServiceTest {
         LibraryWriteStore store = mock(LibraryWriteStore.class);
         when(store.writable()).thenReturn(true);
         when(store.usableSpace()).thenReturn(OptionalLong.empty());
-        org.mockito.Mockito.doThrow(new java.nio.file.AccessDeniedException("/photos/Anna"))
+        doThrow(new java.nio.file.AccessDeniedException("/photos/Anna"))
                 .when(store).requireWritable(anyCollection());
         when(storeResolver.storeFor(directory)).thenReturn(store);
 
@@ -527,7 +528,7 @@ class PhotoUploadServiceTest {
     // ---- chunk ---------------------------------------------------------------------------------
 
     @Test
-    void chunksAreAppendedInOrder() throws IOException {
+    void chunksAreAppendedInOrder() {
         UploadState created = service.create(anna, request("a.jpg", CONTENT));
 
         UploadState afterFirst = service.chunk(anna, created.id(), 0, body(CONTENT.substring(0, 8)), 8);
@@ -739,7 +740,7 @@ class PhotoUploadServiceTest {
         when(broken.usableSpace()).thenReturn(OptionalLong.empty());
         when(broken.begin(any(), any(), anyString(), anyLong())).thenAnswer(call ->
                 new Staged(call.getArgument(0), call.getArgument(1), call.getArgument(2), null));
-        org.mockito.Mockito.doThrow(new IOException("read-only")).when(broken).abort(any());
+        doThrow(new IOException("read-only")).when(broken).abort(any());
         when(storeResolver.storeFor(directory)).thenReturn(broken);
         UploadState created = service.create(anna, request("a.jpg", CONTENT));
 

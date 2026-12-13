@@ -148,7 +148,7 @@ class PhotoScannerTest {
         assertThat(asset.getMimeType()).isEqualTo("image/jpeg");
         assertThat(asset.getFileLastModifiedTime()).isEqualTo(Instant.parse("2020-01-01T00:00:00Z"));
         // the date in the file name beats the modification time
-        assertThat(asset.getTakenAt()).isEqualTo(LocalDateTime.of(2024, 5, 1, 12, 34, 56));
+        assertThat(asset.getTakenAt()).isEqualTo(LocalDateTime.of(2024, java.time.Month.MAY, 1, 12, 34, 56));
         assertThat(asset.getUploadedByUserEntityId()).isEqualTo(uploader);
         assertThat(asset.isProcessed()).isFalse();
 

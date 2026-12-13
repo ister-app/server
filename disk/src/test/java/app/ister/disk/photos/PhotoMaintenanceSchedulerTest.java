@@ -37,6 +37,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -155,7 +156,7 @@ class PhotoMaintenanceSchedulerTest {
         DirectoryEntity cache = directory("cache");
         trashed.setPreviewPath("/cache/photos/ab/a.jpg");
         trashed.setPreviewDirectoryEntityId(cache.getId());
-        CacheStore cacheStore = org.mockito.Mockito.mock(CacheStore.class);
+        CacheStore cacheStore = mock(CacheStore.class);
         MediaFileEntity mediaFile = new MediaFileEntity();
         when(assetRepository.findPurgeable(eq(List.of(mine.getId())), any(), any())).thenReturn(List.of(trashed));
         when(assetRepository.findByLiveParentId(trashed.getId())).thenReturn(List.of());
@@ -213,7 +214,7 @@ class PhotoMaintenanceSchedulerTest {
         DirectoryEntity cache = directory("cache");
         trashed.setPreviewPath("/cache/photos/ab/a.jpg");
         trashed.setPreviewDirectoryEntityId(cache.getId());
-        CacheStore cacheStore = org.mockito.Mockito.mock(CacheStore.class);
+        CacheStore cacheStore = mock(CacheStore.class);
         when(assetRepository.findPurgeable(any(), any(), any())).thenReturn(List.of(trashed));
         when(assetRepository.findByLiveParentId(trashed.getId())).thenReturn(List.of());
         when(directoryRepository.findById(cache.getId())).thenReturn(Optional.of(cache));

@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -90,7 +91,7 @@ class FollowerStatusServiceTest {
 
         // kicked by the owner, under the owner's user id: the entry goes whatever user it belongs to
         subject.publishKick(playQueueId, "device-2", UUID.randomUUID());
-        verify(messageSender, org.mockito.Mockito.times(2)).sendStatus(statuses.capture());
+        verify(messageSender, times(2)).sendStatus(statuses.capture());
         registry.update((FollowerStatusData) statuses.getValue());
 
         assertThat(registry.deviceCount(playQueueId)).isZero();

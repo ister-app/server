@@ -15,6 +15,7 @@ import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -188,7 +189,7 @@ public class PhotoQueryService {
             case TRASH -> new Where("(a.trashed_by_user_entity_id = :userId OR r.owner_user_entity_id = :userId)");
         };
         if (where.sql.contains(":userId")) {
-            where.params.put("userId", user.getId());
+            where.params.put("userId", requireUser(user).getId());
         }
         if (where.sql.contains(":libraryIds")) {
             where.params.put("libraryIds", allowedLibraryIds.orElseThrow());
@@ -224,7 +225,7 @@ public class PhotoQueryService {
         if (Boolean.TRUE.equals(filter.favorite())) {
             where.and("EXISTS (SELECT 1 FROM photo_favorite_entity f WHERE f.photo_asset_entity_id = a.id "
                     + "AND f.user_entity_id = :favoriteUserId)");
-            where.params.put("favoriteUserId", user.getId());
+            where.params.put("favoriteUserId", requireUser(user).getId());
         }
         if (filter.kind() != null) {
             where.and("a.kind = :kind");
@@ -257,6 +258,11 @@ public class PhotoQueryService {
             where.params.put("west", filter.west());
             where.params.put("east", filter.east());
         }
+    }
+
+    /** Only an album listing can do without a user; every other scope and the favorite filter name one. */
+    private static UserEntity requireUser(UserEntity user) {
+        return Objects.requireNonNull(user, "this photo filter needs the user it is evaluated for");
     }
 
     private static String escapeLike(String value) {

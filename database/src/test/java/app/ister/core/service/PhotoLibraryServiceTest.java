@@ -637,7 +637,8 @@ class PhotoLibraryServiceTest {
         UUID rootId = UUID.randomUUID();
         when(photoRootRepository.findById(rootId)).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class, () -> subject.assignRoot(rootId, user.getId(), false));
+        UUID userId = user.getId();
+        assertThrows(NoSuchElementException.class, () -> subject.assignRoot(rootId, userId, false));
     }
 
     @Test

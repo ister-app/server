@@ -65,7 +65,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -138,7 +137,7 @@ class PhotoControllerTest {
 
     private static PhotoAssetEntity asset() {
         PhotoAssetEntity entity = PhotoAssetEntity.builder().path("/photos/anna/a.jpg").kind(PhotoKind.IMAGE)
-                .takenAt(LocalDateTime.of(2024, 5, 17, 13, 45, 10)).build();
+                .takenAt(LocalDateTime.of(2024, java.time.Month.MAY, 17, 13, 45, 10)).build();
         entity.setId(UUID.randomUUID());
         return entity;
     }
@@ -227,7 +226,7 @@ class PhotoControllerTest {
                 directoryId, true, PhotoKind.VIDEO, placeId, "2024-01-01T00:00:00", " ", "IMG_",
                 1.0, 2.0, 3.0, 4.0);
         PhotoFilter expected = new PhotoFilter(PhotoFilter.Scope.SHARED, null, "anna/2024", directoryId, true,
-                PhotoKind.VIDEO, placeId, LocalDateTime.of(2024, 1, 1, 0, 0), null, "IMG_", 1.0, 2.0, 3.0, 4.0);
+                PhotoKind.VIDEO, placeId, LocalDateTime.of(2024, java.time.Month.JANUARY, 1, 0, 0), null, "IMG_", 1.0, 2.0, 3.0, 4.0);
         PhotoAssetEntity photo = asset();
         when(queryService.month(expected, "2024-01", user, allowed)).thenReturn(List.of(photo));
 
@@ -631,7 +630,8 @@ class PhotoControllerTest {
         when(libraryService.assignRoot(root.getId(), null, true)).thenReturn(root);
         when(directoryRepository.findById(directoryId)).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class, () -> subject.setPhotoRootOwner(root.getId(), null, true));
+        UUID rootId = root.getId();
+        assertThrows(NoSuchElementException.class, () -> subject.setPhotoRootOwner(rootId, null, true));
     }
 
     // ---- Photo fields ----------------------------------------------------------------------------
@@ -789,7 +789,7 @@ class PhotoControllerTest {
         PhotoAssetEntity uploaded = asset();
         uploaded.setUploadedByUserEntityId(bob.getId());
         PhotoAssetEntity scanned = asset();
-        when(userRepository.findAllById(eq(Set.of(bob.getId())))).thenReturn(List.of(bob));
+        when(userRepository.findAllById(Set.of(bob.getId()))).thenReturn(List.of(bob));
 
         Map<PhotoAssetEntity, ShareableUser> result = subject.uploadedBy(List.of(uploaded, scanned));
 

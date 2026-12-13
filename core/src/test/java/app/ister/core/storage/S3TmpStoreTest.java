@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -52,7 +53,7 @@ class S3TmpStoreTest {
         assertThat(new S3TmpStore(objectStore, null).stat(MEDIA_FILE, "master.m3u8")).isEmpty();
         assertThat(new S3TmpStore(objectStore, "").stat(MEDIA_FILE, "master.m3u8")).isEmpty();
 
-        verify(objectStore, org.mockito.Mockito.times(2)).stat(MEDIA_FILE + "/master.m3u8");
+        verify(objectStore, times(2)).stat(MEDIA_FILE + "/master.m3u8");
     }
 
     @Test

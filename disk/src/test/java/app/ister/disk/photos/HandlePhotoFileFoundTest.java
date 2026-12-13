@@ -94,7 +94,7 @@ class HandlePhotoFileFoundTest {
         Files.writeString(file, CONTENT);
         PhotoAssetEntity asset = PhotoAssetEntity.builder().directoryEntityId(directory.getId()).path(file.toString())
                 .photoRootEntityId(UUID.randomUUID()).folder("anna").fileName(fileName).kind(kind)
-                .size(CONTENT.length()).takenAt(LocalDateTime.of(2000, 1, 1, 0, 0)).build();
+                .size(CONTENT.length()).takenAt(LocalDateTime.of(2000, java.time.Month.JANUARY, 1, 0, 0)).build();
         asset.setId(UUID.randomUUID());
         return asset;
     }
@@ -137,7 +137,7 @@ class HandlePhotoFileFoundTest {
     void aPhotoIsHashedReadAndGivenAPreview() throws IOException {
         PhotoAssetEntity asset = asset("a.jpg", PhotoKind.IMAGE);
         PhotoFileFoundData event = event(asset);
-        LocalDateTime shot = LocalDateTime.of(2024, 5, 1, 12, 0);
+        LocalDateTime shot = LocalDateTime.of(2024, java.time.Month.MAY, 1, 12, 0);
         when(exifToolReader.read(Path.of(asset.getPath()))).thenReturn(metadata(shot, null, null, null, null));
         Path preview = previewStored(asset);
         when(previewService.previewOfImage(Path.of(asset.getPath()))).thenReturn(preview);
@@ -179,7 +179,7 @@ class HandlePhotoFileFoundTest {
 
         subject.handle(event);
 
-        assertThat(asset.getTakenAt()).isEqualTo(LocalDateTime.of(2000, 1, 1, 0, 0));
+        assertThat(asset.getTakenAt()).isEqualTo(LocalDateTime.of(2000, java.time.Month.JANUARY, 1, 0, 0));
         assertThat(asset.getTakenAtOffsetMinutes()).isNull();
     }
 

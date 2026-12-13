@@ -1399,8 +1399,29 @@ public class HlsTranscodeService {
             return true;
         }
 
+        /**
+         * Checks the first segment a recipe-driven pass delivered against where the recipe said it
+         * would begin. The recipes are exact for the containers {@link #isSeekable} lets through,
+         * but "exact" was established on the files we could test; a source that behaves differently
+         * must be noticed here, on its first segment, and not by a viewer hearing the seam.
+         */
         private void verify() {
-            verifyTiming(run.cacheDir(), run.segmentPrefix(), run.work(), run.recipe(), run.what());
+            PassWorkDir work = run.work();
+            SeekRecipe recipe = run.recipe();
+            if (work.firstPromoted() != recipe.firstValidIndex()) return;
+            Path first = PassWorkDir.segmentPath(run.cacheDir(), run.segmentPrefix(), recipe.firstValidIndex());
+            double actual;
+            try {
+                actual = ffprobeService.firstPacketOf(first.toString());
+            } catch (RuntimeException e) {
+                log.debug("Could not check the timing of {}: {}", first, e.toString());
+                return;
+            }
+            double expected = recipe.expectedFirstPts() + SeekRecipe.MPEGTS_OFFSET;
+            if (!Double.isNaN(actual) && Math.abs(actual - expected) > TIMING_TOLERANCE_SECONDS) {
+                throw new PassTimingException(String.format(Locale.ROOT,
+                        "%s: segment %d starts at %.6f, expected %.6f", run.what(), recipe.firstValidIndex(), actual, expected));
+            }
         }
     }
 
@@ -1421,29 +1442,6 @@ public class HlsTranscodeService {
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
                  | java.util.concurrent.CancellationException _) {
             // stopped, which is what was asked for; or it would not die, and the caller moves on
-        }
-    }
-
-    /**
-     * Checks the first segment a recipe-driven pass delivered against where the recipe said it
-     * would begin. The recipes are exact for the containers {@link #isSeekable} lets through,
-     * but "exact" was established on the files we could test; a source that behaves differently
-     * must be noticed here, on its first segment, and not by a viewer hearing the seam.
-     */
-    private void verifyTiming(Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe, String what) {
-        if (work.firstPromoted() != recipe.firstValidIndex()) return;
-        Path first = PassWorkDir.segmentPath(cacheDir, segmentPrefix, recipe.firstValidIndex());
-        double actual;
-        try {
-            actual = ffprobeService.firstPacketOf(first.toString());
-        } catch (RuntimeException e) {
-            log.debug("Could not check the timing of {}: {}", first, e.toString());
-            return;
-        }
-        double expected = recipe.expectedFirstPts() + SeekRecipe.MPEGTS_OFFSET;
-        if (!Double.isNaN(actual) && Math.abs(actual - expected) > TIMING_TOLERANCE_SECONDS) {
-            throw new PassTimingException(String.format(Locale.ROOT,
-                    "%s: segment %d starts at %.6f, expected %.6f", what, recipe.firstValidIndex(), actual, expected));
         }
     }
 

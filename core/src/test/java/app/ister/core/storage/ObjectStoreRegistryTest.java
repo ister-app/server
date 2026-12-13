@@ -68,13 +68,17 @@ class ObjectStoreRegistryTest {
 
     @Test
     void aConnectionNeedsANameAndABucket() {
-        assertThatThrownBy(() -> new ObjectStoreRegistry(properties(connection(null, "media"))))
+        var noName = properties(connection(null, "media"));
+        var blankName = properties(connection(" ", "media"));
+        var noBucket = properties(connection("garage", null));
+        var emptyBucket = properties(connection("garage", ""));
+        assertThatThrownBy(() -> new ObjectStoreRegistry(noName))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("name is required");
-        assertThatThrownBy(() -> new ObjectStoreRegistry(properties(connection(" ", "media"))))
+        assertThatThrownBy(() -> new ObjectStoreRegistry(blankName))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("name is required");
-        assertThatThrownBy(() -> new ObjectStoreRegistry(properties(connection("garage", null))))
+        assertThatThrownBy(() -> new ObjectStoreRegistry(noBucket))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("[garage].bucket is required");
-        assertThatThrownBy(() -> new ObjectStoreRegistry(properties(connection("garage", ""))))
+        assertThatThrownBy(() -> new ObjectStoreRegistry(emptyBucket))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("[garage].bucket is required");
     }
 

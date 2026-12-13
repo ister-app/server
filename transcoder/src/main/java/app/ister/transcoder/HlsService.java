@@ -812,32 +812,32 @@ public class HlsService {
             }
             return null;
         }
-    }
 
-    /**
-     * Sends a {@code TRANSCODE_PASS_REQUESTED} event for the stretch the planner asked for. The
-     * media file is only loaded here, when an event actually needs to be sent.
-     */
-    private void requestPass(UUID mediaFileId, String passKey, String passCategory, String qualityLabel,
-                             Integer audioStreamIndex, RangePlanner.Decision range) {
-        PassRequestContext ctx = readOnlyTransaction.execute(status -> {
-            MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
-            return new PassRequestContext(resolveInputPath(mediaFile), mediaFile.getDirectoryEntity().getName());
-        });
-        messageSender.sendTranscodePassRequested(
-                TranscodePassRequestedData.builder()
-                        .eventType(EventType.TRANSCODE_PASS_REQUESTED)
-                        .mediaFileId(mediaFileId)
-                        .passKey(passKey)
-                        .mediaFilePath(ctx.inputPath())
-                        .passCategory(passCategory)
-                        .qualityLabel(qualityLabel)
-                        .audioStreamIndex(audioStreamIndex)
-                        .startSegment(range.start() > 0 ? range.start() : null)
-                        .endSegment(range.endExclusive())
-                        .requestingNodeUrl(uploads.requesterOf(mediaFileId))
-                        .build(),
-                ctx.directoryName());
+        /**
+         * Sends a {@code TRANSCODE_PASS_REQUESTED} event for the stretch the planner asked for. The
+         * media file is only loaded here, when an event actually needs to be sent.
+         */
+        private void requestPass(UUID mediaFileId, String passKey, String passCategory, String qualityLabel,
+                                 Integer audioStreamIndex, RangePlanner.Decision range) {
+            PassRequestContext ctx = readOnlyTransaction.execute(status -> {
+                MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
+                return new PassRequestContext(resolveInputPath(mediaFile), mediaFile.getDirectoryEntity().getName());
+            });
+            messageSender.sendTranscodePassRequested(
+                    TranscodePassRequestedData.builder()
+                            .eventType(EventType.TRANSCODE_PASS_REQUESTED)
+                            .mediaFileId(mediaFileId)
+                            .passKey(passKey)
+                            .mediaFilePath(ctx.inputPath())
+                            .passCategory(passCategory)
+                            .qualityLabel(qualityLabel)
+                            .audioStreamIndex(audioStreamIndex)
+                            .startSegment(range.start() > 0 ? range.start() : null)
+                            .endSegment(range.endExclusive())
+                            .requestingNodeUrl(uploads.requesterOf(mediaFileId))
+                            .build(),
+                    ctx.directoryName());
+        }
     }
 
     /**
