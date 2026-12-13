@@ -1,17 +1,24 @@
 package app.ister.core.service;
 
 import app.ister.core.entity.AlbumEntity;
+import app.ister.core.entity.BookEntity;
+import app.ister.core.entity.EpisodeEntity;
 import app.ister.core.entity.ImageEntity;
 import app.ister.core.entity.LibraryEntity;
 import app.ister.core.entity.MovieEntity;
 import app.ister.core.entity.PlaylistEntity;
 import app.ister.core.entity.PlaylistItemEntity;
+import app.ister.core.entity.PodcastEntity;
+import app.ister.core.entity.PodcastEpisodeEntity;
+import app.ister.core.entity.ShowEntity;
 import app.ister.core.entity.TrackEntity;
 import app.ister.core.entity.UserEntity;
 import app.ister.core.enums.ImageType;
 import app.ister.core.enums.LibraryType;
 import app.ister.core.enums.MediaType;
 import app.ister.core.enums.PlaylistType;
+import app.ister.core.enums.SortingEnum;
+import app.ister.core.enums.SortingOrder;
 import app.ister.core.filter.FilterJson;
 import app.ister.core.filter.FilterKind;
 import app.ister.core.filter.FilterMatch;
@@ -28,6 +35,7 @@ import app.ister.core.repository.TrackRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -37,10 +45,13 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -48,6 +59,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -510,5 +522,521 @@ class PlaylistServiceTest {
                 .thenReturn(List.of());
 
         assertTrue(subject.coverImages(authentication, playlist).isEmpty());
+    }
+
+    // --- listing ---
+
+    private PlaylistEntity playlistIn(LibraryEntity library, PlaylistType type) {
+        PlaylistEntity playlist = PlaylistEntity.builder()
+                .userEntity(user).libraryEntity(library).name("Mine").type(type).build();
+        playlist.setId(UUID.randomUUID());
+        return playlist;
+    }
+
+    private static LibraryEntity library(LibraryType type) {
+        return LibraryEntity.builder().id(UUID.randomUUID()).libraryType(type).build();
+    }
+
+    @Test
+    void playlistsCanBeNarrowedToOneLibrary() {
+        LibraryEntity movieLibrary = library(LibraryType.MOVIE);
+        PlaylistEntity inMusic = playlistIn(musicLibrary, PlaylistType.MANUAL);
+        PlaylistEntity inMovies = playlistIn(movieLibrary, PlaylistType.MANUAL);
+        when(playlistRepository.findByUserEntityOrderByNameAsc(user)).thenReturn(List.of(inMusic, inMovies));
+
+        assertEquals(List.of(inMusic, inMovies), subject.playlists(authentication, null));
+        assertEquals(List.of(inMovies), subject.playlists(authentication, movieLibrary.getId()));
+        assertTrue(subject.playlists(authentication, UUID.randomUUID()).isEmpty());
+    }
+
+    @Test
+    void playlistsInLibrariesAsksForTheCallersOwnPlaylistsOnly() {
+        List<UUID> libraryIds = List.of(musicLibrary.getId());
+        List<PlaylistEntity> mine = List.of(playlistIn(musicLibrary, PlaylistType.MANUAL));
+        when(playlistRepository.findByUserEntityAndLibraryEntityIdInOrderByNameAsc(user, libraryIds)).thenReturn(mine);
+
+        assertEquals(mine, subject.playlistsInLibraries(authentication, libraryIds));
+    }
+
+    @Test
+    void ownedPlaylistReturnsTheCallersOwn() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+
+        assertEquals(Optional.of(playlist), subject.ownedPlaylist(authentication, playlist.getId()));
+    }
+
+    // --- create / update / delete: the remaining branches ---
+
+    @Test
+    void createRejectsAMissingType() {
+        PlaylistService.PlaylistSpec spec = new PlaylistService.PlaylistSpec(
+                "Roadtrip", musicLibrary.getId(), null, null, null, null, null);
+
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, spec));
+        verifyNoInteractions(libraryRepository, playlistRepository);
+    }
+
+    @Test
+    void createRejectsSortingOnAManualPlaylist() {
+        mockAccessibleLibrary(musicLibrary);
+        PlaylistService.PlaylistSpec sorting = new PlaylistService.PlaylistSpec("Roadtrip", musicLibrary.getId(),
+                PlaylistType.MANUAL, null, null, SortingEnum.NAME, null);
+        PlaylistService.PlaylistSpec order = new PlaylistService.PlaylistSpec("Roadtrip", musicLibrary.getId(),
+                PlaylistType.MANUAL, null, null, null, SortingOrder.DESCENDING);
+
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, sorting));
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, order));
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void createSmartPlaylistNeedsBothAFilterAndItsKind() {
+        mockAccessibleLibrary(musicLibrary);
+        PlaylistService.PlaylistSpec noFilter = new PlaylistService.PlaylistSpec("Smart", musicLibrary.getId(),
+                PlaylistType.SMART, FilterKind.TRACK, null, null, null);
+        PlaylistService.PlaylistSpec noKind = new PlaylistService.PlaylistSpec("Smart", musicLibrary.getId(),
+                PlaylistType.SMART, null, emptyFilter(), null, null);
+
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, noFilter));
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, noKind));
+        verify(playlistRepository, never()).save(any());
+        verifyNoInteractions(filterQueryService);
+    }
+
+    @Test
+    void createSmartPlaylistStoresTheFilterJsonAndSortingAndUsesTheLibrarysOwnKind() {
+        LibraryEntity shows = library(LibraryType.SHOW);
+        mockAccessibleLibrary(shows);
+
+        PlaylistEntity result = subject.create(authentication, new PlaylistService.PlaylistSpec(
+                " Unwatched ", shows.getId(), PlaylistType.SMART, FilterKind.EPISODE, emptyFilter(),
+                SortingEnum.DATE_CREATED, SortingOrder.DESCENDING));
+
+        assertEquals("Unwatched", result.getName());
+        assertEquals(FilterKind.EPISODE, result.getFilterKind());
+        assertEquals(emptyFilter(), FilterJson.readFilter(result.getFilter()));
+        assertEquals(SortingEnum.DATE_CREATED, result.getSorting());
+        assertEquals(SortingOrder.DESCENDING, result.getSortingOrder());
+    }
+
+    @Test
+    void aMovieLibrarysSmartPlaylistFiltersOnMovies() {
+        LibraryEntity movies = library(LibraryType.MOVIE);
+        mockAccessibleLibrary(movies);
+        PlaylistService.PlaylistSpec episodes = new PlaylistService.PlaylistSpec("Smart", movies.getId(),
+                PlaylistType.SMART, FilterKind.EPISODE, emptyFilter(), null, null);
+
+        assertThrows(IllegalArgumentException.class, () -> subject.create(authentication, episodes));
+        assertEquals(FilterKind.MOVIE, subject.create(authentication, new PlaylistService.PlaylistSpec("Smart",
+                movies.getId(), PlaylistType.SMART, FilterKind.MOVIE, emptyFilter(), null, null)).getFilterKind());
+    }
+
+    @Test
+    void updateReplacesASmartPlaylistsFilter() {
+        PlaylistEntity playlist = playlistIn(musicLibrary, PlaylistType.SMART);
+        playlist.setFilterKind(FilterKind.TRACK);
+        playlist.setFilter(FilterJson.writeFilter(emptyFilter()));
+        when(playlistRepository.findById(playlist.getId())).thenReturn(Optional.of(playlist));
+        MediaFilter limited = new MediaFilter(FilterMatch.ANY, List.of(), List.of(), 10);
+
+        PlaylistEntity result = subject.update(authentication, playlist.getId(), new PlaylistService.PlaylistSpec(
+                "Top ten", musicLibrary.getId(), PlaylistType.SMART, FilterKind.TRACK, limited,
+                SortingEnum.NAME, SortingOrder.ASCENDING));
+
+        assertSame(playlist, result);
+        assertEquals("Top ten", result.getName());
+        assertEquals(limited, FilterJson.readFilter(result.getFilter()));
+        assertEquals(SortingEnum.NAME, result.getSorting());
+        verify(filterQueryService).validate(FilterKind.TRACK, limited);
+    }
+
+    @Test
+    void updateOfAnUnknownPlaylistThrows() {
+        UUID unknown = UUID.randomUUID();
+        when(playlistRepository.findById(unknown)).thenReturn(Optional.empty());
+        PlaylistService.PlaylistSpec spec = manualSpec("Renamed", null);
+
+        assertThrows(IllegalArgumentException.class, () -> subject.update(authentication, unknown, spec));
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void deleteRemovesTheCallersOwnPlaylist() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+
+        assertTrue(subject.delete(authentication, playlist.getId()));
+        verify(playlistRepository).delete(playlist);
+    }
+
+    // --- itemTypeFor ---
+
+    @Test
+    void everyPlayableLibraryTypeHasItsItemType() {
+        assertEquals(MediaType.TRACK, PlaylistService.itemTypeFor(LibraryType.MUSIC));
+        assertEquals(MediaType.MOVIE, PlaylistService.itemTypeFor(LibraryType.MOVIE));
+        assertEquals(MediaType.EPISODE, PlaylistService.itemTypeFor(LibraryType.SHOW));
+        assertEquals(MediaType.PODCAST_EPISODE, PlaylistService.itemTypeFor(LibraryType.PODCAST));
+        assertEquals(MediaType.BOOK, PlaylistService.itemTypeFor(LibraryType.BOOK));
+    }
+
+    @Test
+    void comicGameAndPhotoLibrariesHaveNoPlaylists() {
+        assertThrows(IllegalArgumentException.class, () -> PlaylistService.itemTypeFor(LibraryType.COMIC));
+        assertThrows(IllegalArgumentException.class, () -> PlaylistService.itemTypeFor(LibraryType.GAME));
+        assertThrows(IllegalArgumentException.class, () -> PlaylistService.itemTypeFor(LibraryType.PHOTO));
+    }
+
+    // --- addItem / moveItem: the remaining item kinds and the exhausted gap ---
+
+    @Test
+    void addItemStoresAnEpisodeOfAShowLibrary() {
+        LibraryEntity shows = library(LibraryType.SHOW);
+        PlaylistEntity playlist = ownedManualPlaylist(shows);
+        UUID episodeId = UUID.randomUUID();
+        when(episodeRepository.findById(episodeId)).thenReturn(Optional.of(EpisodeEntity.builder().id(episodeId)
+                .showEntity(ShowEntity.builder().libraryEntity(shows).build()).build()));
+
+        PlaylistItemEntity item = subject.addItem(authentication, playlist.getId(), episodeId, null)
+                .getItems().getFirst();
+
+        assertEquals(MediaType.EPISODE, item.getType());
+        assertEquals(episodeId, item.getEpisodeEntityId());
+        assertSame(playlist, item.getPlaylistEntity());
+    }
+
+    @Test
+    void addItemStoresAWholeBookOfABookLibrary() {
+        LibraryEntity books = library(LibraryType.BOOK);
+        PlaylistEntity playlist = ownedManualPlaylist(books);
+        UUID bookId = UUID.randomUUID();
+        when(bookRepository.findById(bookId))
+                .thenReturn(Optional.of(BookEntity.builder().id(bookId).libraryEntity(books).build()));
+
+        PlaylistItemEntity item = subject.addItem(authentication, playlist.getId(), bookId, null)
+                .getItems().getFirst();
+
+        assertEquals(MediaType.BOOK, item.getType());
+        assertEquals(bookId, item.getBookEntityId());
+    }
+
+    @Test
+    void addItemStoresAPodcastEpisodeOfAPodcastLibrary() {
+        LibraryEntity podcasts = library(LibraryType.PODCAST);
+        PlaylistEntity playlist = ownedManualPlaylist(podcasts);
+        UUID episodeId = UUID.randomUUID();
+        when(podcastEpisodeRepository.findById(episodeId)).thenReturn(Optional.of(PodcastEpisodeEntity.builder()
+                .id(episodeId).podcastEntity(PodcastEntity.builder().libraryEntity(podcasts).build()).build()));
+
+        PlaylistItemEntity item = subject.addItem(authentication, playlist.getId(), episodeId, null)
+                .getItems().getFirst();
+
+        assertEquals(MediaType.PODCAST_EPISODE, item.getType());
+        assertEquals(episodeId, item.getPodcastEpisodeEntityId());
+    }
+
+    @Test
+    void addItemToAGameLibrarysPlaylistIsRejectedBeforeAnyLookup() {
+        PlaylistEntity playlist = ownedManualPlaylist(library(LibraryType.GAME));
+        UUID playlistId = playlist.getId();
+        UUID mediaId = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.addItem(authentication, playlistId, mediaId, null));
+        assertTrue(playlist.getItems().isEmpty());
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void addItemAppendsAfterTheHighestPosition() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        playlist.getItems().add(playlistItem(playlist, "1000"));
+        playlist.getItems().add(playlistItem(playlist, "2500"));
+        UUID trackId = UUID.randomUUID();
+        trackIn(musicLibrary, trackId);
+
+        PlaylistEntity result = subject.addItem(authentication, playlist.getId(), trackId, null);
+
+        assertEquals(trackId, result.getItems().getLast().getTrackEntityId());
+        assertEquals(new BigDecimal("3500"), result.getItems().getLast().getPosition());
+    }
+
+    @Test
+    void addItemRebalancesWhenTheGapBetweenTheNeighboursIsExhausted() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        PlaylistItemEntity first = playlistItem(playlist, "1000");
+        PlaylistItemEntity second = playlistItem(playlist, "1000.0000000001");
+        playlist.getItems().add(first);
+        playlist.getItems().add(second);
+        UUID trackId = UUID.randomUUID();
+        trackIn(musicLibrary, trackId);
+
+        PlaylistEntity result = subject.addItem(authentication, playlist.getId(), trackId, first.getId());
+
+        assertEquals(List.of(first.getId(), second.getId()),
+                List.of(result.getItems().get(0).getId(), result.getItems().get(2).getId()));
+        assertEquals(trackId, result.getItems().get(1).getTrackEntityId());
+        assertEquals(0, new BigDecimal("1000").compareTo(first.getPosition()));
+        assertEquals(0, new BigDecimal("1500").compareTo(result.getItems().get(1).getPosition()));
+        assertEquals(0, new BigDecimal("2000").compareTo(second.getPosition()));
+    }
+
+    @Test
+    void addItemAfterAnEntryThatIsNotInThePlaylistIsRejected() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        playlist.getItems().add(playlistItem(playlist, "1000"));
+        UUID trackId = UUID.randomUUID();
+        trackIn(musicLibrary, trackId);
+        UUID playlistId = playlist.getId();
+        UUID unknownItem = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.addItem(authentication, playlistId, trackId, unknownItem));
+        assertEquals(1, playlist.getItems().size());
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void moveItemPlacesAnEntryBetweenTwoOthers() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        PlaylistItemEntity first = playlistItem(playlist, "1000");
+        PlaylistItemEntity second = playlistItem(playlist, "2000");
+        PlaylistItemEntity third = playlistItem(playlist, "3000");
+        playlist.getItems().addAll(List.of(first, second, third));
+
+        PlaylistEntity result = subject.moveItem(authentication, playlist.getId(), third.getId(), first.getId());
+
+        assertEquals(List.of(first.getId(), third.getId(), second.getId()),
+                result.getItems().stream().map(PlaylistItemEntity::getId).toList());
+        assertEquals(0, new BigDecimal("1500").compareTo(third.getPosition()));
+    }
+
+    @Test
+    void moveItemToTheFrontRebalancesWhenThereIsNoRoomLeftBeforeTheFirstEntry() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        PlaylistItemEntity first = playlistItem(playlist, "0.0000000001");
+        PlaylistItemEntity second = playlistItem(playlist, "2000");
+        playlist.getItems().addAll(List.of(first, second));
+
+        PlaylistEntity result = subject.moveItem(authentication, playlist.getId(), second.getId(), null);
+
+        assertEquals(List.of(second.getId(), first.getId()),
+                result.getItems().stream().map(PlaylistItemEntity::getId).toList());
+        assertEquals(0, new BigDecimal("500").compareTo(second.getPosition()));
+        assertEquals(0, new BigDecimal("1000").compareTo(first.getPosition()));
+    }
+
+    @Test
+    void moveItemRejectsAnEntryThatIsNotInThePlaylist() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        PlaylistItemEntity first = playlistItem(playlist, "1000");
+        playlist.getItems().add(first);
+        UUID playlistId = playlist.getId();
+        UUID unknown = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.moveItem(authentication, playlistId, unknown, null));
+        assertEquals(new BigDecimal("1000"), first.getPosition());
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void aSmartPlaylistsItemsCannotBeMovedOrRemoved() {
+        PlaylistEntity playlist = playlistIn(musicLibrary, PlaylistType.SMART);
+        when(playlistRepository.findById(playlist.getId())).thenReturn(Optional.of(playlist));
+        UUID playlistId = playlist.getId();
+        UUID itemId = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.moveItem(authentication, playlistId, itemId, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.removeItem(authentication, playlistId, itemId));
+        verify(playlistRepository, never()).save(any());
+    }
+
+    @Test
+    void removeItemKeepsTheOtherEntries() {
+        PlaylistEntity playlist = ownedManualPlaylist(musicLibrary);
+        PlaylistItemEntity first = playlistItem(playlist, "1000");
+        PlaylistItemEntity second = playlistItem(playlist, "2000");
+        playlist.getItems().addAll(List.of(first, second));
+
+        PlaylistEntity result = subject.removeItem(authentication, playlist.getId(), first.getId());
+
+        assertEquals(List.of(second.getId()), result.getItems().stream().map(PlaylistItemEntity::getId).toList());
+    }
+
+    // --- cover mosaic: the other library types ---
+
+    private PlaylistEntity manualPlaylistWithEntries(LibraryEntity library, List<UUID> mediaIds) {
+        PlaylistEntity playlist = playlistIn(library, PlaylistType.MANUAL);
+        when(playlistItemRepository.findMediaIdsForPlaylistOrdered(playlist.getId(), 40, 0)).thenReturn(mediaIds);
+        return playlist;
+    }
+
+    private static ImageEntity image(ImageType type) {
+        ImageEntity image = ImageEntity.builder().type(type).build();
+        image.setId(UUID.randomUUID());
+        return image;
+    }
+
+    @Test
+    void coverImagesOfAMoviePlaylistAreTheMoviesOwnCoversInPlaylistOrder() {
+        UUID movieA = UUID.randomUUID();
+        UUID movieB = UUID.randomUUID();
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.MOVIE), List.of(movieA, movieB, movieA));
+        ImageEntity coverA = image(ImageType.COVER);
+        coverA.setMovieEntityId(movieA);
+        ImageEntity coverB = image(ImageType.COVER);
+        coverB.setMovieEntityId(movieB);
+        // The repository's order is not the playlist's order; a duplicate entry is asked for once.
+        when(imageRepository.findByMovieEntityIdIn(List.of(movieA, movieB))).thenReturn(List.of(coverB, coverA));
+
+        assertEquals(List.of(coverA, coverB), subject.coverImages(authentication, playlist));
+    }
+
+    @Test
+    void coverImagesOfABookPlaylistAreTheBooksCovers() {
+        UUID bookId = UUID.randomUUID();
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.BOOK), List.of(bookId));
+        ImageEntity cover = image(ImageType.COVER);
+        cover.setBookEntityId(bookId);
+        when(imageRepository.findByBookEntityIdIn(List.of(bookId))).thenReturn(List.of(cover));
+
+        assertEquals(List.of(cover), subject.coverImages(authentication, playlist));
+    }
+
+    @Test
+    void coverImagesOfAPodcastPlaylistAreThePodcastsCoversOncePerPodcast() {
+        UUID podcastId = UUID.randomUUID();
+        PodcastEntity podcast = PodcastEntity.builder().id(podcastId).build();
+        UUID episodeA = UUID.randomUUID();
+        UUID episodeB = UUID.randomUUID();
+        UUID vanished = UUID.randomUUID();
+        List<UUID> entries = List.of(episodeA, vanished, episodeB);
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.PODCAST), entries);
+        // The vanished episode has no row any more and is dropped.
+        when(podcastEpisodeRepository.findAllById(entries)).thenReturn(List.of(
+                PodcastEpisodeEntity.builder().id(episodeA).podcastEntity(podcast).build(),
+                PodcastEpisodeEntity.builder().id(episodeB).podcastEntity(podcast).build()));
+        ImageEntity cover = image(ImageType.COVER);
+        cover.setPodcastEntityId(podcastId);
+        when(imageRepository.findByPodcastEntityIdIn(List.of(podcastId))).thenReturn(List.of(cover));
+
+        assertEquals(List.of(cover), subject.coverImages(authentication, playlist));
+    }
+
+    @Test
+    void coverImagesOfAShowPlaylistFallBackToTheShowsCoverForAnEpisodeWithoutArtwork() {
+        UUID showId = UUID.randomUUID();
+        ShowEntity show = ShowEntity.builder().id(showId).build();
+        UUID withStill = UUID.randomUUID();
+        UUID withoutStill = UUID.randomUUID();
+        UUID orphan = UUID.randomUUID();
+        UUID orphanShowId = UUID.randomUUID();
+        List<UUID> entries = List.of(withoutStill, withStill, orphan);
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.SHOW), entries);
+        ImageEntity still = image(ImageType.BACKGROUND);
+        still.setEpisodeEntityId(withStill);
+        when(imageRepository.findByEpisodeEntityIdIn(entries)).thenReturn(List.of(still));
+        when(episodeRepository.findAllById(entries)).thenReturn(List.of(
+                EpisodeEntity.builder().id(withoutStill).showEntity(show).build(),
+                EpisodeEntity.builder().id(withStill).showEntity(show).build(),
+                EpisodeEntity.builder().id(orphan).showEntity(ShowEntity.builder().id(orphanShowId).build()).build()));
+        ImageEntity showBackground = image(ImageType.BACKGROUND);
+        showBackground.setShowEntityId(showId);
+        ImageEntity showCover = image(ImageType.COVER);
+        showCover.setShowEntityId(showId);
+        // The orphan's show has no artwork either: it contributes nothing.
+        when(imageRepository.findByShowEntityIdIn(List.of(showId, orphanShowId)))
+                .thenReturn(List.of(showBackground, showCover));
+
+        assertEquals(List.of(showCover, still), subject.coverImages(authentication, playlist));
+    }
+
+    @Test
+    void coverImagesOfAShowPlaylistSkipTheShowLookupWhenEveryEpisodeHasArtwork() {
+        UUID episodeId = UUID.randomUUID();
+        List<UUID> entries = List.of(episodeId);
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.SHOW), entries);
+        ImageEntity still = image(ImageType.COVER);
+        still.setEpisodeEntityId(episodeId);
+        when(imageRepository.findByEpisodeEntityIdIn(entries)).thenReturn(List.of(still));
+        when(episodeRepository.findAllById(entries))
+                .thenReturn(List.of(EpisodeEntity.builder().id(episodeId).build()));
+
+        assertEquals(List.of(still), subject.coverImages(authentication, playlist));
+        verify(imageRepository, never()).findByShowEntityIdIn(any());
+    }
+
+    @Test
+    void coverImagesKeepTheFirstImageWhenAnOwnerHasNoCoverType() {
+        UUID movieId = UUID.randomUUID();
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.MOVIE), List.of(movieId));
+        ImageEntity background = image(ImageType.BACKGROUND);
+        background.setMovieEntityId(movieId);
+        ImageEntity logo = image(ImageType.BACKGROUND);
+        logo.setMovieEntityId(movieId);
+        when(imageRepository.findByMovieEntityIdIn(List.of(movieId))).thenReturn(List.of(background, logo));
+
+        assertEquals(List.of(background), subject.coverImages(authentication, playlist));
+    }
+
+    @Test
+    void coverImagesOfAGameLibraryPlaylistAreEmpty() {
+        PlaylistEntity playlist = manualPlaylistWithEntries(library(LibraryType.GAME), List.of(UUID.randomUUID()));
+
+        assertTrue(subject.coverImages(authentication, playlist).isEmpty());
+        verifyNoInteractions(imageRepository);
+    }
+
+    @Test
+    void coverImagesOfASmartPlaylistWithoutAFilterAreEmpty() {
+        PlaylistEntity noFilter = playlistIn(musicLibrary, PlaylistType.SMART);
+        noFilter.setFilterKind(FilterKind.TRACK);
+        PlaylistEntity noKind = playlistIn(musicLibrary, PlaylistType.SMART);
+        noKind.setFilter(FilterJson.writeFilter(emptyFilter()));
+
+        assertTrue(subject.coverImages(authentication, noFilter).isEmpty());
+        assertTrue(subject.coverImages(authentication, noKind).isEmpty());
+        verifyNoInteractions(filterQueryService, playlistItemRepository, imageRepository);
+    }
+
+    @Test
+    void coverImagesOfASmartPlaylistAreScopedToTheCallerAndUseThePlaylistsSorting() {
+        PlaylistEntity playlist = playlistIn(musicLibrary, PlaylistType.SMART);
+        playlist.setFilterKind(FilterKind.TRACK);
+        playlist.setFilter(FilterJson.writeFilter(emptyFilter()));
+        playlist.setSorting(SortingEnum.DATE_CREATED);
+        playlist.setSortingOrder(SortingOrder.DESCENDING);
+        UserEntity caller = UserEntity.builder().id(UUID.randomUUID()).externalId("ext-1").build();
+        when(userService.getOrCreateUser(authentication)).thenReturn(caller);
+        Set<UUID> allowed = Set.of(musicLibrary.getId());
+        when(libraryAccessService.allowedLibraryIdsForUser(caller)).thenReturn(Optional.of(allowed));
+        ArgumentCaptor<FilterQueryService.FilterScope> scope = ArgumentCaptor.forClass(FilterQueryService.FilterScope.class);
+        ArgumentCaptor<FilterQueryService.ChunkPage> page = ArgumentCaptor.forClass(FilterQueryService.ChunkPage.class);
+        when(filterQueryService.chunkIds(eq(FilterKind.TRACK), eq(emptyFilter()), eq(SortingEnum.DATE_CREATED),
+                eq(SortingOrder.DESCENDING), scope.capture(), page.capture())).thenReturn(List.of());
+
+        assertTrue(subject.coverImages(authentication, playlist).isEmpty());
+
+        assertEquals(new FilterQueryService.FilterScope(allowed, musicLibrary.getId(), "ext-1"), scope.getValue());
+        assertEquals(new FilterQueryService.ChunkPage(null, null, null, 40, 0), page.getValue());
+        verifyNoInteractions(trackRepository, imageRepository);
+    }
+
+    @Test
+    void coverImagesOfASmartPlaylistWithoutSortingDefaultToNameAscending() {
+        PlaylistEntity playlist = playlistIn(musicLibrary, PlaylistType.SMART);
+        playlist.setFilterKind(FilterKind.TRACK);
+        playlist.setFilter(FilterJson.writeFilter(emptyFilter()));
+        when(libraryAccessService.allowedLibraryIdsForUser(user)).thenReturn(Optional.empty());
+        ArgumentCaptor<FilterQueryService.FilterScope> scope = ArgumentCaptor.forClass(FilterQueryService.FilterScope.class);
+        when(filterQueryService.chunkIds(eq(FilterKind.TRACK), any(), eq(SortingEnum.NAME),
+                eq(SortingOrder.ASCENDING), scope.capture(), any())).thenReturn(List.of());
+
+        assertTrue(subject.coverImages(authentication, playlist).isEmpty());
+        // An unrestricted caller has no library whitelist; the playlist's own library still scopes the query.
+        assertNull(scope.getValue().libraryIds());
+        assertEquals(musicLibrary.getId(), scope.getValue().libraryId());
     }
 }

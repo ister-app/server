@@ -77,4 +77,50 @@ class LibraryControllerTest {
         verify(libraryPreferenceService)
                 .setSorting(authentication, libraryId, SortingEnum.RELEASE_YEAR, SortingOrder.DESCENDING);
     }
+
+    private static LibraryEntity library(String name) {
+        LibraryEntity library = LibraryEntity.builder().name(name).build();
+        library.setId(UUID.randomUUID());
+        return library;
+    }
+
+    @Test
+    void librariesIsNarrowedToTheAllowedOnesForARestrictedUser() {
+        LibraryEntity allowed = library("Movies");
+        LibraryEntity hidden = library("Private");
+        when(libraryAccessService.allowedLibraryIds(auth)).thenReturn(java.util.Optional.of(java.util.Set.of(allowed.getId())));
+        when(libraryRepository.findAll()).thenReturn(List.of(allowed, hidden));
+
+        assertEquals(List.of(allowed), subject.libraries(auth));
+    }
+
+    @Test
+    void setLibrarySortingOnAnInaccessibleLibraryIsFalseAndStoresNothing() {
+        UUID libraryId = UUID.randomUUID();
+        when(libraryAccessService.canAccess(libraryId, auth)).thenReturn(false);
+
+        assertFalse(subject.setLibrarySorting(libraryId, SortingEnum.NAME, SortingOrder.ASCENDING, auth));
+
+        verifyNoInteractions(libraryPreferenceService);
+    }
+
+    @Test
+    void sortingAndSortingOrderUseTheStoredPreferenceAndDefaultOtherwise() {
+        LibraryEntity customized = library("Movies");
+        LibraryEntity untouched = library("Shows");
+        List<LibraryEntity> libraries = List.of(customized, untouched);
+        when(auth.getName()).thenReturn("user-1");
+        when(userLibraryPreferenceRepository.findByUserEntityExternalIdAndLibraryEntityIn("user-1", libraries))
+                .thenReturn(List.of(app.ister.core.entity.UserLibraryPreferenceEntity.builder()
+                        .libraryEntity(customized).sorting(SortingEnum.RELEASE_YEAR)
+                        .sortingOrder(SortingOrder.DESCENDING).build()));
+
+        java.util.Map<LibraryEntity, SortingEnum> sorting = subject.sorting(libraries, auth);
+        java.util.Map<LibraryEntity, SortingOrder> order = subject.sortingOrder(libraries, auth);
+
+        assertEquals(SortingEnum.RELEASE_YEAR, sorting.get(customized));
+        assertEquals(LibraryPreferenceService.DEFAULT_SORTING, sorting.get(untouched));
+        assertEquals(SortingOrder.DESCENDING, order.get(customized));
+        assertEquals(LibraryPreferenceService.DEFAULT_SORTING_ORDER, order.get(untouched));
+    }
 }

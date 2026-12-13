@@ -1,8 +1,15 @@
 package app.ister.core.service;
 
+import app.ister.core.entity.AlbumEntity;
 import app.ister.core.entity.BookEntity;
 import app.ister.core.entity.ChapterEntity;
+import app.ister.core.entity.EpisodeEntity;
+import app.ister.core.entity.GameEntity;
+import app.ister.core.entity.LibraryEntity;
 import app.ister.core.entity.MovieEntity;
+import app.ister.core.entity.PodcastEntity;
+import app.ister.core.entity.PodcastEpisodeEntity;
+import app.ister.core.entity.ShowEntity;
 import app.ister.core.entity.TrackEntity;
 import app.ister.core.entity.UserEntity;
 import app.ister.core.entity.WatchStatusEntity;
@@ -12,6 +19,7 @@ import app.ister.core.repository.AlbumRepository;
 import app.ister.core.repository.BookRepository;
 import app.ister.core.repository.ChapterRepository;
 import app.ister.core.repository.EpisodeRepository;
+import app.ister.core.repository.GameRepository;
 import app.ister.core.repository.MovieRepository;
 import app.ister.core.repository.PodcastEpisodeRepository;
 import app.ister.core.repository.TrackRepository;
@@ -37,6 +45,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,6 +55,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -73,6 +84,8 @@ class PlaybackHistoryServiceTest {
     private BookRepository bookRepository;
     @Mock
     private PodcastEpisodeRepository podcastEpisodeRepository;
+    @Mock
+    private GameRepository gameRepository;
     @Mock
     private Authentication authentication;
 
@@ -275,5 +288,275 @@ class PlaybackHistoryServiceTest {
         assertFalse(subject.deleteWatchStatus(authentication, id));
 
         verify(watchStatusRepository, never()).delete(any(WatchStatusEntity.class));
+    }
+
+    // --- history of the other media types ---
+
+    @Test
+    void episodeHistoryAsksForThatEpisodeOfTheCaller() {
+        EpisodeEntity episode = EpisodeEntity.builder().id(mediaId).build();
+        List<WatchStatusEntity> rows = List.of(WatchStatusEntity.builder().episodeEntity(episode).build());
+        when(episodeRepository.findById(mediaId)).thenReturn(Optional.of(episode));
+        when(watchStatusRepository.findByUserEntityExternalIdAndEpisodeEntity(
+                "user-1", episode, Sort.by("dateUpdated").descending())).thenReturn(rows);
+
+        assertEquals(rows, subject.history(authentication, MediaType.EPISODE, mediaId));
+    }
+
+    @Test
+    void trackHistoryOfOneTrackAsksForThatTrackOfTheCaller() {
+        TrackEntity track = TrackEntity.builder().id(mediaId).build();
+        List<WatchStatusEntity> rows = List.of(WatchStatusEntity.builder().trackEntity(track).build());
+        when(trackRepository.findById(mediaId)).thenReturn(Optional.of(track));
+        when(watchStatusRepository.findByUserEntityExternalIdAndTrackEntity(
+                "user-1", track, Sort.by("dateUpdated").descending())).thenReturn(rows);
+
+        assertEquals(rows, subject.history(authentication, MediaType.TRACK, mediaId));
+    }
+
+    @Test
+    void podcastEpisodeHistoryAsksForThatEpisodeOfTheCaller() {
+        PodcastEpisodeEntity episode = PodcastEpisodeEntity.builder().id(mediaId).build();
+        List<WatchStatusEntity> rows = List.of(WatchStatusEntity.builder().podcastEpisodeEntity(episode).build());
+        when(podcastEpisodeRepository.findById(mediaId)).thenReturn(Optional.of(episode));
+        when(watchStatusRepository.findByUserEntityExternalIdAndPodcastEpisodeEntity(
+                "user-1", episode, Sort.by("dateUpdated").descending())).thenReturn(rows);
+
+        assertEquals(rows, subject.history(authentication, MediaType.PODCAST_EPISODE, mediaId));
+    }
+
+    @Test
+    void chapterHistoryAsksForThatChapterOfTheCaller() {
+        ChapterEntity chapter = ChapterEntity.builder().id(mediaId).build();
+        List<WatchStatusEntity> rows = List.of(WatchStatusEntity.builder().chapterEntity(chapter).build());
+        when(chapterRepository.findById(mediaId)).thenReturn(Optional.of(chapter));
+        when(watchStatusRepository.findByUserEntityExternalIdAndChapterEntity(
+                "user-1", chapter, Sort.by("dateUpdated").descending())).thenReturn(rows);
+
+        assertEquals(rows, subject.history(authentication, MediaType.CHAPTER, mediaId));
+    }
+
+    @Test
+    void gameHistoryIsTheOneRowOfTheCaller() {
+        GameEntity game = GameEntity.builder().id(mediaId).build();
+        List<WatchStatusEntity> rows = List.of(WatchStatusEntity.builder().gameEntity(game).build());
+        when(gameRepository.findById(mediaId)).thenReturn(Optional.of(game));
+        when(watchStatusRepository.findByUserEntityExternalIdAndGameEntity("user-1", game)).thenReturn(rows);
+
+        assertEquals(rows, subject.history(authentication, MediaType.GAME, mediaId));
+    }
+
+    @Test
+    void comicHistoryIsReadLikeABook() {
+        BookEntity comic = BookEntity.builder().id(mediaId).build();
+        WatchStatusEntity row = statusUpdatedAt(Instant.parse("2026-08-01T10:00:00Z"));
+        when(bookRepository.findById(mediaId)).thenReturn(Optional.of(comic));
+        when(watchStatusRepository.findByUserEntityExternalIdAndBookEntity(
+                eq("user-1"), eq(comic), any(Sort.class))).thenReturn(List.of(row));
+        when(watchStatusRepository.findByUserEntityExternalIdAndChapterEntityBookEntity(
+                eq("user-1"), eq(comic), any(Sort.class))).thenReturn(List.of());
+
+        assertEquals(List.of(row), subject.history(authentication, MediaType.COMIC, mediaId));
+    }
+
+    @Test
+    void anUnknownItemThrowsAMessageNamingItsTypeAndId() {
+        when(episodeRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(trackRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(podcastEpisodeRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(chapterRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(bookRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(gameRepository.findById(mediaId)).thenReturn(Optional.empty());
+
+        assertEquals("Episode not found: " + mediaId, notFoundMessage(MediaType.EPISODE));
+        assertEquals("Track not found: " + mediaId, notFoundMessage(MediaType.TRACK));
+        assertEquals("PodcastEpisode not found: " + mediaId, notFoundMessage(MediaType.PODCAST_EPISODE));
+        assertEquals("Chapter not found: " + mediaId, notFoundMessage(MediaType.CHAPTER));
+        assertEquals("Book not found: " + mediaId, notFoundMessage(MediaType.BOOK));
+        assertEquals("Game not found: " + mediaId, notFoundMessage(MediaType.GAME));
+        verifyNoInteractions(watchStatusRepository);
+    }
+
+    private String notFoundMessage(MediaType mediaType) {
+        return assertThrows(NoSuchElementException.class,
+                () -> subject.history(authentication, mediaType, mediaId)).getMessage();
+    }
+
+    @Test
+    void aLimitBelowOneIsRaisedToOne() {
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        when(watchStatusRepository.findByUserEntityExternalIdAndTrackEntityAlbumEntityId(
+                eq("user-1"), eq(mediaId), pageable.capture())).thenReturn(List.of());
+
+        subject.trackHistory(authentication, TrackHistoryScope.ALBUM, mediaId, 0, Optional.empty());
+
+        assertEquals(1, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    void anExplicitLimitIsPassedOnToTheArtistQuery() {
+        when(watchStatusRepository.findTrackHistoryForPerson(mediaId, "user-1", 25)).thenReturn(List.of());
+
+        assertTrue(subject.trackHistory(
+                authentication, TrackHistoryScope.ARTIST, mediaId, 25, Optional.empty()).isEmpty());
+    }
+
+    // --- markPlayed of the other media types ---
+
+    @Test
+    void markPlayedEpisodeCreatesAFreshWatchedRow() {
+        EpisodeEntity episode = EpisodeEntity.builder().id(mediaId).build();
+        WatchStatusEntity created = WatchStatusEntity.builder().episodeEntity(episode).watched(false).build();
+        when(episodeRepository.findById(mediaId)).thenReturn(Optional.of(episode));
+        ArgumentCaptor<UUID> queueItemId = ArgumentCaptor.forClass(UUID.class);
+        when(watchStatusService.getOrCreate(eq(authentication), queueItemId.capture(), eq(episode), eq(null)))
+                .thenReturn(created);
+
+        WatchStatusEntity result = subject.markPlayed(authentication, MediaType.EPISODE, mediaId);
+
+        assertSame(created, result);
+        assertTrue(result.isWatched());
+        assertNotEquals(mediaId, queueItemId.getValue());
+        verify(watchStatusRepository).save(created);
+        verify(continueWatchingService).onWatchStatusChanged(created);
+    }
+
+    @Test
+    void markPlayedPodcastEpisodeCreatesAFreshWatchedRow() {
+        PodcastEpisodeEntity episode = PodcastEpisodeEntity.builder().id(mediaId).build();
+        WatchStatusEntity created = WatchStatusEntity.builder().podcastEpisodeEntity(episode).watched(false).build();
+        when(podcastEpisodeRepository.findById(mediaId)).thenReturn(Optional.of(episode));
+        when(watchStatusService.getOrCreateForPodcastEpisode(eq(authentication), any(UUID.class), eq(episode)))
+                .thenReturn(created);
+
+        WatchStatusEntity result = subject.markPlayed(authentication, MediaType.PODCAST_EPISODE, mediaId);
+
+        assertTrue(result.isWatched());
+        // Only a book has reading progress to finish.
+        assertNull(result.getReadingProgress());
+        verify(watchStatusRepository).save(created);
+        verify(continueWatchingService).onWatchStatusChanged(created);
+    }
+
+    @Test
+    void markPlayedComicMarksTheSingleRowFinished() {
+        BookEntity comic = BookEntity.builder().id(mediaId).build();
+        WatchStatusEntity row = WatchStatusEntity.builder().bookEntity(comic).watched(false).build();
+        when(bookRepository.findById(mediaId)).thenReturn(Optional.of(comic));
+        when(watchStatusService.getOrCreateForBook(authentication, comic)).thenReturn(row);
+
+        WatchStatusEntity result = subject.markPlayed(authentication, MediaType.COMIC, mediaId);
+
+        assertTrue(result.isWatched());
+        assertEquals(1.0, result.getReadingProgress());
+    }
+
+    @Test
+    void aGameCannotBeMarkedPlayed() {
+        assertThrows(IllegalArgumentException.class,
+                () -> subject.markPlayed(authentication, MediaType.GAME, mediaId));
+
+        verifyNoInteractions(watchStatusService, watchStatusRepository, continueWatchingService, gameRepository);
+    }
+
+    @Test
+    void markPlayedOfAnUnknownItemWritesNothing() {
+        when(trackRepository.findById(mediaId)).thenReturn(Optional.empty());
+
+        assertThrows(NoSuchElementException.class,
+                () -> subject.markPlayed(authentication, MediaType.TRACK, mediaId));
+
+        verifyNoInteractions(watchStatusService, watchStatusRepository, continueWatchingService);
+    }
+
+    // --- libraryOf / libraryOfAlbum ---
+
+    private static LibraryEntity library() {
+        return LibraryEntity.builder().id(UUID.randomUUID()).build();
+    }
+
+    @Test
+    void libraryOfAMovieIsItsOwnLibrary() {
+        LibraryEntity library = library();
+        when(movieRepository.findById(mediaId))
+                .thenReturn(Optional.of(MovieEntity.builder().id(mediaId).libraryEntity(library).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.MOVIE, mediaId));
+    }
+
+    @Test
+    void libraryOfAnEpisodeIsItsShowsLibrary() {
+        LibraryEntity library = library();
+        when(episodeRepository.findById(mediaId)).thenReturn(Optional.of(EpisodeEntity.builder().id(mediaId)
+                .showEntity(ShowEntity.builder().libraryEntity(library).build()).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.EPISODE, mediaId));
+    }
+
+    @Test
+    void libraryOfATrackIsItsAlbumsLibrary() {
+        LibraryEntity library = library();
+        when(trackRepository.findById(mediaId)).thenReturn(Optional.of(TrackEntity.builder().id(mediaId)
+                .albumEntity(AlbumEntity.builder().libraryEntity(library).build()).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.TRACK, mediaId));
+    }
+
+    @Test
+    void libraryOfAChapterIsItsBooksLibrary() {
+        LibraryEntity library = library();
+        when(chapterRepository.findById(mediaId)).thenReturn(Optional.of(ChapterEntity.builder().id(mediaId)
+                .bookEntity(BookEntity.builder().libraryEntity(library).build()).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.CHAPTER, mediaId));
+    }
+
+    @Test
+    void libraryOfABookOrComicIsItsOwnLibrary() {
+        LibraryEntity library = library();
+        when(bookRepository.findById(mediaId))
+                .thenReturn(Optional.of(BookEntity.builder().id(mediaId).libraryEntity(library).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.BOOK, mediaId));
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.COMIC, mediaId));
+    }
+
+    @Test
+    void libraryOfAGameIsItsOwnLibrary() {
+        LibraryEntity library = library();
+        when(gameRepository.findById(mediaId))
+                .thenReturn(Optional.of(GameEntity.builder().id(mediaId).libraryEntity(library).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.GAME, mediaId));
+    }
+
+    @Test
+    void libraryOfAPodcastEpisodeIsItsPodcastsLibrary() {
+        LibraryEntity library = library();
+        when(podcastEpisodeRepository.findById(mediaId)).thenReturn(Optional.of(PodcastEpisodeEntity.builder()
+                .id(mediaId).podcastEntity(PodcastEntity.builder().libraryEntity(library).build()).build()));
+
+        assertEquals(Optional.of(library), subject.libraryOf(MediaType.PODCAST_EPISODE, mediaId));
+    }
+
+    @Test
+    void libraryOfAnUnknownItemIsEmptyInsteadOfThrowing() {
+        when(movieRepository.findById(mediaId)).thenReturn(Optional.empty());
+        when(episodeRepository.findById(mediaId)).thenReturn(Optional.empty());
+
+        assertTrue(subject.libraryOf(MediaType.MOVIE, mediaId).isEmpty());
+        assertTrue(subject.libraryOf(MediaType.EPISODE, mediaId).isEmpty());
+    }
+
+    @Test
+    void libraryOfAlbumIsTheAlbumsLibraryOrEmptyWhenItDoesNotExist() {
+        LibraryEntity library = library();
+        UUID unknown = UUID.randomUUID();
+        when(albumRepository.findById(mediaId))
+                .thenReturn(Optional.of(AlbumEntity.builder().id(mediaId).libraryEntity(library).build()));
+        when(albumRepository.findById(unknown)).thenReturn(Optional.empty());
+
+        assertEquals(Optional.of(library), subject.libraryOfAlbum(mediaId));
+        assertTrue(subject.libraryOfAlbum(unknown).isEmpty());
     }
 }

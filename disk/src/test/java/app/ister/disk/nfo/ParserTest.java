@@ -1,6 +1,14 @@
 package app.ister.disk.nfo;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -96,6 +104,77 @@ class ParserTest {
         InputStream resourceAsStream = ParserTest.class.getResourceAsStream("404");
         var subject = Parser.parseAlbum(resourceAsStream);
         assertTrue(subject.isEmpty());
+    }
+
+    @Test
+    void parseMovieSuccessful() {
+        InputStream resourceAsStream = ParserTest.class.getResourceAsStream("/nfo/movie.nfo");
+        var subject = Parser.parseMovie(resourceAsStream).orElseThrow();
+        assertEquals("Inception", subject.getTitle());
+        assertTrue(subject.getPlot().startsWith("A thief who steals corporate secrets"));
+        assertEquals(LocalDate.parse("2010-07-16"), subject.getPremiered());
+    }
+
+    @Test
+    void parseMovieError() {
+        assertTrue(Parser.parseMovie((InputStream) null).isEmpty());
+    }
+
+    @Test
+    void parseEpisodeError() {
+        assertTrue(Parser.parseEpisode((InputStream) null).isEmpty());
+    }
+
+    @Test
+    void malformedXmlYieldsEmptyForEveryKind() {
+        assertTrue(Parser.parseShow(stream("<tvshow><title>Unclosed")).isEmpty());
+        assertTrue(Parser.parseEpisode(stream("not xml at all")).isEmpty());
+        assertTrue(Parser.parseMovie(stream("<movie><title>Half</movie>")).isEmpty());
+        assertTrue(Parser.parseArtist(stream("")).isEmpty());
+        assertTrue(Parser.parseAlbum(stream("<album><title>Unclosed")).isEmpty());
+    }
+
+    @Test
+    void anNfoOfAnotherKindIsNotMistakenForTheOneAskedFor() {
+        // a movie.nfo handed to the show parser: the root element does not match
+        assertTrue(Parser.parseShow(stream("<movie><title>Inception</title></movie>")).isEmpty());
+        assertTrue(Parser.parseAlbum(stream("<artist><name>The Beatles</name></artist>")).isEmpty());
+    }
+
+    @Test
+    void everyKindIsParsedFromAPathToo(@TempDir Path dir) throws IOException {
+        Path show = Files.writeString(dir.resolve("tvshow.nfo"), "<tvshow><title>Dark</title></tvshow>");
+        Path episode = Files.writeString(dir.resolve("episode.nfo"), "<episodedetails><title>Secrets</title></episodedetails>");
+        Path movie = Files.writeString(dir.resolve("movie.nfo"), "<movie><title>Heat</title></movie>");
+        Path artist = Files.writeString(dir.resolve("artist.nfo"), "<artist><name>Air</name></artist>");
+        Path album = Files.writeString(dir.resolve("album.nfo"), "<album><title>Moon Safari</title><year>1998</year></album>");
+
+        assertEquals("Dark", Parser.parseShow(show.toString()).orElseThrow().getTitle());
+        assertEquals("Secrets", Parser.parseEpisode(episode.toString()).orElseThrow().getTitle());
+        assertEquals("Heat", Parser.parseMovie(movie.toString()).orElseThrow().getTitle());
+        assertEquals("Air", Parser.parseArtist(artist.toString()).orElseThrow().getName());
+        var parsedAlbum = Parser.parseAlbum(album.toString()).orElseThrow();
+        assertEquals("Moon Safari", parsedAlbum.getTitle());
+        assertEquals(1998, parsedAlbum.getYear());
+    }
+
+    @Test
+    void aMalformedFileYieldsEmptyButAMissingFileIsReported(@TempDir Path dir) throws IOException {
+        Path broken = Files.writeString(dir.resolve("broken.nfo"), "<movie><title>Half");
+        String missing = dir.resolve("missing.nfo").toString();
+
+        assertTrue(Parser.parseMovie(broken.toString()).isEmpty());
+        assertTrue(Parser.parseShow(broken.toString()).isEmpty());
+
+        assertThrows(FileNotFoundException.class, () -> Parser.parseShow(missing));
+        assertThrows(FileNotFoundException.class, () -> Parser.parseEpisode(missing));
+        assertThrows(FileNotFoundException.class, () -> Parser.parseMovie(missing));
+        assertThrows(FileNotFoundException.class, () -> Parser.parseArtist(missing));
+        assertThrows(FileNotFoundException.class, () -> Parser.parseAlbum(missing));
+    }
+
+    private static InputStream stream(String xml) {
+        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
     }
 
 }
