@@ -35,6 +35,16 @@ public class PlaybackCommandService {
                 .build());
     }
 
+    /** Asks the playing device to set its output volume; {@code volume} is already within 0-100. */
+    public void publishVolume(UUID playQueueId, int volume) {
+        messageSender.sendStatus(PlaybackCommandData.builder()
+                .playQueueId(playQueueId)
+                .command(PlaybackCommandType.SET_VOLUME)
+                .volume(volume)
+                .timestamp(Instant.now())
+                .build());
+    }
+
     public void publishQueueChanged(UUID playQueueId) {
         publish(playQueueId, PlaybackCommandType.QUEUE_CHANGED, null, null, null);
     }

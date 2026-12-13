@@ -241,7 +241,7 @@ class PlayQueueControllerTest {
         PlayQueueEntity queue = buildQueueWithUser();
         when(playQueueService.updatePlayQueue(id, 5000L, itemId, null, Set.of(), authentication)).thenReturn(Optional.of(queue));
 
-        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, null, null, null, null, null), authentication);
+        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, null, null, null, null, null, null), authentication);
 
         assertTrue(result.isPresent());
         verify(playQueuePrefetchService).maybePrefetchNext(queue, itemId, 5000L);
@@ -257,7 +257,7 @@ class PlayQueueControllerTest {
                 new PlayQueueService.StreamSettings(true, false, SubtitleFormat.SRT, null), Set.of(), authentication))
                 .thenReturn(Optional.of(queue));
 
-        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, input, null, null, null, null, null), authentication);
+        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, input, null, null, null, null, null, null), authentication);
 
         assertTrue(result.isPresent());
     }
@@ -269,11 +269,11 @@ class PlayQueueControllerTest {
         PlayQueueEntity queue = buildQueueWithUser();
         when(playQueueService.updatePlayQueue(id, 5000L, itemId, null, Set.of(), authentication)).thenReturn(Optional.of(queue));
 
-        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, PlayState.PAUSED, null, null, null, null), authentication);
+        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, PlayState.PAUSED, null, null, null, null, null), authentication);
 
         verify(playbackStatusService).publishHeartbeat(queue.getId(), itemId,
                 queue.getUserEntity().getId(), "sub-123", "test-user", null, null, null, null, null, 5000L, PlayState.PAUSED,
-                null, java.util.List.of(), null, null, null, null, null, null);
+                null, java.util.List.of(), null, null, null, null, null, null, null);
     }
 
     @Test
@@ -285,11 +285,27 @@ class PlayQueueControllerTest {
                 .thenReturn(Optional.of(queue));
 
         subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(
-                id, 5000L, itemId, null, null, null, null, null, RepeatMode.ALL), authentication);
+                id, 5000L, itemId, null, null, null, null, null, RepeatMode.ALL, null), authentication);
 
         verify(playbackStatusService).publishHeartbeat(queue.getId(), itemId,
                 queue.getUserEntity().getId(), "sub-123", "test-user", null, null, null, null, null,
-                5000L, null, null, java.util.List.of(), null, null, null, null, RepeatMode.ALL, null);
+                5000L, null, null, java.util.List.of(), null, null, null, null, RepeatMode.ALL, null, null);
+    }
+
+    @Test
+    void updatePlayQueuePutsTheClientsVolumeOnTheSessionWithinRange() {
+        UUID id = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        PlayQueueEntity queue = buildQueueWithUser();
+        when(playQueueService.updatePlayQueue(id, 5000L, itemId, null, Set.of(), authentication))
+                .thenReturn(Optional.of(queue));
+
+        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(
+                id, 5000L, itemId, null, null, null, null, null, null, 140), authentication);
+
+        verify(playbackStatusService).publishHeartbeat(queue.getId(), itemId,
+                queue.getUserEntity().getId(), "sub-123", "test-user", null, null, null, null, null,
+                5000L, null, null, java.util.List.of(), null, null, null, null, null, null, 100);
     }
 
     @Test
@@ -307,11 +323,11 @@ class PlayQueueControllerTest {
                         .mediaType(MediaType.EPISODE).playState(PlayState.PLAYING).build()));
 
         assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
-                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, itemId, null, PlayState.PAUSED, null, null, null, null), authentication));
+                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, itemId, null, PlayState.PAUSED, null, null, null, null, null), authentication));
 
         // The now-playing feed still gets the fresh progress/state, from registry data.
         verify(playbackStatusService).publishHeartbeat(id, itemId, userId, "sub-123", "test-user",
-                MediaType.EPISODE, null, null, null, null, 7000L, PlayState.PAUSED, null, null, null, null, null, null, null, null);
+                MediaType.EPISODE, null, null, null, null, 7000L, PlayState.PAUSED, null, null, null, null, null, null, null, null, null);
         verifyNoInteractions(playQueuePrefetchService);
     }
 
@@ -329,7 +345,7 @@ class PlayQueueControllerTest {
                         .playState(PlayState.PLAYING).build()));
 
         assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
-                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, newItemId, null, PlayState.PLAYING, null, null, null, null), authentication));
+                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, newItemId, null, PlayState.PLAYING, null, null, null, null, null), authentication));
 
         // The registry's media fields describe the previous item; publishing them with the
         // new item's progress would show the wrong track, so nothing is published.
@@ -349,7 +365,7 @@ class PlayQueueControllerTest {
                         .playState(PlayState.PLAYING).build()));
 
         assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
-                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, itemId, null, PlayState.PAUSED, null, null, null, null), authentication));
+                () -> subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 7000L, itemId, null, PlayState.PAUSED, null, null, null, null, null), authentication));
 
         verifyNoInteractions(playbackStatusService);
     }
@@ -360,7 +376,7 @@ class PlayQueueControllerTest {
         UUID itemId = UUID.randomUUID();
         when(playQueueService.updatePlayQueue(id, 5000L, itemId, null, Set.of(), authentication)).thenReturn(Optional.empty());
 
-        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, null, null, null, null, null), authentication);
+        Optional<PlayQueueEntity> result = subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 5000L, itemId, null, null, null, null, null, null, null), authentication);
 
         assertTrue(result.isEmpty());
         verifyNoInteractions(playQueuePrefetchService, playbackStatusService);
@@ -580,7 +596,7 @@ class PlayQueueControllerTest {
         when(playQueueService.updatePlayQueue(id, 1000L, item.getId(), null, Set.of(), authentication))
                 .thenReturn(Optional.of(queue));
 
-        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 1000L, item.getId(), null, PlayState.PLAYING, null, null, null, null), authentication);
+        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 1000L, item.getId(), null, PlayState.PLAYING, null, null, null, null, null), authentication);
     }
 
     private static PlayQueueItemEntity identified(PlayQueueItemEntity item) {
@@ -610,12 +626,12 @@ class PlayQueueControllerTest {
                 .thenReturn(Optional.of(queue));
 
         subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(
-                id, 1000L, item.getId(), null, PlayState.PLAYING, null, null, null, null), authentication);
+                id, 1000L, item.getId(), null, PlayState.PLAYING, null, null, null, null, null), authentication);
 
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), any(), any(),
                 eq(MediaType.MOVIE), eq(movie.getId()), eq("Heat"), eq(120_000L), any(), eq(1000L),
                 eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(),
-                isNull(), eq(extended.getId()));
+                isNull(), eq(extended.getId()), isNull());
     }
 
     @Test
@@ -640,7 +656,7 @@ class PlayQueueControllerTest {
 
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.MOVIE), eq(movie.getId()), eq("Heat"), eq(90_000L),
-                eq(cover.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                eq(cover.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     /** An episode without a still of its own borrows the show's image. */
@@ -666,7 +682,7 @@ class PlayQueueControllerTest {
         // No COVER among the images, so the first image is used.
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.EPISODE), eq(episode.getId()), eq("The Wire S01E02"),
-                isNull(), eq(showImage.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                isNull(), eq(showImage.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     @Test
@@ -691,7 +707,7 @@ class PlayQueueControllerTest {
 
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.TRACK), eq(track.getId()), eq("Idioteque"), eq(240_000L),
-                eq(cover.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                eq(cover.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     /**
@@ -726,7 +742,7 @@ class PlayQueueControllerTest {
 
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.TRACK), eq(track.getId()), eq("brutal"), eq(150_000L),
-                eq(local.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                eq(local.getId()), eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     /** A chapter without metadata is named after its book. */
@@ -750,7 +766,7 @@ class PlayQueueControllerTest {
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.CHAPTER), eq(chapter.getId()),
                 eq("Dit zijn de namen – chapter 4"), isNull(), isNull(), eq(1000L), eq(PlayState.PLAYING),
-                isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     /** An episode the feed gave no image gets the podcast cover, and its title falls back to the podcast. */
@@ -779,7 +795,7 @@ class PlayQueueControllerTest {
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.PODCAST_EPISODE), eq(episode.getId()), eq("Serial"),
                 eq(3_600_000L), eq(podcastCover.getId()), eq(1000L), eq(PlayState.PLAYING),
-                isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
     }
 
     /** An epub is not playable, so it carries no media id, title, duration or artwork. */
@@ -792,7 +808,7 @@ class PlayQueueControllerTest {
 
         verify(playbackStatusService).publishHeartbeat(any(), eq(item.getId()), any(), eq("sub-123"),
                 eq("test-user"), eq(MediaType.BOOK), isNull(), isNull(), isNull(), isNull(),
-                eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+                eq(1000L), eq(PlayState.PLAYING), isNull(), eq(java.util.List.of()), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
         verifyNoInteractions(mediaFileRepository, imageRepository);
     }
 
@@ -806,11 +822,11 @@ class PlayQueueControllerTest {
         when(playQueueService.updatePlayQueue(id, 1000L, itemId, null, Set.of(), authentication))
                 .thenReturn(Optional.of(queue));
 
-        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 1000L, itemId, null, PlayState.PLAYING, null, null, null, null), authentication);
+        subject.updatePlayQueue(new PlayQueueController.UpdatePlayQueueArguments(id, 1000L, itemId, null, PlayState.PLAYING, null, null, null, null, null), authentication);
 
         verify(playbackStatusService).publishHeartbeat(queue.getId(), itemId, queue.getUserEntity().getId(),
                 "sub-123", "test-user", null, null, null, null, null, 1000L, PlayState.PLAYING,
-                null, java.util.List.of(), null, null, null, null, null, null);
+                null, java.util.List.of(), null, null, null, null, null, null, null);
     }
 
     // --- PlayQueueItem schema mappings for the audio types ---

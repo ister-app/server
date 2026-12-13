@@ -113,10 +113,35 @@ class PlaybackCommandControllerTest {
         UUID playQueueId = UUID.randomUUID();
         playbackSessionRegistry.update(session(playQueueId));
 
-        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SEEK, 12345L, null, null, authentication);
+        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SEEK, 12345L, null, null, null, authentication);
 
         assertTrue(sent);
         verify(playbackCommandService).publish(playQueueId, PlaybackCommandType.SEEK, 12345L, null, null);
+    }
+
+    @Test
+    void sendPlaybackCommandRelaysAVolumeWithinRange() {
+        UUID playQueueId = UUID.randomUUID();
+        playbackSessionRegistry.update(session(playQueueId));
+
+        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SET_VOLUME,
+                null, null, null, 140, authentication);
+
+        assertTrue(sent);
+        verify(playbackCommandService).publishVolume(playQueueId, 100);
+        verify(playbackCommandService, never()).publish(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void sendPlaybackCommandRefusesAVolumeCommandWithoutAVolume() {
+        UUID playQueueId = UUID.randomUUID();
+        playbackSessionRegistry.update(session(playQueueId));
+
+        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SET_VOLUME,
+                null, null, null, null, authentication);
+
+        assertFalse(sent);
+        verify(playbackCommandService, never()).publishVolume(any(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test
@@ -125,7 +150,7 @@ class PlaybackCommandControllerTest {
         playbackSessionRegistry.update(session(playQueueId));
 
         boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SET_REPEAT,
-                null, null, RepeatMode.ONE, authentication);
+                null, null, RepeatMode.ONE, null, authentication);
 
         assertTrue(sent);
         verify(playbackCommandService)
@@ -138,7 +163,7 @@ class PlaybackCommandControllerTest {
         playbackSessionRegistry.update(session(playQueueId));
 
         boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.STOP,
-                null, null, null, authentication);
+                null, null, null, null, authentication);
 
         assertTrue(sent);
         verify(playbackCommandService).publish(playQueueId, PlaybackCommandType.STOP, null, null, null);
@@ -152,7 +177,7 @@ class PlaybackCommandControllerTest {
         // Removing a follower is owner-only and goes through removeFollower; a controller
         // must not be able to publish the kick itself.
         boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.STOP_FOLLOW,
-                null, null, null, authentication);
+                null, null, null, null, authentication);
 
         assertFalse(sent);
         verify(playbackCommandService, never()).publish(any(), any(), any(), any(), any());
@@ -162,7 +187,7 @@ class PlaybackCommandControllerTest {
     void sendPlaybackCommandDropsWhenNoLiveSession() {
         UUID playQueueId = UUID.randomUUID();
 
-        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.PAUSE, null, null, null, authentication);
+        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.PAUSE, null, null, null, null, authentication);
 
         assertFalse(sent);
         // No live session anywhere in the cluster: nothing is published.
@@ -175,7 +200,7 @@ class PlaybackCommandControllerTest {
         playbackSessionRegistry.update(session(playQueueId));
         when(playbackSharingService.canControl(any(), any(), any(), any())).thenReturn(false);
 
-        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.NEXT, null, null, null, authentication);
+        boolean sent = controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.NEXT, null, null, null, null, authentication);
 
         assertFalse(sent);
         // Deny reads as not-found: a disallowed caller cannot tell an unshared session from a stopped one.
@@ -202,7 +227,7 @@ class PlaybackCommandControllerTest {
         List<PlaybackCommand> received = new CopyOnWriteArrayList<>();
         controller.playbackCommands(playQueueId).subscribe(received::add);
 
-        controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SKIP_TO_ITEM, null, itemId, null, authentication);
+        controller.sendPlaybackCommand(playQueueId, PlaybackCommandType.SKIP_TO_ITEM, null, itemId, null, null, authentication);
 
         assertEquals(1, received.size());
         assertEquals(PlaybackCommandType.SKIP_TO_ITEM, received.getFirst().command());

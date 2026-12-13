@@ -14,12 +14,13 @@ public record PlaybackCommand(
         UUID playQueueItemId,
         String targetDeviceId,
         RepeatMode repeatMode,
+        Integer volume,
         String timestamp) {
 
     public static PlaybackCommand from(PlaybackCommandData data) {
         return new PlaybackCommand(data.getPlayQueueId(), data.getCommand(),
                 data.getPositionInMilliseconds(), data.getPlayQueueItemId(),
-                data.getTargetDeviceId(), data.getRepeatMode(),
+                data.getTargetDeviceId(), data.getRepeatMode(), data.getVolume(),
                 String.valueOf(data.getTimestamp()));
     }
 }

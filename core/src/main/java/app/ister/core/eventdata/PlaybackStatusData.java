@@ -44,6 +44,8 @@ public class PlaybackStatusData {
     private Instant timestamp;
     /** Repeat mode of the playing client; null for clients that don't report one. */
     private RepeatMode repeatMode;
+    /** Output volume of the playing device, 0-100; null for clients that don't report one. */
+    private Integer volume;
     /** The media file of the item the playing client opened (an item can have several versions);
      * null when it doesn't report one. Followers open the same file to share one timeline. */
     private UUID mediaFileId;

@@ -53,10 +53,15 @@ public class PlaybackCommandController {
     @MutationMapping
     public boolean sendPlaybackCommand(@Argument UUID playQueueId, @Argument PlaybackCommandType command,
                                        @Argument Long positionInMilliseconds, @Argument UUID playQueueItemId,
-                                       @Argument RepeatMode repeatMode, Authentication authentication) {
+                                       @Argument RepeatMode repeatMode, @Argument Integer volume,
+                                       Authentication authentication) {
         // STOP_FOLLOW is not a transport command but the session owner kicking a follower, and is
         // published by removeFollower — accepting it here would let any controller kick anyone.
         if (command == PlaybackCommandType.STOP_FOLLOW) {
+            return false;
+        }
+        // A volume command without a volume has nothing to set.
+        if (command == PlaybackCommandType.SET_VOLUME && volume == null) {
             return false;
         }
         // The registry is cluster-wide (status fan-out), so no live session anywhere means the
@@ -72,6 +77,10 @@ public class PlaybackCommandController {
                 ? Set.of() : new HashSet<>(data.getControlAllowedUserIds());
         if (!playbackSharingService.canControl(viewerId, data.getUserId(), data.getControlScopeOverride(), sessionAllowed)) {
             return false;
+        }
+        if (command == PlaybackCommandType.SET_VOLUME) {
+            playbackCommandService.publishVolume(playQueueId, Math.clamp(volume, 0, 100));
+            return true;
         }
         playbackCommandService.publish(playQueueId, command, positionInMilliseconds, playQueueItemId, repeatMode);
         return true;

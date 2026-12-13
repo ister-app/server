@@ -48,6 +48,19 @@ class PlaybackCommandServiceTest {
     }
 
     @Test
+    void publishVolumeSendsSetVolumeWithTheVolume() {
+        UUID queueId = UUID.randomUUID();
+
+        subject.publishVolume(queueId, 35);
+
+        PlaybackCommandData data = captureSentCommand();
+        assertEquals(queueId, data.getPlayQueueId());
+        assertEquals(PlaybackCommandType.SET_VOLUME, data.getCommand());
+        assertEquals(35, data.getVolume());
+        assertNotNull(data.getTimestamp());
+    }
+
+    @Test
     void publishQueueChangedSendsQueueChangedWithoutPositionOrItem() {
         UUID queueId = UUID.randomUUID();
 

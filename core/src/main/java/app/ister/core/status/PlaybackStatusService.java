@@ -38,7 +38,7 @@ public class PlaybackStatusService {
                                  RemoteControlScope controlScopeOverride, List<UUID> controlAllowedUserIds,
                                  UUID deviceId, String deviceName,
                                  Long anchorPositionMs, Long anchorServerTimeMs, RepeatMode repeatMode,
-                                 UUID mediaFileId) {
+                                 UUID mediaFileId, Integer volume) {
         messageSender.sendStatus(PlaybackStatusData.builder()
                 .deviceId(deviceId)
                 .deviceName(deviceName)
@@ -62,6 +62,7 @@ public class PlaybackStatusService {
                 .controlAllowedUserIds(controlAllowedUserIds)
                 .repeatMode(repeatMode)
                 .mediaFileId(mediaFileId)
+                .volume(volume)
                 .build());
     }
 

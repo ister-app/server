@@ -45,7 +45,7 @@ class PlaybackStatusServiceTest {
                 mediaId, "Title", 1000L, artworkId, 500L, playState,
                 RemoteControlScope.ALLOWLIST, java.util.List.of(UUID.randomUUID()),
                 deviceId, "Woonkamer",
-                480L, 1_760_000_000_000L, RepeatMode.ALL, null);
+                480L, 1_760_000_000_000L, RepeatMode.ALL, null, 35);
 
         ArgumentCaptor<PlaybackStatusData> captor = ArgumentCaptor.forClass(PlaybackStatusData.class);
         verify(messageSender).sendStatus(captor.capture());
@@ -60,6 +60,7 @@ class PlaybackStatusServiceTest {
         assertEquals("external-id", data.getUserExternalId());
         assertEquals("Gerben", data.getUserName());
         assertEquals(RepeatMode.ALL, data.getRepeatMode());
+        assertEquals(35, data.getVolume());
         assertEquals(MediaType.EPISODE, data.getMediaType());
         assertEquals("Title", data.getTitle());
         assertEquals(1000L, data.getDurationInMilliseconds());

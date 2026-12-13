@@ -31,5 +31,7 @@ public class PlaybackCommandData {
     private String targetDeviceId;
     /** SET_REPEAT: the repeat mode the playing client should switch to. */
     private RepeatMode repeatMode;
+    /** SET_VOLUME: the output volume the playing device should switch to, 0-100. */
+    private Integer volume;
     private Instant timestamp;
 }

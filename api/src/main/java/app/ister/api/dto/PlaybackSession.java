@@ -44,7 +44,9 @@ public record PlaybackSession(
         /** Reading progress of an activity session, 0..1; null for playback and games. */
         Double progressFraction,
         /** Client-rendered position label of an activity session; null otherwise. */
-        String progressLabel) {
+        String progressLabel,
+        /** Output volume of the playing device, 0-100; null for clients that don't report one. */
+        Integer volume) {
 
     public static PlaybackSession from(PlaybackStatusData data, boolean controllable, int followerCount) {
         return new PlaybackSession(data.getPlayQueueId(), data.getPlayQueueItemId(), data.getUserId(),
@@ -56,7 +58,8 @@ public record PlaybackSession(
                 data.getAnchorPositionMs(),
                 data.getAnchorServerTimeMs() == null ? null : data.getAnchorServerTimeMs().doubleValue(),
                 data.getRepeatMode(), data.getMediaFileId(),
-                kindOf(data), data.getProgressFraction(), data.getProgressLabel());
+                kindOf(data), data.getProgressFraction(), data.getProgressLabel(),
+                data.getVolume());
     }
 
     /** Heartbeats from nodes that predate the field carry null; they are playback sessions. */

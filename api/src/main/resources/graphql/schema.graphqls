@@ -285,8 +285,9 @@ type Mutation {
     anchorPositionMs/anchorServerTimeMs: optional shared-timeline anchor for listen-along tight sync — "the playing
     device was at anchorPositionMs at server-clock time anchorServerTimeMs" (the client converts its local clock using
     the offset it measured against GET /time). Followers extrapolate the leader position locally from the anchor.
+    volume: the playing device's output volume, 0-100, so a remote control can show it; omit when the client cannot tell.
     """
-    updatePlayQueue(id: ID!, progressInMilliseconds: Int!, playQueueItemId: ID!, streamSettings: StreamSettingsInput, playState: PlayState, deviceId: ID, anchorPositionMs: Int, anchorServerTimeMs: Float, repeatMode: RepeatMode): PlayQueue
+    updatePlayQueue(id: ID!, progressInMilliseconds: Int!, playQueueItemId: ID!, streamSettings: StreamSettingsInput, playState: PlayState, deviceId: ID, anchorPositionMs: Int, anchorServerTimeMs: Float, repeatMode: RepeatMode, volume: Int): PlayQueue
     movePlayQueueItem(playQueueId: ID!, playQueueItemId: ID!, afterPlayQueueItemId: ID): PlayQueue!
     removePlayQueueItem(playQueueId: ID!, playQueueItemId: ID!): PlayQueue!
     addPlayQueueItem(playQueueId: ID!, mediaType: MediaType!, mediaId: ID!, afterPlayQueueItemId: ID): PlayQueue!
@@ -384,7 +385,7 @@ type Mutation {
     client regardless of which node it is connected to. Returns whether an active session for the
     queue was known and the command was accepted.
     """
-    sendPlaybackCommand(playQueueId: ID!, command: PlaybackCommandType!, positionInMilliseconds: Int, playQueueItemId: ID, repeatMode: RepeatMode): Boolean!
+    sendPlaybackCommand(playQueueId: ID!, command: PlaybackCommandType!, positionInMilliseconds: Int, playQueueItemId: ID, repeatMode: RepeatMode, volume: Int): Boolean!
     """
     Registers (active: true) or deregisters (active: false) this device as a follower of a live
     playback session: the device plays the same queue along and the following user's watch status
@@ -577,6 +578,11 @@ enum PlaybackCommandType {
     "Switch the playing client's repeat mode to repeatMode; every controller then shows it."
     SET_REPEAT
     """
+    Set the playing device's output volume to volume (0-100); it reports the result back on its
+    next heartbeat. sendPlaybackCommand refuses the command without a volume.
+    """
+    SET_VOLUME
+    """
     End the whole session: the playing client tears down its queue and re-publishes STOP so
     listening-along devices stop too. Sent by a remote control or by the playing client itself.
     """
@@ -607,6 +613,8 @@ type PlaybackCommand {
     targetDeviceId: String
     "SET_REPEAT: the requested repeat mode."
     repeatMode: RepeatMode
+    "SET_VOLUME: the requested output volume, 0-100."
+    volume: Int
     timestamp: String!
 }
 
@@ -786,6 +794,8 @@ type PlaybackSession {
     anchorServerTimeMs: Float
     "Repeat mode of the playing client; null for clients that don't report one."
     repeatMode: RepeatMode
+    "Output volume of the playing device, 0-100; null for clients that don't report one."
+    volume: Int
     "PLAYBACK for play-queue sessions; READING/GAME for activity sessions, which carry no timeline."
     activityKind: ActivityKind!
     "Reading progress of an activity session, 0.0-1.0; null for playback and games."

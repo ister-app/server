@@ -109,7 +109,7 @@ public class PlayQueueController {
     record UpdatePlayQueueArguments(UUID id, long progressInMilliseconds, UUID playQueueItemId,
                                     StreamSettingsInput streamSettings, PlayState playState,
                                     UUID deviceId, Integer anchorPositionMs, Double anchorServerTimeMs,
-                                    RepeatMode repeatMode) {
+                                    RepeatMode repeatMode, Integer volume) {
     }
 
     /**
@@ -117,7 +117,8 @@ public class PlayQueueController {
      * together so both publish paths take one value instead of five loose arguments.
      */
     private record HeartbeatState(long progressInMilliseconds, PlayState playState,
-                                  Long anchorPositionMs, Long anchorServerTimeMs, RepeatMode repeatMode) {
+                                  Long anchorPositionMs, Long anchorServerTimeMs, RepeatMode repeatMode,
+                                  Integer volume) {
     }
 
     @PreAuthorize("hasRole('user')")
@@ -135,7 +136,8 @@ public class PlayQueueController {
         Long anchorPosition = args.anchorPositionMs() == null ? null : args.anchorPositionMs().longValue();
         Long anchorServerTime = args.anchorServerTimeMs() == null ? null : (long) (double) args.anchorServerTimeMs();
         HeartbeatState state = new HeartbeatState(progressInMilliseconds, playState,
-                anchorPosition, anchorServerTime, args.repeatMode());
+                anchorPosition, anchorServerTime, args.repeatMode(),
+                args.volume() == null ? null : Math.clamp(args.volume(), 0, 100));
         // Watch status is written for the owner plus every currently-following user; the follower
         // registry lives in core (fed by the status fan-out), so resolve the set here and pass it
         // down — the database module cannot see the registry.
@@ -180,7 +182,7 @@ public class PlayQueueController {
                         last.getControlScopeOverride(), last.getControlAllowedUserIds(),
                         last.getDeviceId(), last.getDeviceName(),
                         state.anchorPositionMs(), state.anchorServerTimeMs(), state.repeatMode(),
-                        last.getMediaFileId()));
+                        last.getMediaFileId(), state.volume()));
     }
 
     /**
@@ -222,7 +224,8 @@ public class PlayQueueController {
                 state.anchorPositionMs(),
                 state.anchorServerTimeMs(),
                 state.repeatMode(),
-                currentFile);
+                currentFile,
+                state.volume());
     }
 
     /**
