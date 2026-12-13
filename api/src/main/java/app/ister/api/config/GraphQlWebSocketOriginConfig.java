@@ -18,9 +18,10 @@ import java.util.Set;
 /**
  * Widens the origin check on the GraphQL websocket handshake to the server's public host.
  *
- * <p>Spring GraphQL always installs an {@link OriginHandshakeInterceptor} on the handshake, and
- * without {@code spring.graphql.cors.*} it carries an empty allow-list, which means "same origin
- * only". Behind a TLS-terminating proxy the app itself speaks plain HTTP, so a browser on
+ * <p>Without {@code spring.graphql.cors.*} the handshake is "same origin only": up to Spring
+ * GraphQL 2.0 through an {@link OriginHandshakeInterceptor} with an empty allow-list, since 2.1
+ * (Spring Boot 4.2) through the check {@code WebSocketHttpRequestHandler} does itself when no such
+ * interceptor is installed. Behind a TLS-terminating proxy the app itself speaks plain HTTP, so a browser on
  * {@code https://<public host>} is not the same origin as the {@code http://…:8080} request the
  * app sees, and the handshake is rejected with 403 while every plain HTTP call keeps working.
  * Forwarded headers fix this only when the proxy sends them <em>and</em>
@@ -73,7 +74,7 @@ public class GraphQlWebSocketOriginConfig {
         }
     }
 
-    /** Replaces the origin interceptor Spring GraphQL installed with one that knows the public host. */
+    /** Gives the handshake an origin interceptor that knows the public host, replacing the one Spring GraphQL installed if any. */
     record OriginPostProcessor(List<String> allowedOriginPatterns) implements BeanPostProcessor {
 
         @Override
@@ -90,8 +91,13 @@ public class GraphQlWebSocketOriginConfig {
 
         private void widenOriginCheck(WebSocketHttpRequestHandler handler) {
             List<HandshakeInterceptor> interceptors = new ArrayList<>(handler.getHandshakeInterceptors());
-            interceptors.replaceAll(interceptor -> interceptor instanceof OriginHandshakeInterceptor origin
-                    ? widen(origin) : interceptor);
+            if (interceptors.stream().noneMatch(OriginHandshakeInterceptor.class::isInstance)) {
+                // Nothing installed: the handler would fall back to its own same-origin check.
+                interceptors.addFirst(widen(new OriginHandshakeInterceptor()));
+            } else {
+                interceptors.replaceAll(interceptor -> interceptor instanceof OriginHandshakeInterceptor origin
+                        ? widen(origin) : interceptor);
+            }
             handler.setHandshakeInterceptors(interceptors);
         }
 

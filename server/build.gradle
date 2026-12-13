@@ -1,5 +1,5 @@
 plugins {
-    id "com.gorylenko.gradle-git-properties" version "4.0.1"
+    id "com.gorylenko.gradle-git-properties" version "4.0.2"
 }
 
 dependencies {
@@ -27,7 +27,7 @@ dependencies {
     // Testing: full-application integration tests against real PostgreSQL + RabbitMQ
     // (skipped when no container runtime is available)
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-amqp'
+    testImplementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
     testImplementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     testImplementation 'tools.jackson.core:jackson-databind'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
