@@ -1,5 +1,24 @@
 # Changelog
 
+## server v6.2.2
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.2.2` |
+| `ghcr.io/ister-app/migrations` | `6.2.2` |
+
+### Dependency updates
+
+- fix(deps): update Spring Boot to 4.2.0 and all other dependencies ([`e094ea6c`](https://github.com/ister-app/server/commit/e094ea6c))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.2.2
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.2.1...v6.2.2
+
 ## server v6.2.1
 
 | Image | Tag |
