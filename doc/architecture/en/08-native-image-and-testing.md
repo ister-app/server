@@ -78,6 +78,11 @@ Useful commands:
 CI runs `./gradlew build check jacocoTestReport sonar`. There is no separate linter or formatter —
 quality gating is SonarCloud (`org.sonarqube`) plus Jacoco coverage, both part of `check`.
 
+Coverage is measured over the whole build: the root `jacocoTestReport` merges the execution data of
+every module's tests into one report (`build/reports/jacoco/test/jacocoTestReport.xml`), and that is
+the report SonarCloud reads. So what the integration tests in `server` exercise in `disk`, `api` or
+`database` counts; the per-module reports only show a module's own tests.
+
 ## Commits and releases
 
 Commit subjects must be [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope):

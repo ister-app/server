@@ -383,4 +383,6 @@ centralized in `worker/.../http/MetadataRestClients`.
   DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock ./gradlew test
   ```
 - SonarCloud + Jacoco run in CI (`./gradlew build check jacocoTestReport sonar`); there is no separate linter
-  or formatter
+  or formatter. SonarCloud reads the **aggregated** report of the root `jacocoTestReport`
+  (`build/reports/jacoco/test/jacocoTestReport.xml`: all modules' tests over all modules' classes), so
+  the server module's integration tests count for the modules they exercise

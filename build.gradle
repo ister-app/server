@@ -8,11 +8,30 @@ plugins {
 	id "org.sonarqube" version "7.6.0.18749"
 }
 
+def aggregatedCoverageReport = layout.buildDirectory.file('reports/jacoco/test/jacocoTestReport.xml').get().asFile.path
+def coverageClassExcludes = [
+	'app/ister/tmdbapi/**',
+	'app/ister/core/entity/**',
+	'app/ister/core/enums/**',
+	'app/ister/core/eventdata/**',
+	'app/ister/*/config/**',
+	'app/ister/server/**',
+	'app/ister/disk/StartupTasks*',
+]
+
+repositories {
+	mavenCentral()
+}
+
 sonar {
 	properties {
 		property "sonar.projectKey", "ister-app_server"
 		property "sonar.organization", "ister-app"
 		property "sonar.host.url", "https://sonarcloud.io"
+		// One aggregated Jacoco report for the whole build (root jacocoTestReport, below): a
+		// per-module report only counts the tests of that module, so everything the server
+		// module's integration tests exercise in disk/api/database/… would read as uncovered.
+		property "sonar.coverage.jacoco.xmlReportPaths", aggregatedCoverageReport
 		property "sonar.coverage.exclusions", "**/tmdbapi/**,**/core/entity/**,**/core/enums/**,**/core/eventdata/**,**/config/**,**/server/**,**/disk/StartupTasks*"
 		// S2160 ("override equals in subclass"): BaseEntity's id-only equals is deliberate for JPA
 		// entities — subclass fields must NOT participate, and it cannot be final because a lazy
@@ -93,16 +112,33 @@ subprojects {
 		}
 		afterEvaluate {
 			classDirectories.setFrom(files(classDirectories.files.collect {
-				fileTree(dir: it, exclude: [
-					'app/ister/tmdbapi/**',
-					'app/ister/core/entity/**',
-					'app/ister/core/enums/**',
-					'app/ister/core/eventdata/**',
-					'app/ister/*/config/**',
-					'app/ister/server/**',
-					'app/ister/disk/StartupTasks*',
-				])
+				fileTree(dir: it, exclude: coverageClassExcludes)
 			}))
 		}
 	}
+
+	sonar {
+		properties {
+			property "sonar.coverage.jacoco.xmlReportPaths", aggregatedCoverageReport
+		}
+	}
+}
+
+// The aggregated report: the execution data of every module's tests over the classes of every
+// module. This is the one SonarCloud reads (see the sonar block above); the per-module reports
+// stay for a local look at a single module.
+tasks.named('jacocoTestReport') {
+	dependsOn subprojects.collect { it.tasks.named('test') }
+	executionData.setFrom(files(subprojects.collect { it.layout.buildDirectory.file('jacoco/test.exec') }).filter { it.exists() })
+	sourceDirectories.setFrom(files(subprojects.collect { it.sourceSets.main.allSource.srcDirs }))
+	classDirectories.setFrom(files(subprojects.collect { sub ->
+		sub.sourceSets.main.output.classesDirs.collect { fileTree(dir: it, exclude: coverageClassExcludes) }
+	}))
+	reports {
+		xml.required = true
+	}
+}
+
+tasks.named('sonar') {
+	mustRunAfter tasks.named('jacocoTestReport')
 }

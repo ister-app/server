@@ -83,6 +83,12 @@ CI draait `./gradlew build check jacocoTestReport sonar`. Er is geen aparte lint
 de kwaliteitsbewaking is SonarCloud (`org.sonarqube`) plus Jacoco-coverage, allebei onderdeel van
 `check`.
 
+Coverage wordt over de hele build gemeten: de `jacocoTestReport` van het rootproject voegt de
+uitvoeringsdata van de tests van elke module samen tot één rapport
+(`build/reports/jacoco/test/jacocoTestReport.xml`), en dat rapport leest SonarCloud. Wat de
+integratietests in `server` raken in `disk`, `api` of `database` telt dus mee; de rapporten per
+module laten alleen de eigen tests van die module zien.
+
 ## Commits en releases
 
 Commit-subjects moeten [Conventional Commits](https://www.conventionalcommits.org/) zijn
