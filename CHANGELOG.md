@@ -1,5 +1,31 @@
 # Changelog
 
+## server v6.3.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.3.0` |
+| `ghcr.io/ister-app/migrations` | `6.3.0` |
+
+### Features
+
+- feat(api): let a remote control read and set the playing device's volume ([`c0fab852`](https://github.com/ister-app/server/commit/c0fab852))
+
+### Other
+
+- refactor: clear the SonarCloud findings left after the coverage round ([`f4aa5bb3`](https://github.com/ister-app/server/commit/f4aa5bb3))
+- test: cover the photo library, storage and controller code with unit tests ([`df7d2ff7`](https://github.com/ister-app/server/commit/df7d2ff7))
+- refactor: resolve the open SonarCloud issues ([`78c769d5`](https://github.com/ister-app/server/commit/78c769d5))
+- build: measure coverage over the whole build with one aggregated Jacoco report ([`9f21118c`](https://github.com/ister-app/server/commit/9f21118c))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.3.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.2.2...v6.3.0
+
 ## server v6.2.2
 
 | Image | Tag |
