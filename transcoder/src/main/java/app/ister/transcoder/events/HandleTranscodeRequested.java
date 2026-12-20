@@ -44,7 +44,7 @@ public class HandleTranscodeRequested implements Handle<TranscodeRequestedData> 
         mediaFileSubjects.describe(data.getMediaFileId()).ifPresent(ActivityContext::report);
         try {
             hlsService.generateAllPlaylists(data.getMediaFileId(), data.getDirect(), data.getTranscode(), data.getSubtitleFormat(),
-                    data.getRequestingNodeUrl());
+                    data.getRequestingNodeUrl(), Boolean.TRUE.equals(data.getCopyAudio()));
             if (data.getKeepUntilEpochMillis() != null) {
                 transcodeService.extendKeepUntil(data.getMediaFileId(), data.getKeepUntilEpochMillis());
             }

@@ -75,7 +75,11 @@ for. Leftover work directories are removed at startup.
 
 This includes the `copy` (direct-play) qualities: video is stream-copied and cut on the same grid
 the playlists advertise (see the next section for where that grid stops), and copy audio keeps any MPEG-TS-native codec (AAC, MP3,
-AC-3, E-AC-3, DTS) untouched, falling back to AAC only for codecs MPEG-TS cannot carry. Copy audio
+AC-3, E-AC-3, DTS including DTS-HD, TrueHD) untouched, falling back to AAC only for codecs MPEG-TS cannot carry. A player
+that hands Dolby or DTS sound to a receiver needs it that way, also when the video has to be
+re-encoded: with `copyAudio=true` on `master.m3u8` the 720p and 480p variants point at the copy
+audio group instead of the AAC one. TrueHD can only be entered on its sync packets, a few
+milliseconds apart, so a copy pass that starts halfway begins on one of those. Copy audio
 used to be advertised as a single whole-file segment generated on demand; on long files that
 blocked the first request for minutes and starved the client's audio stream while video segments
 raced ahead. Video passes also set `omit_video_pes_length=0`: without explicit PES lengths the

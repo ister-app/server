@@ -25,6 +25,11 @@ public class TranscodeRequestedData extends MessageData {
     private Boolean direct;
     private Boolean transcode;
     private SubtitleFormat subtitleFormat;
+    /**
+     * Give the re-encoded video variants the audio as it is in the file instead of AAC.
+     * Null (older producers) = no.
+     */
+    private Boolean copyAudio;
     private Boolean preTranscode;
     /** Keep the HLS cache for this media file at least until this moment (epoch millis). */
     private Long keepUntilEpochMillis;

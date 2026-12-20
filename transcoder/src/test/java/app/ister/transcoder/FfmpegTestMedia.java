@@ -117,6 +117,34 @@ final class FfmpegTestMedia {
         return streams.isEmpty() ? null : streams.getFirst().getPixFmt();
     }
 
+    /** Re-encodes the audio of {@code source} to Dolby TrueHD; the video is copied. */
+    static Path trueHd(Jaffree jaffree, Path source, Path target) {
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromPath(source))
+                .addOutput(UrlOutput.toPath(target)
+                        .addArguments("-c:v", "copy")
+                        .addArguments("-c:a", "truehd")
+                        .addArguments("-ac", "2")
+                        // FFmpeg still calls its TrueHD encoder experimental.
+                        .addArguments("-strict", "experimental"))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return target;
+    }
+
+    /** Codec of the first audio stream, e.g. {@code truehd}. */
+    static String audioCodec(Jaffree jaffree, Path file) {
+        var streams = jaffree.getFFPROBE()
+                .setShowStreams(true)
+                .setSelectStreams(com.github.kokorin.jaffree.StreamType.AUDIO)
+                .setInput(file)
+                .setLogLevel(LogLevel.ERROR)
+                .execute()
+                .getStreams();
+        return streams.isEmpty() ? null : streams.getFirst().getCodecName();
+    }
+
     /** Re-encodes the video of {@code source} with ten bits per sample; the audio is copied. */
     static Path tenBit(Jaffree jaffree, Path source, Path target) {
         jaffree.getFFMPEG()

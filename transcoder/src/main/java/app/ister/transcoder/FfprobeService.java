@@ -208,13 +208,17 @@ public class FfprobeService {
      * <p>
      * A stream copy that starts halfway has to begin on a packet, and which packet a from-zero
      * pass would have cut on is a property of the source: it is looked up, not computed.
+     * <p>
+     * Only packets a stream can be entered on count. For nearly every audio codec that is all
+     * of them, but TrueHD has such a packet only every few milliseconds: FFmpeg begins a copy
+     * and cuts a segment on those alone.
      */
     public double firstPacketAtOrAfter(String filePath, int streamIndex, double atOrAfter) {
         String interval = atOrAfter <= 0
                 ? "%+#8"
                 : String.format(Locale.ROOT, "%.6f%%%.6f", Math.max(0.0, atOrAfter - 0.5), atOrAfter + 2.0);
         FFprobeResult result = jaffree.getFFPROBE()
-                .setShowEntries("packet=pts,pts_time:stream=index,time_base")
+                .setShowEntries("packet=pts,pts_time,flags:stream=index,time_base")
                 .setSelectStreams(String.valueOf(streamIndex))
                 .setReadIntervals(interval)
                 .setInput(filePath)
@@ -225,6 +229,8 @@ public class FfprobeService {
         for (var packet : result.getPackets()) {
             double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
             if (Double.isNaN(pts) || pts < atOrAfter - 1e-7) continue;
+            String flags = packet.getFlags();
+            if (flags != null && !flags.contains("K")) continue;
             if (Double.isNaN(best) || pts < best) best = pts;
         }
         return best;

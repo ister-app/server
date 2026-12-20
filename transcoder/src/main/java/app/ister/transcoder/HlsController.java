@@ -34,6 +34,9 @@ public class HlsController {
     /**
      * @param direct    include the stream-copy (direct) quality variant (default: true)
      * @param transcode include the re-encoded 720p and 480p quality variants (default: true)
+     * @param copyAudio give those re-encoded variants the audio as it is in the file instead of
+     *                  AAC, for a player that passes Dolby or DTS sound on to a receiver
+     *                  (default: false)
      * @param token     stream token for authentication (appended to all URIs in the playlist)
      */
     @GetMapping("/hls/{mediaFileId}/master.m3u8")
@@ -42,8 +45,9 @@ public class HlsController {
             @RequestParam(defaultValue = "true") boolean direct,
             @RequestParam(defaultValue = "true") boolean transcode,
             @RequestParam(defaultValue = "WEBVTT") SubtitleFormat subtitleFormat,
+            @RequestParam(defaultValue = "false") boolean copyAudio,
             @RequestParam(required = false) String token) throws IOException {
-        String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat);
+        String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)

@@ -228,6 +228,31 @@ class HlsServiceTest {
     }
 
     @Test
+    void getMasterPlaylistTranscodeWithCopiedAudio() throws IOException {
+        UUID id = UUID.randomUUID();
+        MediaFileStreamEntity videoStream = videoStream(0, 1920, 1080);
+        MediaFileStreamEntity audioStream = audioStream(1, "eng", "English");
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream, audioStream);
+
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
+        when(ffprobeService.getTotalDuration("/test/video.mkv")).thenReturn(10.0);
+
+        hlsService.generateAllPlaylists(id, false, true, SubtitleFormat.SRT, null, true);
+        String master = hlsService.getMasterPlaylist(id, false, true, SubtitleFormat.SRT, true);
+
+        assertFalse(master.contains("stream_video_copy.m3u8"));
+        assertTrue(master.contains("stream_video_720p.m3u8"));
+        assertTrue(master.contains("AUDIO=\"audio-copy\""));
+        assertFalse(master.contains("audio-192k"));
+        // The playlist the master points at was written too, and is kept apart from the
+        // master of the same request without copied audio.
+        assertTrue(hlsService.getStreamPlaylist(id, "stream_audio_1_copy.m3u8").contains("#EXTINF"));
+        hlsService.generateAllPlaylists(id, false, true, SubtitleFormat.SRT);
+        assertTrue(hlsService.getMasterPlaylist(id, false, true, SubtitleFormat.SRT).contains("audio-192k"));
+    }
+
+    @Test
     void getMasterPlaylistBothDirectAndTranscode() throws IOException {
         UUID id = UUID.randomUUID();
         MediaFileStreamEntity videoStream = videoStream(0, 1920, 1080);

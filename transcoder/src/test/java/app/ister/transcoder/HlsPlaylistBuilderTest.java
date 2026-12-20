@@ -50,6 +50,39 @@ class HlsPlaylistBuilderTest {
     }
 
     @Test
+    void buildMasterPlaylistCopyAudioGivesTheReEncodedVariantsTheCopyGroup() {
+        MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        String result = builder.buildMasterPlaylist(mediaFile, false, true, SubtitleFormat.SRT, true);
+
+        assertFalse(result.contains("stream_video_copy.m3u8"));
+        assertTrue(result.contains("stream_video_720p.m3u8"));
+        assertTrue(result.contains("stream_video_480p.m3u8"));
+        // The audio is the one of the file, for a receiver to decode: no AAC group is offered.
+        assertTrue(result.contains("stream_audio_1_copy.m3u8"));
+        assertTrue(result.contains("DEFAULT=YES"));
+        assertFalse(result.contains("audio-192k"));
+        assertEquals(2, result.split("AUDIO=\"audio-copy\"", -1).length - 1);
+    }
+
+    @Test
+    void buildMasterPlaylistCopyAudioWithBothKeepsOneCopyGroup() {
+        MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        String result = builder.buildMasterPlaylist(mediaFile, true, true, SubtitleFormat.SRT, true);
+
+        assertEquals(1, result.split("#EXT-X-MEDIA:TYPE=AUDIO", -1).length - 1);
+        assertEquals(3, result.split("AUDIO=\"audio-copy\"", -1).length - 1);
+        assertFalse(result.contains("audio-192k"));
+    }
+
+    @Test
+    void buildMasterPlaylistCopyAudioChangesNothingWithoutVideo() {
+        MediaFileEntity mediaFile = mediaFile(audioStream(0, "eng", "English"));
+
+        assertEquals(builder.buildMasterPlaylist(mediaFile, false, true, SubtitleFormat.SRT, false),
+                builder.buildMasterPlaylist(mediaFile, false, true, SubtitleFormat.SRT, true));
+    }
+
+    @Test
     void buildMasterPlaylistBothContainsAllVariants() {
         MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
         String result = builder.buildMasterPlaylist(mediaFile, true, true, SubtitleFormat.WEBVTT);

@@ -86,7 +86,12 @@ public class HlsTranscodeService {
     /** Marker in a cache dir: this file's passes fell back to starting at zero, see {@link #fallBackToLegacyTiming}. */
     static final String LEGACY_TIMING_MARKER = "legacy_timing";
 
-    private static final Set<String> MPEGTS_NATIVE_AUDIO_CODECS = Set.of("aac", "mp3", "ac3", "eac3", "dts");
+    /**
+     * The audio codecs the copy quality leaves as they are. {@code dts} is every DTS profile,
+     * DTS-HD Master Audio included; with {@code truehd} that covers the lossless tracks of a
+     * Blu-ray, which a player passes on to a receiver only when they arrive untouched.
+     */
+    private static final Set<String> MPEGTS_NATIVE_AUDIO_CODECS = Set.of("aac", "mp3", "ac3", "eac3", "dts", "truehd");
 
     /** Marker file written after a pass finished successfully: {@code done_<segmentPrefix>}. */
     static final String DONE_MARKER_PREFIX = "done_";
@@ -861,7 +866,7 @@ public class HlsTranscodeService {
         SegmentGrid grid = gridFor(inputPath, StreamRole.audio(streamIdx));
         String segmentPrefix = String.format("seg_audio_%d_%s_", streamIdx, audioQuality.getLabel());
 
-        // COPY keeps any MPEG-TS-native codec (DTS, AC-3, MP3, AAC, …) untouched and only
+        // COPY keeps any MPEG-TS-native codec (DTS, TrueHD, AC-3, MP3, AAC, …) untouched and only
         // falls back to AAC for codecs MPEG-TS cannot carry (FLAC, ALAC). The transcode
         // qualities target AAC, so there a copy is only possible when the source already is AAC.
         boolean copySource = audioQuality == AudioQuality.COPY

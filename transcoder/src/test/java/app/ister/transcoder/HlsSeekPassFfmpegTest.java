@@ -154,6 +154,21 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
+    void copiedTrueHdStaysTrueHdAndMatchesFromHalfway() throws IOException {
+        // TrueHD is what a receiver decodes itself: it has to reach the player as it is.
+        Path src = FfmpegTestMedia.trueHd(jaffree, matroska(), tempDir.resolve("truehd.mkv"));
+        int count = service.gridFor(src.toString(), StreamRole.audio(1)).segmentCount();
+
+        service.startAudioPass(src.toString(), fromZero, 1, AudioQuality.COPY, "truehd");
+        service.startAudioPass(src.toString(), fromHalfway, 1, AudioQuality.COPY, "truehd", false, from(HALFWAY));
+
+        List<String> segments = FfmpegTestMedia.segments(fromZero, "seg_audio_1_copy_");
+        assertEquals(count, segments.size());
+        assertEquals("truehd", FfmpegTestMedia.audioCodec(jaffree, fromZero.resolve(segments.getFirst())));
+        assertSameSegmentsFrom(HALFWAY, "seg_audio_1_copy_", count, MATROSKA_ROUNDING);
+    }
+
+    @Test
     void audioThatStartsLaterThanTheVideoKeepsItsOffsetFromHalfway() throws IOException {
         // The audio track begins a third of a second into the file. Both the encoder's frame
         // grid and the A/V offset hang on that start; a pass from halfway must reproduce both.

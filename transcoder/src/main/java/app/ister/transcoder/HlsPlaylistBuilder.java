@@ -94,6 +94,17 @@ public class HlsPlaylistBuilder {
      * @param transcode include the re-encoded (720p + 480p) quality variants
      */
     public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode, SubtitleFormat subtitleFormat) {
+        return buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat, false);
+    }
+
+    /**
+     * @param copyAudio give the re-encoded video variants the audio as it is in the file (the
+     *                  copy group) instead of AAC. For a player that hands Dolby or DTS sound
+     *                  to a receiver, which only decodes it when it arrives untouched. Has no
+     *                  effect on a file without video.
+     */
+    public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
+                                      SubtitleFormat subtitleFormat, boolean copyAudio) {
         List<MediaFileStreamEntity> streams = mediaFile.getMediaFileStreamEntity();
 
         MediaFileStreamEntity videoStream = streams.stream()
@@ -122,6 +133,10 @@ public class HlsPlaylistBuilder {
 
         // Index mapping: 0=COPY/direct, 1=720p/transcode, 2=480p/transcode
         boolean[] includeVideo = {direct, transcode, transcode};
+        // With copyAudio the re-encoded variants point at the copy group, and nothing is left
+        // that points at the AAC one.
+        boolean keepAudio = copyAudio && transcode && videoStream != null;
+        boolean[] includeAudio = {direct || keepAudio, transcode && !keepAudio, transcode && !keepAudio};
         AudioQuality[] audioQualities = AudioQuality.values();
         VideoQuality[] videoQualities = VideoQuality.values();
         StringBuilder sb = new StringBuilder();
@@ -141,10 +156,10 @@ public class HlsPlaylistBuilder {
         // players that still hold an old master.
         List<MediaFileStreamEntity> advertisedSubtitles =
                 subtitleFormat == SubtitleFormat.SRT ? List.of() : subtitleStreams;
-        appendAudioMediaEntries(sb, audioStreams, audioQualities, includeVideo);
+        appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, videoQualities, audioQualities, includeVideo, srcWidth, srcHeight, advertisedSubtitles);
+            appendVideoVariants(sb, videoQualities, keepAudio, includeVideo, srcWidth, srcHeight, advertisedSubtitles);
         } else if (!audioStreams.isEmpty()) {
             appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
         }
@@ -153,7 +168,7 @@ public class HlsPlaylistBuilder {
     }
 
     private void appendAudioMediaEntries(StringBuilder sb, List<MediaFileStreamEntity> audioStreams,
-                                          AudioQuality[] audioQualities, boolean[] includeVideo) {
+                                          AudioQuality[] audioQualities, boolean[] includeAudio) {
         // Audio EXT-X-MEDIA: transcoded variants (720p and 480p) share a single audio group
         // so that ABR switching does not reset hls.js's audio SourceBuffer.
         boolean firstGroup = true;
@@ -161,7 +176,7 @@ public class HlsPlaylistBuilder {
         for (int qi = 0; qi < audioQualities.length; qi++) {
             AudioQuality aq = audioQualities[qi];
             boolean isTranscoded = (aq == AudioQuality.Q192K || aq == AudioQuality.Q64K);
-            if (!includeVideo[qi] || (isTranscoded && transcodedAudioEmitted)) continue;
+            if (!includeAudio[qi] || (isTranscoded && transcodedAudioEmitted)) continue;
             AudioQuality emitAq = isTranscoded ? AudioQuality.Q192K : aq;
             appendAudioGroupEntries(sb, "audio-" + emitAq.getLabel(), audioStreams, emitAq, firstGroup);
             firstGroup = false;
@@ -228,7 +243,7 @@ public class HlsPlaylistBuilder {
         }
     }
 
-    private void appendVideoVariants(StringBuilder sb, VideoQuality[] videoQualities, AudioQuality[] audioQualities,
+    private void appendVideoVariants(StringBuilder sb, VideoQuality[] videoQualities, boolean keepAudio,
                                       boolean[] includeVideo, int srcWidth, int srcHeight,
                                       List<MediaFileStreamEntity> subtitleStreams) {
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
@@ -238,8 +253,8 @@ public class HlsPlaylistBuilder {
         sb.append("\n");
         for (int i = 0; i < videoQualities.length; i++) {
             if (!includeVideo[i]) continue;
-            AudioQuality variantAq = audioQualities[i];
-            AudioQuality resolvedAq = (variantAq == AudioQuality.Q64K) ? AudioQuality.Q192K : variantAq;
+            // Index 0 is the copy variant; 720p and 480p share one AAC group (192k).
+            AudioQuality resolvedAq = (i == 0 || keepAudio) ? AudioQuality.COPY : AudioQuality.Q192K;
             String audioGroup = "audio-" + resolvedAq.getLabel();
             sb.append(String.format(
                     "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"%s\"%s%n",

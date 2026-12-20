@@ -695,6 +695,20 @@ class HlsTranscodeServiceTest {
     }
 
     @Test
+    void startAudioPassCopyQualityStreamCopiesTrueHd() {
+        when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of()));
+        FFmpeg ffmpegMock = mock(FFmpeg.class, RETURNS_SELF);
+        when(jaffree.getFFMPEG()).thenReturn(ffmpegMock);
+        when(ffmpegMock.executeAsync()).thenReturn(completedFFmpegFuture());
+
+        // A receiver only decodes TrueHD (and the Atmos in it) that arrives as it is in the file.
+        service.startAudioPass("/test/video.mkv", tempDir, 1, AudioQuality.COPY, "truehd");
+
+        verify(ffmpegMock).executeAsync();
+        assertContainsSequence(outputArgsOf(ffmpegMock), "-c:a", "copy");
+    }
+
+    @Test
     void startAudioPassCopyQualityTranscodesNonNativeCodecToAac() {
         when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of()));
         FFmpeg ffmpegMock = mock(FFmpeg.class, RETURNS_SELF);
