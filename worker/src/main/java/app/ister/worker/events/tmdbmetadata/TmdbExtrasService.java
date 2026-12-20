@@ -15,7 +15,7 @@ import app.ister.tmdbapi.model.TvSeriesKeywords200Response;
 import app.ister.tmdbapi.model.TvSeriesKeywords200ResponseResultsInner;
 import app.ister.tmdbapi.model.TvSeriesVideos200Response;
 import app.ister.worker.clients.TmdbClient;
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,10 +49,10 @@ public class TmdbExtrasService {
     }
 
     public void fetchForMovie(MovieEntity movie, int tmdbMovieId) {
-        safeCall("movie release dates", () -> tmdbClient._movieReleaseDates(tmdbMovieId).getBody())
+        safeCall("movie release dates", () -> tmdbClient.movieReleaseDates(tmdbMovieId).getBody())
                 .flatMap(this::movieCertification)
                 .ifPresent(movie::setContentRating);
-        safeCall("movie videos", () -> tmdbClient._movieVideos(tmdbMovieId, "en-US").getBody())
+        safeCall("movie videos", () -> tmdbClient.movieVideos(tmdbMovieId, "en-US").getBody())
                 .map(MovieVideos200Response::getResults)
                 .flatMap(results -> selectTrailer(results.stream()
                         .map(video -> new Video(video.getKey(), video.getSite(), video.getType(), Boolean.TRUE.equals(video.getOfficial())))
@@ -61,21 +61,21 @@ public class TmdbExtrasService {
                     movie.setTrailerKey(trailer.key());
                     movie.setTrailerSite(trailer.site());
                 });
-        safeCall("movie keywords", () -> tmdbClient._movieKeywords(String.valueOf(tmdbMovieId)).getBody())
+        safeCall("movie keywords", () -> tmdbClient.movieKeywords(String.valueOf(tmdbMovieId)).getBody())
                 .map(MovieKeywords200Response::getKeywords)
                 .map(keywords -> TmdbFieldUtil.joinNonBlank(keywords, MovieKeywords200ResponseKeywordsInner::getName))
                 .ifPresent(movie::setKeywords);
     }
 
     public void fetchForShow(ShowEntity show, int tmdbSeriesId) {
-        safeCall("tv content ratings", () -> tmdbClient._tvSeriesContentRatings(tmdbSeriesId).getBody())
+        safeCall("tv content ratings", () -> tmdbClient.tvSeriesContentRatings(tmdbSeriesId).getBody())
                 .flatMap(this::tvContentRating)
                 .ifPresent(show::setContentRating);
-        safeCall("tv external ids", () -> tmdbClient._tvSeriesExternalIds(tmdbSeriesId).getBody())
+        safeCall("tv external ids", () -> tmdbClient.tvSeriesExternalIds(tmdbSeriesId).getBody())
                 .map(TvSeriesExternalIds200Response::getImdbId)
                 .map(TmdbFieldUtil::blankToNull)
                 .ifPresent(show::setImdbId);
-        safeCall("tv videos", () -> tmdbClient._tvSeriesVideos(tmdbSeriesId, null, "en-US").getBody())
+        safeCall("tv videos", () -> tmdbClient.tvSeriesVideos(tmdbSeriesId, null, "en-US").getBody())
                 .map(TvSeriesVideos200Response::getResults)
                 .flatMap(results -> selectTrailer(results.stream()
                         .map(video -> new Video(video.getKey(), video.getSite(), video.getType(), Boolean.TRUE.equals(video.getOfficial())))
@@ -84,7 +84,7 @@ public class TmdbExtrasService {
                     show.setTrailerKey(trailer.key());
                     show.setTrailerSite(trailer.site());
                 });
-        safeCall("tv keywords", () -> tmdbClient._tvSeriesKeywords(tmdbSeriesId).getBody())
+        safeCall("tv keywords", () -> tmdbClient.tvSeriesKeywords(tmdbSeriesId).getBody())
                 .map(TvSeriesKeywords200Response::getResults)
                 .map(keywords -> TmdbFieldUtil.joinNonBlank(keywords, TvSeriesKeywords200ResponseResultsInner::getName))
                 .ifPresent(show::setKeywords);
@@ -93,7 +93,7 @@ public class TmdbExtrasService {
     private <T> Optional<T> safeCall(String what, Supplier<T> call) {
         try {
             return Optional.ofNullable(call.get());
-        } catch (FeignException e) {
+        } catch (RestClientException e) {
             log.warn("Fetching TMDB {} failed, leaving field empty: {}", what, e.getMessage());
             return Optional.empty();
         }

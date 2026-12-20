@@ -62,7 +62,7 @@ public class StartupTasks implements ApplicationListener<ContextRefreshedEvent> 
      */
     @Override
     public void onApplicationEvent(ContextRefreshedEvent event) {
-        // Skip events propagated from child contexts (e.g., Feign client named contexts),
+        // Skip events propagated from child contexts (e.g. a library's named contexts),
         // since ContextRefreshedEvent bubbles up to parent and would run startup tasks twice.
         if (event.getApplicationContext().getParent() != null) {
             return;

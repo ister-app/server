@@ -55,7 +55,7 @@ class CreditsServiceTest {
                 .cast(List.of(new MovieCredits200ResponseCastInner()
                         .id(5).name("Actor").character("Neo").order(0).creditId("c1").profilePath("/p.jpg")))
                 .crew(List.of(new MovieCredits200ResponseCrewInner().id(6).name("Director")));
-        when(tmdbClient._movieCredits(603, "en-US")).thenReturn(ResponseEntity.ok(credits));
+        when(tmdbClient.movieCredits(603, "en-US")).thenReturn(ResponseEntity.ok(credits));
         when(personLookupService.getOrCreateFromTmdb(5L, "Actor", "/p.jpg")).thenReturn(person);
 
         subject.fetchForMovie(movie, 603);
@@ -83,7 +83,7 @@ class CreditsServiceTest {
                         .roles(List.of(
                                 new TvSeriesAggregateCredits200ResponseCastInnerRolesInner().character("Role A").creditId("r1"),
                                 new TvSeriesAggregateCredits200ResponseCastInnerRolesInner().character("Role B").creditId("r2")))));
-        when(tmdbClient._tvSeriesAggregateCredits(1399, "en-US")).thenReturn(ResponseEntity.ok(credits));
+        when(tmdbClient.tvSeriesAggregateCredits(1399, "en-US")).thenReturn(ResponseEntity.ok(credits));
         when(personLookupService.getOrCreateFromTmdb(5L, "Actor", null)).thenReturn(person);
 
         subject.fetchForShow(show, 1399);
@@ -108,7 +108,7 @@ class CreditsServiceTest {
                 .guestStars(List.of(new TvEpisodeCredits200ResponseGuestStarsInner()
                         .id(9).name("Guest").character("Villain").order(10).creditId("g1")));
         PersonEntity guest = PersonEntity.builder().name("Guest").build();
-        when(tmdbClient._tvEpisodeCredits(1399, 2, 3, "en-US")).thenReturn(ResponseEntity.ok(credits));
+        when(tmdbClient.tvEpisodeCredits(1399, 2, 3, "en-US")).thenReturn(ResponseEntity.ok(credits));
         when(personLookupService.getOrCreateFromTmdb(5L, "Actor", null)).thenReturn(person);
         when(personLookupService.getOrCreateFromTmdb(9L, "Guest", null)).thenReturn(guest);
 
@@ -130,7 +130,7 @@ class CreditsServiceTest {
     void nullResponseBodyIsIgnored() {
         MovieEntity movie = MovieEntity.builder().name("Movie").build();
         ResponseEntity<MovieCredits200Response> emptyResponse = ResponseEntity.ok().build();
-        when(tmdbClient._movieCredits(603, "en-US")).thenReturn(emptyResponse);
+        when(tmdbClient.movieCredits(603, "en-US")).thenReturn(emptyResponse);
 
         subject.fetchForMovie(movie, 603);
 

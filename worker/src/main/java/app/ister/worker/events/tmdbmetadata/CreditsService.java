@@ -32,7 +32,7 @@ public class CreditsService {
 
     public void fetchForMovie(MovieEntity movie, int tmdbMovieId) {
         creditRepository.deleteByMovieEntityId(movie.getId());
-        MovieCredits200Response credits = tmdbClient._movieCredits(tmdbMovieId, LANGUAGE).getBody();
+        MovieCredits200Response credits = tmdbClient.movieCredits(tmdbMovieId, LANGUAGE).getBody();
         if (credits == null) {
             return;
         }
@@ -53,7 +53,7 @@ public class CreditsService {
 
     public void fetchForShow(ShowEntity show, int tmdbSeriesId) {
         creditRepository.deleteByShowEntityId(show.getId());
-        TvSeriesAggregateCredits200Response credits = tmdbClient._tvSeriesAggregateCredits(tmdbSeriesId, LANGUAGE).getBody();
+        TvSeriesAggregateCredits200Response credits = tmdbClient.tvSeriesAggregateCredits(tmdbSeriesId, LANGUAGE).getBody();
         if (credits == null) {
             return;
         }
@@ -76,7 +76,7 @@ public class CreditsService {
 
     public void fetchForEpisode(EpisodeEntity episode, int tmdbSeriesId, int seasonNumber, int episodeNumber) {
         creditRepository.deleteByEpisodeEntityId(episode.getId());
-        TvEpisodeCredits200Response credits = tmdbClient._tvEpisodeCredits(tmdbSeriesId, seasonNumber, episodeNumber, LANGUAGE).getBody();
+        TvEpisodeCredits200Response credits = tmdbClient.tvEpisodeCredits(tmdbSeriesId, seasonNumber, episodeNumber, LANGUAGE).getBody();
         if (credits == null) {
             return;
         }

@@ -6,7 +6,7 @@ import app.ister.tmdbapi.model.MovieDetails200ResponseProductionCompaniesInner;
 import app.ister.tmdbapi.model.MovieDetails200ResponseProductionCountriesInner;
 import app.ister.tmdbapi.model.SearchMovie200ResponseResultsInner;
 import app.ister.worker.clients.TmdbClient;
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,8 +37,8 @@ public class MovieMetadata {
                 .flatMap(result -> getInfoForShow(result, language));
     }
 
-    private Optional<TMDBResult> getInfoForShow(@Valid SearchMovie200ResponseResultsInner movieResultsPage, String language) throws FeignException {
-        MovieDetails200Response movieDb = tmdbClient._movieDetails(movieResultsPage.getId(), "", language).getBody();
+    private Optional<TMDBResult> getInfoForShow(@Valid SearchMovie200ResponseResultsInner movieResultsPage, String language) throws RestClientException {
+        MovieDetails200Response movieDb = tmdbClient.movieDetails(movieResultsPage.getId(), "", language).getBody();
         if (movieDb == null) {
             log.debug("Couldn't find Movie {} {} {}", movieResultsPage.getTitle(), movieResultsPage.getReleaseDate(), language);
             return Optional.empty();
@@ -49,7 +49,7 @@ public class MovieMetadata {
         String overview = movieDb.getOverview();
         String tagline = movieDb.getTagline();
         if (TmdbLanguageFallback.needsFallback(language, title, movieDb.getOriginalTitle(), movieDb.getOriginalLanguage())) {
-            MovieDetails200Response english = tmdbClient._movieDetails(movieResultsPage.getId(), "", TmdbLanguageFallback.FALLBACK_LANGUAGE).getBody();
+            MovieDetails200Response english = tmdbClient.movieDetails(movieResultsPage.getId(), "", TmdbLanguageFallback.FALLBACK_LANGUAGE).getBody();
             if (english != null) {
                 title = TmdbLanguageFallback.pick(english.getTitle(), title);
                 overview = TmdbLanguageFallback.pick(overview, english.getOverview());

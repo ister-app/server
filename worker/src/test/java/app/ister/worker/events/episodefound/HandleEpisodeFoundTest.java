@@ -15,7 +15,7 @@ import app.ister.worker.events.tmdbmetadata.ImageDownloadService;
 import app.ister.worker.events.tmdbmetadata.ImageSave;
 import app.ister.worker.events.tmdbmetadata.MetadataSave;
 import app.ister.worker.events.tmdbmetadata.TMDBResult;
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -200,7 +200,7 @@ class HandleEpisodeFoundTest {
     }
 
     @Test
-    void handleThrowsOnFeignException() throws Exception {
+    void handleThrowsOnRestClientException() throws Exception {
         ReflectionTestUtils.setField(subject, "apikey", "test-key");
         UUID episodeId = UUID.randomUUID();
         ShowEntity show = ShowEntity.builder().name("Show").releaseYear(2024).build();
@@ -214,9 +214,9 @@ class HandleEpisodeFoundTest {
 
         when(episodeRepository.findById(episodeId)).thenReturn(Optional.of(episodeEntity));
         when(episodeMetadata.getMetadata(anyString(), anyInt(), anyInt(), anyInt(), anyString()))
-                .thenThrow(mock(FeignException.class));
+                .thenThrow(mock(RestClientException.class));
 
-        assertThrows(FeignException.class, () -> subject.handle(data));
+        assertThrows(RestClientException.class, () -> subject.handle(data));
     }
 
     @Test

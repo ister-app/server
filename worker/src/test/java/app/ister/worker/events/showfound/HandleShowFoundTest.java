@@ -22,7 +22,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -199,7 +199,7 @@ class HandleShowFoundTest {
     }
 
     @Test
-    void handleThrowsOnFeignException() {
+    void handleThrowsOnRestClientException() {
         ReflectionTestUtils.setField(subject, "apikey", "test-key");
         UUID showId = UUID.randomUUID();
         ShowEntity showEntity = ShowEntity.builder().id(showId).name("Show").releaseYear(2024).build();
@@ -209,9 +209,9 @@ class HandleShowFoundTest {
                 .build();
 
         when(showRepository.findById(showId)).thenReturn(Optional.of(showEntity));
-        when(showMetadata.getMetadata(anyString(), anyInt(), anyString())).thenThrow(mock(FeignException.class));
+        when(showMetadata.getMetadata(anyString(), anyInt(), anyString())).thenThrow(mock(RestClientException.class));
 
-        assertThrows(FeignException.class, () -> subject.handle(data));
+        assertThrows(RestClientException.class, () -> subject.handle(data));
     }
 
     @Test

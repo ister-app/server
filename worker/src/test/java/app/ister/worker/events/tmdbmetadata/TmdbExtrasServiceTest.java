@@ -16,7 +16,7 @@ import app.ister.tmdbapi.model.TvSeriesKeywords200Response;
 import app.ister.tmdbapi.model.TvSeriesKeywords200ResponseResultsInner;
 import app.ister.tmdbapi.model.TvSeriesVideos200Response;
 import app.ister.worker.clients.TmdbClient;
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,9 +51,9 @@ class TmdbExtrasServiceTest {
     }
 
     private void stubMovieCalls(MovieReleaseDates200Response releaseDates, MovieVideos200Response videos, MovieKeywords200Response keywords) {
-        when(tmdbClientMock._movieReleaseDates(1)).thenReturn(ResponseEntity.ok(releaseDates));
-        when(tmdbClientMock._movieVideos(1, "en-US")).thenReturn(ResponseEntity.ok(videos));
-        when(tmdbClientMock._movieKeywords("1")).thenReturn(ResponseEntity.ok(keywords));
+        when(tmdbClientMock.movieReleaseDates(1)).thenReturn(ResponseEntity.ok(releaseDates));
+        when(tmdbClientMock.movieVideos(1, "en-US")).thenReturn(ResponseEntity.ok(videos));
+        when(tmdbClientMock.movieKeywords("1")).thenReturn(ResponseEntity.ok(keywords));
     }
 
     @Test
@@ -130,9 +130,9 @@ class TmdbExtrasServiceTest {
 
     @Test
     void movieFailedCallsLeaveFieldsNull() {
-        when(tmdbClientMock._movieReleaseDates(1)).thenThrow(mock(FeignException.class));
-        when(tmdbClientMock._movieVideos(1, "en-US")).thenThrow(mock(FeignException.class));
-        when(tmdbClientMock._movieKeywords("1")).thenThrow(mock(FeignException.class));
+        when(tmdbClientMock.movieReleaseDates(1)).thenThrow(mock(RestClientException.class));
+        when(tmdbClientMock.movieVideos(1, "en-US")).thenThrow(mock(RestClientException.class));
+        when(tmdbClientMock.movieKeywords("1")).thenThrow(mock(RestClientException.class));
 
         subject.fetchForMovie(movie, 1);
 
@@ -143,16 +143,16 @@ class TmdbExtrasServiceTest {
 
     @Test
     void showHappyFlow() {
-        when(tmdbClientMock._tvSeriesContentRatings(2)).thenReturn(ResponseEntity.ok(
+        when(tmdbClientMock.tvSeriesContentRatings(2)).thenReturn(ResponseEntity.ok(
                 new TvSeriesContentRatings200Response().results(List.of(
                         new TvSeriesContentRatings200ResponseResultsInner().iso31661("US").rating("TV-MA"),
                         new TvSeriesContentRatings200ResponseResultsInner().iso31661("NL").rating("16")))));
-        when(tmdbClientMock._tvSeriesExternalIds(2)).thenReturn(ResponseEntity.ok(
+        when(tmdbClientMock.tvSeriesExternalIds(2)).thenReturn(ResponseEntity.ok(
                 new TvSeriesExternalIds200Response().imdbId("tt0944947")));
-        when(tmdbClientMock._tvSeriesVideos(2, null, "en-US")).thenReturn(ResponseEntity.ok(
+        when(tmdbClientMock.tvSeriesVideos(2, null, "en-US")).thenReturn(ResponseEntity.ok(
                 new TvSeriesVideos200Response().results(List.of(
                         new app.ister.tmdbapi.model.TvSeriesVideos200ResponseResultsInner().key("show1").site("YouTube").type("Trailer").official(true)))));
-        when(tmdbClientMock._tvSeriesKeywords(2)).thenReturn(ResponseEntity.ok(
+        when(tmdbClientMock.tvSeriesKeywords(2)).thenReturn(ResponseEntity.ok(
                 new TvSeriesKeywords200Response().results(List.of(
                         new TvSeriesKeywords200ResponseResultsInner().name("dragons")))));
 
@@ -167,10 +167,10 @@ class TmdbExtrasServiceTest {
 
     @Test
     void showFailedCallsLeaveFieldsNull() {
-        when(tmdbClientMock._tvSeriesContentRatings(2)).thenThrow(mock(FeignException.class));
-        when(tmdbClientMock._tvSeriesExternalIds(2)).thenThrow(mock(FeignException.class));
-        when(tmdbClientMock._tvSeriesVideos(2, null, "en-US")).thenThrow(mock(FeignException.class));
-        when(tmdbClientMock._tvSeriesKeywords(2)).thenThrow(mock(FeignException.class));
+        when(tmdbClientMock.tvSeriesContentRatings(2)).thenThrow(mock(RestClientException.class));
+        when(tmdbClientMock.tvSeriesExternalIds(2)).thenThrow(mock(RestClientException.class));
+        when(tmdbClientMock.tvSeriesVideos(2, null, "en-US")).thenThrow(mock(RestClientException.class));
+        when(tmdbClientMock.tvSeriesKeywords(2)).thenThrow(mock(RestClientException.class));
 
         subject.fetchForShow(show, 2);
 

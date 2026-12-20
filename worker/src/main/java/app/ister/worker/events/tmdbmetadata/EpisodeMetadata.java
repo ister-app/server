@@ -4,7 +4,8 @@ import app.ister.tmdbapi.model.SearchTv200Response;
 import app.ister.tmdbapi.model.SearchTv200ResponseResultsInner;
 import app.ister.tmdbapi.model.TvEpisodeDetails200Response;
 import app.ister.worker.clients.TmdbClient;
-import feign.FeignException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -41,17 +42,17 @@ public class EpisodeMetadata {
         this.tmdbImageBase = tmdbImageBase;
     }
 
-    public Optional<TMDBResult> getMetadata(String showName, int releaseYear, int seasonNumber, int episodeNumber, String language) throws FeignException {
+    public Optional<TMDBResult> getMetadata(String showName, int releaseYear, int seasonNumber, int episodeNumber, String language) throws RestClientException {
         log.debug("Getting metadate from tmdb for showName: {}, releaseYear: {}, seasonNumber: {}, episodeNumber: {}, language: {}", showName, releaseYear, seasonNumber, episodeNumber, language);
         return searchService.findSeries(showName, releaseYear)
                 .flatMap(result -> getMetadataForEpisode(result, seasonNumber, episodeNumber, language));
     }
 
-    private Optional<TMDBResult> getMetadataForEpisode(@Valid SearchTv200ResponseResultsInner tvSeriesResultsPage, int seasonNumber, int episodeNumber, String language) throws FeignException {
+    private Optional<TMDBResult> getMetadataForEpisode(@Valid SearchTv200ResponseResultsInner tvSeriesResultsPage, int seasonNumber, int episodeNumber, String language) throws RestClientException {
         TvEpisodeDetails200Response episode;
         try {
-            episode = tmdbClient._tvEpisodeDetails(tvSeriesResultsPage.getId(), seasonNumber, episodeNumber, "", language).getBody();
-        } catch (FeignException.NotFound _) {
+            episode = tmdbClient.tvEpisodeDetails(tvSeriesResultsPage.getId(), seasonNumber, episodeNumber, "", language).getBody();
+        } catch (HttpClientErrorException.NotFound _) {
             // TMDB simply does not have this episode (specials, mis-numbered episodes, ...). Treat it
             // like any other "no metadata" case instead of letting the 404 dead-letter the message.
             log.debug("TMDB has no episode s{}e{} for series {}", seasonNumber, episodeNumber, tvSeriesResultsPage.getId());

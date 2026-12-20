@@ -4,8 +4,8 @@
 #   1. Every value containing ${...} is double-quoted: the defaults carry ':', '*' and spaces.
 #   2. An intentionally empty value is written as "" — a bare key is null, not empty.
 #   3. Map keys with dots (logger names) go in [brackets].
-#   4. Hibernate/Feign/springdoc key segments stay verbatim (default_batch_fetch_size,
-#      defaultRequestHeaders, clientId, oAuthFlow, TMDB): no relaxed-binding "normalisation".
+#   4. Hibernate/springdoc key segments stay verbatim (default_batch_fetch_size, clientId,
+#      oAuthFlow, TMDB): no relaxed-binding "normalisation".
 #   5. The env-var names inside the placeholders (CACHE_DIR, DB_HOST, OIDC_URL, ...) are an interface
 #      used by the Helm chart and docker-compose — never rename them.
 # Machine-local overrides go in the gitignored core-local.yaml (profile "local", which bootRun activates).
@@ -145,20 +145,6 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
-
-  cloud:
-    refresh:
-      enabled: false
-    openfeign:
-      lazy-attributes-resolution: false
-      client:
-        refresh-enabled: false
-        config:
-          # Tmdb settings
-          tmdb:
-            defaultRequestHeaders:
-              Authorization: "Bearer ${app.ister.server.TMDB.apikey}"
-            url: https://api.themoviedb.org
 
 management:
   endpoints:

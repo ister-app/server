@@ -285,7 +285,7 @@ Libraries and directories are configured in `disk/src/main/resources/disk.yaml` 
 order (later imports win): `git.properties` (generated, stays `.properties`), `core.yaml`, `disk.yaml`,
 `transcoder.yaml`, `search.yaml`. Conventions (also in the header of `core.yaml`): quote every value that
 contains `${...}`; an intentionally empty value is `""`; dotted map keys (logger names) go in `[brackets]`;
-Hibernate/Feign/springdoc key segments stay verbatim; the env-var names inside the placeholders
+Hibernate/springdoc key segments stay verbatim; the env-var names inside the placeholders
 (`CACHE_DIR`, `DB_HOST`, `OIDC_URL`, …) are an interface used by the Helm chart and docker-compose — never
 rename them. `@TestPropertySource(locations=…)` cannot read YAML: tests that need a key set it inline with
 `properties = "…"`. The Helm chart (`../chart`, `server.config` in `values.yaml`) pins a copy of the tunable
@@ -334,7 +334,7 @@ unreferenced cache file is the Ludusavi manifest, whitelisted by path in `CacheC
 - Never read a socket on a virtual thread: GraalVM's virtual-thread poller can leave such a read parked for
   its whole timeout (oracle/graal #13787), and Tomcat, the RabbitMQ listeners and the schedulers all run on
   virtual threads. Outgoing HTTP goes through `core/.../http/JdkHttpClients` (java.net.http; also the JWKS
-  fetch via `JwkSetHttpClientConfig`, Feign via `Http2Client`, Boot's `RestClient.Builder` via
+  fetch via `JwkSetHttpClientConfig`, the TMDB HTTP service client via `TmdbClientConfig`, Boot's `RestClient.Builder` via
   `spring.http.clients.imperative.factory=jdk`), never `SimpleClientHttpRequestFactory`, `URLConnection` or a
   bare `RestClient.builder()` (which picks Apache HttpClient, on the classpath through the AWS SDK).
 

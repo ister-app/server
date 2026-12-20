@@ -24,7 +24,7 @@ class RetryClassificationTest {
                         new org.hibernate.PropertyValueException("not-null property", "MediaFileStreamEntity", "codecName")));
         assertFalse(RabbitReliabilityConfig.isRetryable(nullColumn));
 
-        Throwable badJson = new RuntimeException("feign", tools.jackson.databind.DatabindException
+        Throwable badJson = new RuntimeException("Error while extracting response", tools.jackson.databind.DatabindException
                 .from((tools.jackson.core.JsonParser) null, "Numeric value (2334484620) out of range of int"));
         assertFalse(RabbitReliabilityConfig.isRetryable(badJson));
 

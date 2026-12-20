@@ -58,7 +58,7 @@ class PersonLookupServiceTest {
         PersonEntity result = subject.getOrCreateFromTmdb(6384L, "Keanu Reeves", null);
 
         assertEquals(existing, result);
-        verify(tmdbClient, never())._personDetails(anyInt(), any(), anyString());
+        verify(tmdbClient, never()).personDetails(anyInt(), any(), anyString());
         verify(personRepository, never()).saveAndFlush(any());
     }
 
@@ -66,7 +66,7 @@ class PersonLookupServiceTest {
     void matchOnNameAndBirthYearEnrichesWithTmdbId() {
         PersonEntity existing = PersonEntity.builder().name("Keanu Reeves").birthYear(1964).build();
         when(personRepository.findByTmdbId(6384L)).thenReturn(Optional.empty());
-        when(tmdbClient._personDetails(6384, null, "en-US"))
+        when(tmdbClient.personDetails(6384, null, "en-US"))
                 .thenReturn(ResponseEntity.ok(new PersonDetails200Response().birthday("1964-09-02")));
         when(personRepository.findByNameAndBirthYear("Keanu Reeves", 1964)).thenReturn(List.of(existing));
         when(personRepository.saveAndFlush(existing)).thenReturn(existing);
@@ -82,7 +82,7 @@ class PersonLookupServiceTest {
     void claimsPersonWithUnknownBirthYear() {
         PersonEntity musicArtist = PersonEntity.builder().name("Lady Gaga").build();
         when(personRepository.findByTmdbId(90633L)).thenReturn(Optional.empty());
-        when(tmdbClient._personDetails(90633, null, "en-US"))
+        when(tmdbClient.personDetails(90633, null, "en-US"))
                 .thenReturn(ResponseEntity.ok(new PersonDetails200Response().birthday("1986-03-28")));
         when(personRepository.findByNameAndBirthYear("Lady Gaga", 1986)).thenReturn(List.of());
         when(personRepository.findByNameAndBirthYearIsNull("Lady Gaga")).thenReturn(List.of(musicArtist));
@@ -98,7 +98,7 @@ class PersonLookupServiceTest {
     @Test
     void createsNewPersonWhenNoMatch() {
         when(personRepository.findByTmdbId(1L)).thenReturn(Optional.empty());
-        when(tmdbClient._personDetails(1, null, "en-US"))
+        when(tmdbClient.personDetails(1, null, "en-US"))
                 .thenReturn(ResponseEntity.ok(new PersonDetails200Response().birthday("1970-01-01")));
         when(personRepository.findByNameAndBirthYear("New Actor", 1970)).thenReturn(List.of());
         when(personRepository.findByNameAndBirthYearIsNull("New Actor")).thenReturn(List.of());
@@ -114,7 +114,7 @@ class PersonLookupServiceTest {
     @Test
     void handlesMissingBirthday() {
         when(personRepository.findByTmdbId(1L)).thenReturn(Optional.empty());
-        when(tmdbClient._personDetails(1, null, "en-US"))
+        when(tmdbClient.personDetails(1, null, "en-US"))
                 .thenReturn(ResponseEntity.ok(new PersonDetails200Response()));
         when(personRepository.findByNameAndBirthYearIsNull("No Birthday")).thenReturn(List.of());
         when(personRepository.saveAndFlush(any(PersonEntity.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -132,7 +132,7 @@ class PersonLookupServiceTest {
         when(personRepository.findByTmdbId(7L))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(winner));
-        when(tmdbClient._personDetails(7, null, "en-US"))
+        when(tmdbClient.personDetails(7, null, "en-US"))
                 .thenReturn(ResponseEntity.ok(new PersonDetails200Response().birthday("1980-01-01")));
         when(personRepository.findByNameAndBirthYear("Racy Actor", 1980)).thenReturn(List.of());
         when(personRepository.findByNameAndBirthYearIsNull("Racy Actor")).thenReturn(List.of());

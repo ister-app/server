@@ -46,11 +46,11 @@ class ShowMetadataTest {
 
     @Test
     void happyFlow() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(42);
-        when(tmdbClientMock._tvSeriesDetails(42, "", "en"))
+        when(tmdbClientMock.tvSeriesDetails(42, "", "en"))
                 .thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getFirstAirDate()).thenReturn("2024-03-01");
         when(tvSeriesDetailsMock.getOverview()).thenReturn("A great show");
@@ -71,11 +71,11 @@ class ShowMetadataTest {
 
     @Test
     void mapsEnrichmentFields() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(42);
-        when(tmdbClientMock._tvSeriesDetails(42, "", "en"))
+        when(tmdbClientMock.tvSeriesDetails(42, "", "en"))
                 .thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getFirstAirDate()).thenReturn("2024-03-01");
         when(tvSeriesDetailsMock.getOverview()).thenReturn("A great show");
@@ -110,11 +110,11 @@ class ShowMetadataTest {
 
     @Test
     void happyFlowWithNullPaths() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvSeriesDetails(1, "", "en"))
+        when(tmdbClientMock.tvSeriesDetails(1, "", "en"))
                 .thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getFirstAirDate()).thenReturn("2024-01-01");
         when(tvSeriesDetailsMock.getOverview()).thenReturn("overview");
@@ -132,7 +132,7 @@ class ShowMetadataTest {
 
     @Test
     void returnsEmptyWhenNoSearchResults() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of());
 
@@ -141,7 +141,7 @@ class ShowMetadataTest {
 
     @Test
     void returnsEmptyWhenNullSearchResponse() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(null));
 
         assertTrue(subject.getMetadata("Show", 2024, "en").isEmpty());
@@ -149,11 +149,11 @@ class ShowMetadataTest {
 
     @Test
     void returnsEmptyWhenSeriesDetailsMissingRequiredFields() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvSeriesDetails(1, "", "en"))
+        when(tmdbClientMock.tvSeriesDetails(1, "", "en"))
                 .thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getFirstAirDate()).thenReturn(null);
 
@@ -164,18 +164,18 @@ class ShowMetadataTest {
     @Test
     void fallsBackToEnglishTextsWhenTheLanguageHasNoTranslation() {
         TvSeriesDetails200Response englishDetails = mock(TvSeriesDetails200Response.class);
-        when(tmdbClientMock._searchTv("Death Note", null, null, null, null, 2006))
+        when(tmdbClientMock.searchTv("Death Note", null, null, null, null, 2006))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(13916);
-        when(tmdbClientMock._tvSeriesDetails(13916, "", "nl")).thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
+        when(tmdbClientMock.tvSeriesDetails(13916, "", "nl")).thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getName()).thenReturn("デスノート");
         when(tvSeriesDetailsMock.getOriginalName()).thenReturn("デスノート");
         when(tvSeriesDetailsMock.getOriginalLanguage()).thenReturn("ja");
         when(tvSeriesDetailsMock.getOverview()).thenReturn("");
         when(tvSeriesDetailsMock.getFirstAirDate()).thenReturn("2006-10-04");
         when(tvSeriesDetailsMock.getId()).thenReturn(13916);
-        when(tmdbClientMock._tvSeriesDetails(13916, "", "en")).thenReturn(ResponseEntity.ok(englishDetails));
+        when(tmdbClientMock.tvSeriesDetails(13916, "", "en")).thenReturn(ResponseEntity.ok(englishDetails));
         when(englishDetails.getName()).thenReturn("Death Note");
         when(englishDetails.getOverview()).thenReturn("A notebook that kills.");
 
@@ -189,11 +189,11 @@ class ShowMetadataTest {
 
     @Test
     void keepsATranslatedTitleWithoutASecondCall() {
-        when(tmdbClientMock._searchTv("Show", null, null, null, null, 2024))
+        when(tmdbClientMock.searchTv("Show", null, null, null, null, 2024))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(42);
-        when(tmdbClientMock._tvSeriesDetails(42, "", "nl")).thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
+        when(tmdbClientMock.tvSeriesDetails(42, "", "nl")).thenReturn(ResponseEntity.ok(tvSeriesDetailsMock));
         when(tvSeriesDetailsMock.getName()).thenReturn("De Serie");
         when(tvSeriesDetailsMock.getOriginalName()).thenReturn("The Show");
         when(tvSeriesDetailsMock.getOverview()).thenReturn("Een geweldige serie");
@@ -203,6 +203,6 @@ class ShowMetadataTest {
         Optional<TMDBResult> result = subject.getMetadata("Show", 2024, "nl");
 
         assertEquals("De Serie", result.orElseThrow().getTitle());
-        verify(tmdbClientMock, never())._tvSeriesDetails(42, "", "en");
+        verify(tmdbClientMock, never()).tvSeriesDetails(42, "", "en");
     }
 }

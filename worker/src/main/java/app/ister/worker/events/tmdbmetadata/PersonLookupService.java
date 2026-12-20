@@ -108,7 +108,7 @@ public class PersonLookupService {
     }
 
     private @Nullable Integer fetchBirthYear(long tmdbPersonId) {
-        PersonDetails200Response details = tmdbClient._personDetails((int) tmdbPersonId, null, "en-US").getBody();
+        PersonDetails200Response details = tmdbClient.personDetails((int) tmdbPersonId, null, "en-US").getBody();
         if (details == null || details.getBirthday() == null || details.getBirthday().length() < 4) {
             return null;
         }

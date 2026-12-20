@@ -2,7 +2,7 @@ package app.ister.worker.events.tmdbmetadata;
 
 import app.ister.tmdbapi.model.MovieDetails200Response;
 import app.ister.tmdbapi.model.TvSeriesDetails200Response;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -16,7 +16,7 @@ class TmdbModelDeserializationTest {
         String json = "{\"id\":1405,\"name\":\"Dexter\",\"overview\":\"o\","
                 + "\"poster_path\":\"/q8dWfc4JwQuv3HayIZeO84jAXED.jpg\","
                 + "\"backdrop_path\":\"/aSGSxGMTP893DPMCvMl9AdnEICE.jpg\"}";
-        var r = new ObjectMapper().readValue(json, TvSeriesDetails200Response.class);
+        var r = JsonMapper.builder().build().readValue(json, TvSeriesDetails200Response.class);
         assertEquals("Dexter", r.getName());
         assertEquals("o", r.getOverview());
         assertEquals("/q8dWfc4JwQuv3HayIZeO84jAXED.jpg", r.getPosterPath());
@@ -32,7 +32,7 @@ class TmdbModelDeserializationTest {
         String json = "{\"id\":120,\"title\":\"The Fellowship of the Ring\","
                 + "\"belongs_to_collection\":{\"id\":119,\"name\":\"The Lord of the Rings Collection\","
                 + "\"poster_path\":\"/p.jpg\",\"backdrop_path\":\"/b.jpg\"}}";
-        var r = new ObjectMapper().readValue(json, MovieDetails200Response.class);
+        var r = JsonMapper.builder().build().readValue(json, MovieDetails200Response.class);
         Map<?, ?> collection = assertInstanceOf(Map.class, r.getBelongsToCollection());
         assertEquals(119, collection.get("id"));
         assertEquals("The Lord of the Rings Collection", collection.get("name"));

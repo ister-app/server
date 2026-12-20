@@ -193,7 +193,7 @@ Elke externe service die de server aanroept is een property met de echte service
 dus normaal stel je hier niets van in. Ze bestaan zodat een deployment via een proxy of mock kan
 lopen — de CI van de chart wijst ze allemaal naar één WireMock-pod:
 
-`spring.cloud.openfeign.client.config.tmdb.url`, `app.ister.worker.tmdb.image-base`,
+`app.ister.worker.tmdb.api-base`, `app.ister.worker.tmdb.image-base`,
 `app.ister.worker.musicbrainz.base` / `.coverart-release-base` / `.coverart-release-group-base` /
 `.commons-filepath-base`, `app.ister.worker.openlibrary.base` / `.covers-base` /
 `.author-photo-base`, `app.ister.worker.wikidata.entity-base` / `.api-base`,

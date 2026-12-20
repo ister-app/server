@@ -69,7 +69,7 @@ class TmdbArtworkProviderTest {
         MovieImages200ResponseBackdropsInner backdrop = new MovieImages200ResponseBackdropsInner();
         backdrop.setFilePath("/b1.jpg");
         body.setBackdrops(List.of(backdrop));
-        when(tmdb._movieImages(eq(603), eq("en,nl,null"), isNull())).thenReturn(ResponseEntity.ok(body));
+        when(tmdb.movieImages(eq(603), eq("en,nl,null"), isNull())).thenReturn(ResponseEntity.ok(body));
 
         List<RemoteImageCandidate> covers = subject.candidates(new ImageTarget(ImageTarget.Kind.MOVIE, id), ImageType.COVER);
         List<RemoteImageCandidate> backgrounds = subject.candidates(new ImageTarget(ImageTarget.Kind.MOVIE, id), ImageType.BACKGROUND);
@@ -97,7 +97,7 @@ class TmdbArtworkProviderTest {
         TvEpisodeImages200ResponseStillsInner still = new TvEpisodeImages200ResponseStillsInner();
         still.setFilePath("/s.jpg");
         body.setStills(List.of(still));
-        when(tmdb._tvEpisodeImages(eq(1399), eq(2), eq(7), any(), isNull())).thenReturn(ResponseEntity.ok(body));
+        when(tmdb.tvEpisodeImages(eq(1399), eq(2), eq(7), any(), isNull())).thenReturn(ResponseEntity.ok(body));
 
         List<RemoteImageCandidate> result = subject.candidates(new ImageTarget(ImageTarget.Kind.EPISODE, id), ImageType.BACKGROUND);
 
@@ -117,7 +117,7 @@ class TmdbArtworkProviderTest {
     void aTmdbFailureYieldsNoCandidatesInsteadOfAnError() {
         UUID id = UUID.randomUUID();
         when(movies.findById(id)).thenReturn(Optional.of(MovieEntity.builder().id(id).tmdbId(1).build()));
-        when(tmdb._movieImages(any(), any(), any())).thenThrow(new RuntimeException("503"));
+        when(tmdb.movieImages(any(), any(), any())).thenThrow(new RuntimeException("503"));
         assertThat(subject.candidates(new ImageTarget(ImageTarget.Kind.MOVIE, id), ImageType.COVER)).isEmpty();
     }
 

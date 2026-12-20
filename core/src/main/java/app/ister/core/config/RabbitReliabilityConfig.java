@@ -41,8 +41,9 @@ public class RabbitReliabilityConfig {
     private static final List<Class<? extends Throwable>> NON_RETRYABLE = List.of(
             org.hibernate.PropertyValueException.class,
             IllegalArgumentException.class);
-    // Parse failures from either Jackson generation: Feign's decoder still uses Jackson 2, Spring
-    // itself Jackson 3. Matched by package so core needs neither on its compile classpath.
+    // Parse failures from either Jackson generation: Spring itself (and with it the TMDB client)
+    // uses Jackson 3, some libraries still Jackson 2. Matched by package so core needs neither on
+    // its compile classpath.
     private static final List<String> NON_RETRYABLE_PACKAGES = List.of("com.fasterxml.jackson.", "tools.jackson.");
 
     /** The listener wraps the handler's exception, so the whole cause chain is inspected. */

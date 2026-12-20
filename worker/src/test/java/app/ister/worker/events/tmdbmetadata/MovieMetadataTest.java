@@ -47,11 +47,11 @@ class MovieMetadataTest {
 
     @Test
     void happyFlow() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(99);
-        when(tmdbClientMock._movieDetails(99, "", "en"))
+        when(tmdbClientMock.movieDetails(99, "", "en"))
                 .thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2024-06-15");
         when(movieDetailsMock.getOverview()).thenReturn("A great movie");
@@ -72,11 +72,11 @@ class MovieMetadataTest {
 
     @Test
     void happyFlowWithNullPaths() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._movieDetails(1, "", "en"))
+        when(tmdbClientMock.movieDetails(1, "", "en"))
                 .thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2024-01-01");
         when(movieDetailsMock.getOverview()).thenReturn("overview");
@@ -94,11 +94,11 @@ class MovieMetadataTest {
 
     @Test
     void mapsEnrichmentFields() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(99);
-        when(tmdbClientMock._movieDetails(99, "", "en"))
+        when(tmdbClientMock.movieDetails(99, "", "en"))
                 .thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2024-06-15");
         when(movieDetailsMock.getOverview()).thenReturn("A great movie");
@@ -138,11 +138,11 @@ class MovieMetadataTest {
 
     @Test
     void enrichmentFieldsNullSafe() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(99);
-        when(tmdbClientMock._movieDetails(99, "", "en"))
+        when(tmdbClientMock.movieDetails(99, "", "en"))
                 .thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2024-06-15");
         when(movieDetailsMock.getOverview()).thenReturn("A great movie");
@@ -160,7 +160,7 @@ class MovieMetadataTest {
 
     @Test
     void returnsEmptyWhenNoSearchResults() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of());
 
@@ -169,7 +169,7 @@ class MovieMetadataTest {
 
     @Test
     void returnsEmptyWhenNullSearchResponse() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(null));
 
         assertTrue(subject.getMetadata("Movie", 2024, "en").isEmpty());
@@ -177,11 +177,11 @@ class MovieMetadataTest {
 
     @Test
     void returnsEmptyWhenMovieDetailsMissingRequiredFields() {
-        when(tmdbClientMock._searchMovie("Movie", null, null, "2024", null, null, null))
+        when(tmdbClientMock.searchMovie("Movie", null, null, "2024", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._movieDetails(1, "", "en"))
+        when(tmdbClientMock.movieDetails(1, "", "en"))
                 .thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn(null);
 
@@ -192,18 +192,18 @@ class MovieMetadataTest {
     @Test
     void fallsBackToEnglishTextsWhenTheLanguageHasNoTranslation() {
         MovieDetails200Response englishDetails = mock(MovieDetails200Response.class);
-        when(tmdbClientMock._searchMovie("Your Name", null, null, "2016", null, null, null))
+        when(tmdbClientMock.searchMovie("Your Name", null, null, "2016", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(resultInnerMock));
         when(resultInnerMock.getId()).thenReturn(372058);
-        when(tmdbClientMock._movieDetails(372058, "", "nl")).thenReturn(ResponseEntity.ok(movieDetailsMock));
+        when(tmdbClientMock.movieDetails(372058, "", "nl")).thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getTitle()).thenReturn("君の名は。");
         when(movieDetailsMock.getOriginalTitle()).thenReturn("君の名は。");
         when(movieDetailsMock.getOriginalLanguage()).thenReturn("ja");
         when(movieDetailsMock.getOverview()).thenReturn("");
         when(movieDetailsMock.getReleaseDate()).thenReturn("2016-08-26");
         when(movieDetailsMock.getId()).thenReturn(372058);
-        when(tmdbClientMock._movieDetails(372058, "", "en")).thenReturn(ResponseEntity.ok(englishDetails));
+        when(tmdbClientMock.movieDetails(372058, "", "en")).thenReturn(ResponseEntity.ok(englishDetails));
         when(englishDetails.getTitle()).thenReturn("Your Name.");
         when(englishDetails.getOverview()).thenReturn("Two strangers swap bodies.");
 
@@ -224,15 +224,15 @@ class MovieMetadataTest {
         film.setId(752); film.setTitle("V for Vendetta"); film.setReleaseDate("2006-02-23"); film.setPopularity(new BigDecimal("40"));
         SearchMovie200ResponseResultsInner extra = new SearchMovie200ResponseResultsInner();
         extra.setId(753); extra.setTitle("V for Vendetta: Unmasked"); extra.setReleaseDate("2006-05-01"); extra.setPopularity(new BigDecimal("50"));
-        when(tmdbClientMock._searchMovie("V for Vendetta", null, null, "2005", null, null, null))
+        when(tmdbClientMock.searchMovie("V for Vendetta", null, null, "2005", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of());
-        when(tmdbClientMock._searchMovie("V for Vendetta", null, "nl", "2005", null, null, null))
+        when(tmdbClientMock.searchMovie("V for Vendetta", null, "nl", "2005", null, null, null))
                 .thenReturn(ResponseEntity.ok(null));
-        when(tmdbClientMock._searchMovie("V for Vendetta", null, null, null, null, null, null))
+        when(tmdbClientMock.searchMovie("V for Vendetta", null, null, null, null, null, null))
                 .thenReturn(ResponseEntity.ok(anyYearResponse));
         when(anyYearResponse.getResults()).thenReturn(List.of(film, extra));
-        when(tmdbClientMock._movieDetails(752, "", "en")).thenReturn(ResponseEntity.ok(movieDetailsMock));
+        when(tmdbClientMock.movieDetails(752, "", "en")).thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2006-02-23");
         when(movieDetailsMock.getOverview()).thenReturn("Remember, remember.");
         when(movieDetailsMock.getTitle()).thenReturn("V for Vendetta");
@@ -253,17 +253,17 @@ class MovieMetadataTest {
         junk2.setId(2); junk2.setTitle("Rob-B-Hood"); junk2.setPopularity(new BigDecimal("9"));
         SearchMovie200ResponseResultsInner farOff = new SearchMovie200ResponseResultsInner();
         farOff.setId(3); farOff.setTitle("300"); farOff.setReleaseDate("1962-01-01"); farOff.setPopularity(new BigDecimal("9"));
-        when(tmdbClientMock._searchMovie("300", null, null, "2006", null, null, null))
+        when(tmdbClientMock.searchMovie("300", null, null, "2006", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(junk1, junk2));
-        when(tmdbClientMock._searchMovie("300", null, "nl", "2006", null, null, null))
+        when(tmdbClientMock.searchMovie("300", null, "nl", "2006", null, null, null))
                 .thenReturn(ResponseEntity.ok(null));
-        when(tmdbClientMock._searchMovie("300", null, null, null, null, null, null))
+        when(tmdbClientMock.searchMovie("300", null, null, null, null, null, null))
                 .thenReturn(ResponseEntity.ok(anyYearResponse));
         when(anyYearResponse.getResults()).thenReturn(List.of(farOff));
 
         assertTrue(subject.getMetadata("300", 2006, "en").isEmpty());
-        verify(tmdbClientMock, never())._movieDetails(org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+        verify(tmdbClientMock, never()).movieDetails(org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
 
     /** "De Smurfen (2011)": no English match, but the Dutch search has the exact title. */
@@ -276,13 +276,13 @@ class MovieMetadataTest {
         english.setId(41513); english.setTitle("The Smurfs"); english.setOriginalTitle("The Smurfs"); english.setPopularity(new BigDecimal("30"));
         SearchMovie200ResponseResultsInner other = new SearchMovie200ResponseResultsInner();
         other.setId(5); other.setTitle("Smurfs: The Lost Village"); other.setPopularity(new BigDecimal("31"));
-        when(tmdbClientMock._searchMovie("De Smurfen", null, null, "2011", null, null, null))
+        when(tmdbClientMock.searchMovie("De Smurfen", null, null, "2011", null, null, null))
                 .thenReturn(ResponseEntity.ok(searchResponseMock));
         when(searchResponseMock.getResults()).thenReturn(List.of(english, other));
-        when(tmdbClientMock._searchMovie("De Smurfen", null, "nl", "2011", null, null, null))
+        when(tmdbClientMock.searchMovie("De Smurfen", null, "nl", "2011", null, null, null))
                 .thenReturn(ResponseEntity.ok(dutchResponse));
         when(dutchResponse.getResults()).thenReturn(List.of(film, other));
-        when(tmdbClientMock._movieDetails(41513, "", "en")).thenReturn(ResponseEntity.ok(movieDetailsMock));
+        when(tmdbClientMock.movieDetails(41513, "", "en")).thenReturn(ResponseEntity.ok(movieDetailsMock));
         when(movieDetailsMock.getReleaseDate()).thenReturn("2011-07-29");
         when(movieDetailsMock.getOverview()).thenReturn("Blue.");
         when(movieDetailsMock.getTitle()).thenReturn("The Smurfs");

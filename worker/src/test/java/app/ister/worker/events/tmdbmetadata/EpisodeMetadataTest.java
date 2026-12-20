@@ -4,7 +4,8 @@ import app.ister.tmdbapi.model.SearchTv200Response;
 import app.ister.tmdbapi.model.SearchTv200ResponseResultsInner;
 import app.ister.tmdbapi.model.TvEpisodeDetails200Response;
 import app.ister.worker.clients.TmdbClient;
-import feign.FeignException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,11 +42,11 @@ class EpisodeMetadataTest {
     }
 
     @Test
-    void happyFlow() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void happyFlow() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
+        when(tmdbClientMock.tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
         when(tvEpisodeDetails200ResponseMock.getAirDate()).thenReturn("2024-04-01");
         when(tvEpisodeDetails200ResponseMock.getOverview()).thenReturn("overview");
         when(tvEpisodeDetails200ResponseMock.getEpisodeNumber()).thenReturn(1);
@@ -69,11 +70,11 @@ class EpisodeMetadataTest {
     }
 
     @Test
-    void mapsEnrichmentFields() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void mapsEnrichmentFields() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
+        when(tmdbClientMock.tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
         when(tvEpisodeDetails200ResponseMock.getAirDate()).thenReturn("2024-04-01");
         when(tvEpisodeDetails200ResponseMock.getOverview()).thenReturn("overview");
         when(tvEpisodeDetails200ResponseMock.getEpisodeNumber()).thenReturn(1);
@@ -91,11 +92,11 @@ class EpisodeMetadataTest {
     }
 
     @Test
-    void zeroRuntimeBecomesNull() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void zeroRuntimeBecomesNull() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
+        when(tmdbClientMock.tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
         when(tvEpisodeDetails200ResponseMock.getAirDate()).thenReturn("2024-04-01");
         when(tvEpisodeDetails200ResponseMock.getOverview()).thenReturn("overview");
         when(tvEpisodeDetails200ResponseMock.getEpisodeNumber()).thenReturn(1);
@@ -107,37 +108,37 @@ class EpisodeMetadataTest {
     }
 
     @Test
-    void returnsNullWhenNoResults() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void returnsNullWhenNoResults() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of());
         Optional<TMDBResult> result = subject.getMetadata("Showname", 2024, 1, 1, "en");
         assertTrue(result.isEmpty());
     }
 
     @Test
-    void returnsEmptyWhenNullResponseBody() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(null));
+    void returnsEmptyWhenNullResponseBody() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(null));
         Optional<TMDBResult> result = subject.getMetadata("Showname", 2024, 1, 1, "en");
         assertTrue(result.isEmpty());
     }
 
     @Test
-    void returnsEmptyWhenEpisodeNotFoundOnTmdb() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void returnsEmptyWhenEpisodeNotFoundOnTmdb() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 5, 10, "", "en")).thenThrow(mock(FeignException.NotFound.class));
+        when(tmdbClientMock.tvEpisodeDetails(1, 5, 10, "", "en")).thenThrow(mock(HttpClientErrorException.NotFound.class));
 
         Optional<TMDBResult> result = subject.getMetadata("Showname", 2024, 5, 10, "en");
         assertTrue(result.isEmpty());
     }
 
     @Test
-    void returnsEmptyWhenEpisodeHasNullAirDate() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void returnsEmptyWhenEpisodeHasNullAirDate() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
+        when(tmdbClientMock.tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
         when(tvEpisodeDetails200ResponseMock.getAirDate()).thenReturn(null);
 
         Optional<TMDBResult> result = subject.getMetadata("Showname", 2024, 1, 1, "en");
@@ -145,11 +146,11 @@ class EpisodeMetadataTest {
     }
 
     @Test
-    void returnsNullTitleWhenNameIsDefault() throws FeignException {
-        when(tmdbClientMock._searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
+    void returnsNullTitleWhenNameIsDefault() throws RestClientException {
+        when(tmdbClientMock.searchTv("Showname", null, null, null, null, 2024)).thenReturn(ResponseEntity.ok(searchTv200ResponseMock));
         when(searchTv200ResponseMock.getResults()).thenReturn(List.of(searchTv200ResponseResultsInnerMock));
         when(searchTv200ResponseResultsInnerMock.getId()).thenReturn(1);
-        when(tmdbClientMock._tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
+        when(tmdbClientMock.tvEpisodeDetails(1, 1, 1, "", "en")).thenReturn(ResponseEntity.ok(tvEpisodeDetails200ResponseMock));
         when(tvEpisodeDetails200ResponseMock.getAirDate()).thenReturn("2024-04-01");
         when(tvEpisodeDetails200ResponseMock.getOverview()).thenReturn("overview");
         when(tvEpisodeDetails200ResponseMock.getEpisodeNumber()).thenReturn(1);

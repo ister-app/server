@@ -41,7 +41,7 @@ public class TmdbSearchService {
 
     public Optional<SearchMovie200ResponseResultsInner> findMovie(String name, int year) {
         return find(name, year, "movie",
-                (language, withYear) -> movieResults(tmdbClient._searchMovie(name, null, language,
+                (language, withYear) -> movieResults(tmdbClient.searchMovie(name, null, language,
                         withYear ? String.valueOf(year) : null, null, null, null)),
                 new Selection<>(selector::selectMovieExact,
                         (results, query) -> selector.selectMovieNearYear(results, query, year),
@@ -51,7 +51,7 @@ public class TmdbSearchService {
 
     public Optional<SearchTv200ResponseResultsInner> findSeries(String name, int year) {
         return find(name, year, "series",
-                (language, withYear) -> seriesResults(tmdbClient._searchTv(name, null, null, language, null,
+                (language, withYear) -> seriesResults(tmdbClient.searchTv(name, null, null, language, null,
                         withYear ? year : null)),
                 new Selection<>(selector::selectTvExact,
                         (results, query) -> selector.selectTvNearYear(results, query, year),

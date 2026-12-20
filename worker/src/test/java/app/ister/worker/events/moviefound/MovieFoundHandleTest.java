@@ -14,7 +14,7 @@ import app.ister.worker.events.tmdbmetadata.MetadataSave;
 import app.ister.worker.events.tmdbmetadata.MovieMetadata;
 import app.ister.worker.events.tmdbmetadata.TMDBResult;
 import app.ister.worker.events.tmdbmetadata.TmdbExtrasService;
-import feign.FeignException;
+import org.springframework.web.client.RestClientException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -209,7 +209,7 @@ class MovieFoundHandleTest {
     }
 
     @Test
-    void handleThrowsOnFeignException() {
+    void handleThrowsOnRestClientException() {
         ReflectionTestUtils.setField(subject, "apikey", "test-key");
         UUID movieId = UUID.randomUUID();
         MovieEntity movieEntity = MovieEntity.builder().id(movieId).name("Movie").releaseYear(2024).build();
@@ -219,9 +219,9 @@ class MovieFoundHandleTest {
                 .build();
 
         when(movieRepository.findById(movieId)).thenReturn(Optional.of(movieEntity));
-        when(movieMetadata.getMetadata(anyString(), anyInt(), anyString())).thenThrow(mock(FeignException.class));
+        when(movieMetadata.getMetadata(anyString(), anyInt(), anyString())).thenThrow(mock(RestClientException.class));
 
-        assertThrows(FeignException.class, () -> subject.handle(data));
+        assertThrows(RestClientException.class, () -> subject.handle(data));
     }
 
     @Test

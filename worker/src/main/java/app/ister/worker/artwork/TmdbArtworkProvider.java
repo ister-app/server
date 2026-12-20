@@ -92,7 +92,7 @@ public class TmdbArtworkProvider implements RemoteArtworkProvider {
     }
 
     private List<RemoteImageCandidate> movieImages(int tmdbId, ImageType type) {
-        MovieImages200Response body = tmdbClient._movieImages(tmdbId, includeLanguages(), null).getBody();
+        MovieImages200Response body = tmdbClient.movieImages(tmdbId, includeLanguages(), null).getBody();
         if (body == null) {
             return List.of();
         }
@@ -102,7 +102,7 @@ public class TmdbArtworkProvider implements RemoteArtworkProvider {
     }
 
     private List<RemoteImageCandidate> showImages(int tmdbId, ImageType type) {
-        TvSeriesImages200Response body = tmdbClient._tvSeriesImages(tmdbId, includeLanguages(), null).getBody();
+        TvSeriesImages200Response body = tmdbClient.tvSeriesImages(tmdbId, includeLanguages(), null).getBody();
         if (body == null) {
             return List.of();
         }
@@ -117,7 +117,7 @@ public class TmdbArtworkProvider implements RemoteArtworkProvider {
         if (showTmdbId == null || episode.getSeasonEntity() == null) {
             return List.of();
         }
-        TvEpisodeImages200Response body = tmdbClient._tvEpisodeImages(showTmdbId, episode.getSeasonEntity().getNumber(),
+        TvEpisodeImages200Response body = tmdbClient.tvEpisodeImages(showTmdbId, episode.getSeasonEntity().getNumber(),
                 episode.getNumber(), includeLanguages(), null).getBody();
         if (body == null) {
             return List.of();
@@ -134,7 +134,7 @@ public class TmdbArtworkProvider implements RemoteArtworkProvider {
     }
 
     private List<RemoteImageCandidate> personImages(int tmdbId) {
-        PersonImages200Response body = tmdbClient._personImages(tmdbId).getBody();
+        PersonImages200Response body = tmdbClient.personImages(tmdbId).getBody();
         if (body == null) {
             return List.of();
         }
