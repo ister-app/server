@@ -2,12 +2,14 @@ version: '3.9'
 
 services:
   database:
-    image: postgres:18
+    image: postgres:19
     restart: always
     volumes:
       # postgres:18+ wants the mount one level up from the data directory, so the
-      # major-version subdirectory (18/docker) lands inside the volume and
+      # major-version subdirectory (19/docker) lands inside the volume and
       # pg_upgrade can work across it. Mounting /var/lib/postgresql/data fails.
+      # Coming from postgres:18: a new major starts an EMPTY cluster next to the old
+      # 18/docker directory, so dump and restore (or pg_upgrade) before switching.
       - ./db-data/:/var/lib/postgresql/:Z
     environment:
       POSTGRES_USER: ister

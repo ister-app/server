@@ -84,11 +84,11 @@ class GameLibraryScanIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:19-alpine");
 
     @Container
     @ServiceConnection
-    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:3-alpine");
+    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4-alpine");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Path MEDIA = Path.of(System.getProperty("java.io.tmpdir"), "ister-game-it", "media");

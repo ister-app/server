@@ -59,11 +59,11 @@ class ArtworkAdminIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:19-alpine");
 
     @Container
     @ServiceConnection
-    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:3-alpine");
+    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4-alpine");
 
     // The JwtDecoder stub comes from GraphQlSubscriptionIntegrationTest.FakeJwtConfig: any bearer
     // token is an admin.

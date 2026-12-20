@@ -13,7 +13,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-jackson'
 
     // Spring Cloud
-    implementation 'org.springframework.cloud:spring-cloud-starter-openfeign:5.1.0'
+    implementation 'org.springframework.cloud:spring-cloud-starter-openfeign:5.1.1'
     implementation 'io.github.openfeign:feign-jackson:13.19'
     // feign.http2client.Http2Client (java.net.http): keeps TMDB socket reads off the listener's virtual thread
     implementation 'io.github.openfeign:feign-java11:13.19'

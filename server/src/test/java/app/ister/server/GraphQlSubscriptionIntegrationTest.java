@@ -68,11 +68,11 @@ class GraphQlSubscriptionIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:19-alpine");
 
     @Container
     @ServiceConnection
-    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:3-alpine");
+    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4-alpine");
 
     /** Accepts the literal token "test-token" and grants the "user" and "admin" roles, so the real
      * AuthenticationWebSocketInterceptor + @PreAuthorize chain is exercised unchanged (admin-only

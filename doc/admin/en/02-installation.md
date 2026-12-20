@@ -36,7 +36,7 @@ Podman.
 
 | Service | Role |
 | --- | --- |
-| `database` | PostgreSQL 18, the single source of truth (bind mount `./db-data/`) |
+| `database` | PostgreSQL 19, the single source of truth (bind mount `./db-data/`) |
 | `rabbitMQ` | Message broker; management UI on port 15672 |
 | `keycloak` | Development OIDC provider with a pre-imported `Ister` realm |
 | `migrations` | One-shot Flyway job; the server waits for it to complete |

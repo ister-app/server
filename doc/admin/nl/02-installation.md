@@ -37,7 +37,7 @@ identiek met Docker en Podman.
 
 | Service | Rol |
 | --- | --- |
-| `database` | PostgreSQL 18, de enige bron van waarheid (bind mount `./db-data/`) |
+| `database` | PostgreSQL 19, de enige bron van waarheid (bind mount `./db-data/`) |
 | `rabbitMQ` | Messagebroker; management-UI op poort 15672 |
 | `keycloak` | Development-OIDC-provider met een vooraf geïmporteerde `Ister`-realm |
 | `migrations` | Eenmalige Flyway-job; de server wacht tot die klaar is |
