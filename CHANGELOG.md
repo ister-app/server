@@ -1,5 +1,32 @@
 # Changelog
 
+## server v6.4.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.4.0` |
+| `ghcr.io/ister-app/migrations` | `6.4.0` |
+
+### Features
+
+- feat(transcoder): keep the original audio next to converted video on request ([`4f6c2cfc`](https://github.com/ister-app/server/commit/4f6c2cfc))
+
+### Dependency updates
+
+- fix(deps): update Spring Boot to 4.2.1, PostgreSQL to 19 and Flyway to 13 ([`71833e4e`](https://github.com/ister-app/server/commit/71833e4e))
+
+### Other
+
+- refactor(worker): replace the Feign TMDB client with a Spring HTTP service client ([`e0595bbc`](https://github.com/ister-app/server/commit/e0595bbc))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.4.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.3.0...v6.4.0
+
 ## server v6.3.0
 
 | Image | Tag |
