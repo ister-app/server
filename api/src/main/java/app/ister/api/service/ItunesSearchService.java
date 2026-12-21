@@ -7,6 +7,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +21,7 @@ import java.util.Map;
 @Slf4j
 @Service
 public class ItunesSearchService {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String USER_AGENT = "IsterServer/1.0 (info@ister.app)";
 
     private final String itunesBase;
@@ -40,12 +44,17 @@ public class ItunesSearchService {
 
     public List<DirectoryResult> search(String term, int limit) {
         try {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> response = restClient.get()
+            // Read as text and parsed here: iTunes answers JSON as "text/javascript", which no
+            // message converter of the RestClient takes for JSON.
+            String body = restClient.get()
                     .uri(itunesBase + "/search?media=podcast&limit={limit}&term={term}", limit, term)
                     .retrieve()
-                    .body(Map.class);
-            if (response == null || !(response.get("results") instanceof List<?> results)) {
+                    .body(String.class);
+            if (body == null || body.isBlank()) {
+                return List.of();
+            }
+            Map<?, ?> response = JSON.readValue(body, Map.class);
+            if (!(response.get("results") instanceof List<?> results)) {
                 return List.of();
             }
             return results.stream()
@@ -58,7 +67,7 @@ public class ItunesSearchService {
                             asString(result.get("feedUrl")),
                             asString(result.get("artworkUrl600"))))
                     .toList();
-        } catch (RestClientException e) {
+        } catch (RestClientException | JacksonException e) {
             log.warn("iTunes podcast search failed for term={}: {}", term, e.getMessage());
             return List.of();
         }

@@ -58,6 +58,29 @@ class ItunesSearchServiceTest {
         server.verify();
     }
 
+    /** iTunes labels its JSON "text/javascript": that must be read as JSON all the same. */
+    @Test
+    void readsJsonThatIsLabelledAsJavascript() {
+        server.expect(requestTo(startsWith(SEARCH_ENDPOINT)))
+                .andRespond(withSuccess("""
+                        {"resultCount":1,"results":[{"collectionName":"Serial","feedUrl":"https://example.org/feed"}]}
+                        """, MediaType.parseMediaType("text/javascript;charset=utf-8")));
+
+        List<ItunesSearchService.DirectoryResult> result = subject.search("serial", 20);
+
+        assertEquals(1, result.size());
+        assertEquals("Serial", result.getFirst().name());
+    }
+
+    /** An answer that is no JSON at all is a directory outage like any other. */
+    @Test
+    void returnsEmptyListWhenTheAnswerIsNotJson() {
+        server.expect(requestTo(startsWith(SEARCH_ENDPOINT)))
+                .andRespond(withSuccess("<html>busy</html>", MediaType.TEXT_HTML));
+
+        assertTrue(subject.search("serial", 20).isEmpty());
+    }
+
     /** Subscribing needs a feed URL, so results without one (e.g. episodes) are dropped. */
     @Test
     void skipsResultsWithoutAFeedUrl() {
