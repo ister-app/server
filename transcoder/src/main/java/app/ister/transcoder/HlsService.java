@@ -1164,7 +1164,6 @@ public class HlsService {
         boolean[] includeVideo = audioOnly
                 ? new boolean[]{true, true, true}
                 : new boolean[]{direct, transcode, transcode};
-        VideoQuality[] videoQualities = VideoQuality.values();
         AudioQuality[] audioQualities = AudioQuality.values();
 
         boolean hasVideoStream = streams.stream().anyMatch(HlsPlaylistBuilder::isRealVideoStream);
@@ -1173,16 +1172,7 @@ public class HlsService {
         }
 
         if (hasVideoStream) {
-            for (int i = 0; i < videoQualities.length; i++) {
-                if (!includeVideo[i]) continue;
-                VideoQuality vq = videoQualities[i];
-                String filename = STREAM_VIDEO_PREFIX + vq.getLabel() + EXT_M3U8;
-                String qualityLabel = vq.getLabel();
-                SegmentGrid grid = transcodeService.gridFor(filePath,
-                        vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
-                writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
-                        (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", qualityLabel, idx));
-            }
+            preGenerateVideoPlaylists(mediaFileId, filePath, includeVideo);
         }
 
         // The copy audio also goes with re-encoded video when the master was asked for that way.
@@ -1193,6 +1183,20 @@ public class HlsService {
         preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams, audioQualities, includeAudio);
         preGenerateSubtitlePlaylists(mediaFileId, filePath, subtitleStreams, subtitleFormat, totalDuration);
         warmBitmapSubtitles(mediaFileId, streams);
+    }
+
+    private void preGenerateVideoPlaylists(UUID mediaFileId, String filePath, boolean[] includeVideo) throws IOException {
+        VideoQuality[] videoQualities = VideoQuality.values();
+        for (int i = 0; i < videoQualities.length; i++) {
+            if (!includeVideo[i]) continue;
+            VideoQuality vq = videoQualities[i];
+            String filename = STREAM_VIDEO_PREFIX + vq.getLabel() + EXT_M3U8;
+            String qualityLabel = vq.getLabel();
+            SegmentGrid grid = transcodeService.gridFor(filePath,
+                    vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
+            writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
+                    (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", qualityLabel, idx));
+        }
     }
 
     private void preGenerateAudioPlaylists(UUID mediaFileId, String filePath,

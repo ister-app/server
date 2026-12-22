@@ -138,6 +138,13 @@ public class FfprobeService {
         return parseTimeBase(result.getStreams().getFirst().getTimeBase());
     }
 
+    /** Where a packet ends (its timestamp when it has no duration), or NaN when it has no timestamp. */
+    private static double endOf(com.github.kokorin.jaffree.ffprobe.Packet packet, TimeBase timeBase) {
+        double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+        double duration = exactSeconds(packet.getDuration(), packet.getDurationTime(), timeBase);
+        return Double.isNaN(duration) ? pts : pts + duration;
+    }
+
     /** The time base of every stream in a probe result, by absolute stream index. */
     private static Map<Integer, TimeBase> timeBasesOf(FFprobeResult result) {
         Map<Integer, TimeBase> timeBases = new HashMap<>();
@@ -260,14 +267,17 @@ public class FfprobeService {
         Map<Integer, TimeBase> timeBases = timeBasesOf(result);
         double best = Double.NaN;
         for (var packet : result.getPackets()) {
-            if (packet.getStreamIndex() == null || packet.getStreamIndex() != streamIndex) continue;
-            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBases.get(streamIndex));
-            if (Double.isNaN(pts) || pts < atOrAfter - 1e-7) continue;
-            String flags = packet.getFlags();
-            if (flags != null && !flags.contains("K")) continue;
-            if (Double.isNaN(best) || pts < best) best = pts;
+            double pts = entryPoint(packet, streamIndex, timeBases.get(streamIndex));
+            if (pts >= atOrAfter - 1e-7 && (Double.isNaN(best) || pts < best)) best = pts;
         }
         return best;
+    }
+
+    /** The timestamp of a packet of {@code streamIndex} that a stream can be entered on, else NaN. */
+    private static double entryPoint(com.github.kokorin.jaffree.ffprobe.Packet packet, int streamIndex, TimeBase timeBase) {
+        boolean ofStream = packet.getStreamIndex() != null && packet.getStreamIndex() == streamIndex;
+        boolean keyframe = packet.getFlags() == null || packet.getFlags().contains("K");
+        return ofStream && keyframe ? exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase) : Double.NaN;
     }
 
     /** Seconds read past the wanted position by a probe that cannot stop on its own stream. */
@@ -347,12 +357,8 @@ public class FfprobeService {
             Map<Integer, Double> ends = new HashMap<>();
             for (var packet : result.getPackets()) {
                 Integer index = packet.getStreamIndex();
-                if (index == null) continue;
-                TimeBase timeBase = timeBases.get(index);
-                double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
-                if (Double.isNaN(pts)) continue;
-                double duration = exactSeconds(packet.getDuration(), packet.getDurationTime(), timeBase);
-                ends.merge(index, Double.isNaN(duration) ? pts : pts + duration, Math::max);
+                double end = index == null ? Double.NaN : endOf(packet, timeBases.get(index));
+                if (!Double.isNaN(end)) ends.merge(index, end, Math::max);
             }
             log.debug("Streams of {} end at {}", filePath, ends);
             return Map.copyOf(ends);

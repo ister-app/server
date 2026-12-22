@@ -154,7 +154,6 @@ public class HlsPlaylistBuilder {
         boolean wantsAac = (transcode && !keepAudio) || aacForCopy;
         boolean[] includeAudio = {(direct && !aacForCopy) || keepAudio, wantsAac, wantsAac};
         AudioQuality[] audioQualities = AudioQuality.values();
-        VideoQuality[] videoQualities = VideoQuality.values();
         StringBuilder sb = new StringBuilder();
         sb.append(TAG_M3U);
         sb.append(TAG_VERSION);
@@ -175,8 +174,7 @@ public class HlsPlaylistBuilder {
         appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, videoQualities, keepAudio, aacForCopy, includeVideo, srcWidth, srcHeight,
-                    advertisedSubtitles);
+            appendVideoVariants(sb, keepAudio, aacForCopy, includeVideo, srcWidth, srcHeight, advertisedSubtitles);
         } else if (!audioStreams.isEmpty()) {
             appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
         }
@@ -260,9 +258,10 @@ public class HlsPlaylistBuilder {
         }
     }
 
-    private void appendVideoVariants(StringBuilder sb, VideoQuality[] videoQualities, boolean keepAudio,
+    private void appendVideoVariants(StringBuilder sb, boolean keepAudio,
                                       boolean aacForCopy, boolean[] includeVideo, int srcWidth, int srcHeight,
                                       List<MediaFileStreamEntity> subtitleStreams) {
+        VideoQuality[] videoQualities = VideoQuality.values();
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
         int[] resWidths = {srcWidth, 1280, 854};
         int[] resHeights = {srcHeight, 720, 480};

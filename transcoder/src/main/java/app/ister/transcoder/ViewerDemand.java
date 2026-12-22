@@ -73,7 +73,15 @@ public class ViewerDemand {
     private record Request(double positionSeconds, long at) {
     }
 
-    private record Starts(FileTime modified, double[] seconds) {
+    /** A playlist's segment starts, and the modification time they were read at. */
+    private static final class Starts {
+        private final FileTime modified;
+        private final double[] seconds;
+
+        private Starts(FileTime modified, double[] seconds) {
+            this.modified = modified;
+            this.seconds = seconds;
+        }
     }
 
     /** The last segment asked for on this node, per rendition ({@code <cacheDir>/<segmentPrefix>}). */
@@ -126,7 +134,7 @@ public class ViewerDemand {
         try {
             FileTime modified = Files.getLastModifiedTime(playlist);
             Starts cached = startsCache.get(playlist);
-            if (cached != null && cached.modified().equals(modified)) return cached.seconds();
+            if (cached != null && cached.modified.equals(modified)) return cached.seconds;
             double[] seconds = parseStarts(Files.readAllLines(playlist));
             startsCache.put(playlist, new Starts(modified, seconds));
             return seconds;
@@ -189,37 +197,54 @@ public class ViewerDemand {
             sawViewer |= !viewers.isEmpty() || request != null;
             if (!sawViewer) return null;
 
-            boolean watched = false;
-            boolean positionKnown = true;
-            double furthest = Double.NEGATIVE_INFINITY;
-            for (PlaybackSessionRegistry.Viewer viewer : viewers) {
-                if (pauseStopSeconds > 0 && viewer.pausedFor().toSeconds() >= pauseStopSeconds) continue;
-                watched = true;
-                lastWanted = now;
-                furthest = Math.max(furthest, viewer.positionInMilliseconds() / 1000.0);
-            }
+            // Where the furthest viewer is: NaN when nobody watches, infinite when somebody
+            // does but this node cannot tell where.
+            double sessionPosition = furthestSession(viewers);
+            if (!Double.isNaN(sessionPosition)) lastWanted = now;
             if (request != null) {
                 // A request is a sign of a viewer at the moment it was made, not for as long as
                 // it is remembered: the grace period runs from there.
                 lastWanted = Math.max(lastWanted, request.at());
-                long recentMs = idleStopSeconds > 0 ? idleStopSeconds * 1000 : DEFAULT_RECENT_MS;
-                if (now - request.at() < recentMs) {
-                    watched = true;
-                    if (Double.isNaN(request.positionSeconds())) positionKnown = false;
-                    else furthest = Math.max(furthest, request.positionSeconds());
-                }
             }
-            if (!watched) {
+            double furthest = furthest(sessionPosition, requestPosition(request, now));
+            if (Double.isNaN(furthest)) {
                 return idleStopSeconds > 0 && now - lastWanted >= idleStopSeconds * 1000
                         ? "nobody is watching it any more" : null;
             }
-            if (maxLeadSeconds <= 0 || !positionKnown) return null;
-            double writing = startOf(cacheDir, segmentPrefix, writingIndex);
-            if (!Double.isNaN(writing) && writing > furthest + maxLeadSeconds) {
-                return String.format(Locale.ROOT, "it is %.0f s ahead of its viewer", writing - furthest);
-            }
-            return null;
+            return tooFarAhead(writingIndex, furthest);
         }
+
+        /** The position of the furthest session that still counts as watching, or NaN without one. */
+        private double furthestSession(List<PlaybackSessionRegistry.Viewer> viewers) {
+            double position = Double.NaN;
+            for (PlaybackSessionRegistry.Viewer viewer : viewers) {
+                if (pauseStopSeconds <= 0 || viewer.pausedFor().toSeconds() < pauseStopSeconds) {
+                    position = furthest(position, viewer.positionInMilliseconds() / 1000.0);
+                }
+            }
+            return position;
+        }
+
+        /** The position of a recent request: NaN when there is none, infinite when its playlist gave no time. */
+        private double requestPosition(Request request, long now) {
+            long recentMs = idleStopSeconds > 0 ? idleStopSeconds * 1000 : DEFAULT_RECENT_MS;
+            if (request == null || now - request.at() >= recentMs) return Double.NaN;
+            return Double.isNaN(request.positionSeconds()) ? Double.POSITIVE_INFINITY : request.positionSeconds();
+        }
+
+        private String tooFarAhead(int writingIndex, double furthest) {
+            if (maxLeadSeconds <= 0) return null;
+            double writing = startOf(cacheDir, segmentPrefix, writingIndex);
+            return !Double.isNaN(writing) && writing > furthest + maxLeadSeconds
+                    ? String.format(Locale.ROOT, "it is %.0f s ahead of its viewer", writing - furthest)
+                    : null;
+        }
+    }
+
+    /** The larger of two positions, where NaN stands for "no position". */
+    private static double furthest(double a, double b) {
+        if (Double.isNaN(a)) return b;
+        return Double.isNaN(b) ? a : Math.max(a, b);
     }
 
     private static UUID mediaFileIdOf(Path cacheDir) {

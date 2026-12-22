@@ -134,7 +134,7 @@ class FfprobeSeekProbeTest {
 
         // Where a pass begins is not: that has to fail, not guess.
         Files.delete(pidFile);
-        assertThrows(IllegalStateException.class, () -> assertTimeoutPreemptively(Duration.ofSeconds(20),
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> assertThrows(IllegalStateException.class,
                 () -> service.firstPacketAtOrAfter("/media/film.mkv", 2, 3600.0)));
         long secondPid = awaitPid(pidFile);
         await().atMost(Duration.ofSeconds(10)).until(() -> !isAlive(secondPid));

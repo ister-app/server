@@ -1048,14 +1048,9 @@ public class HlsTranscodeService {
         if (running != null) running.put(start, new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()));
         // Background work has no viewer to lose; it is stopped by preemption, not by lack of demand.
         // And only a pass that can be taken up again where it stopped is stopped for its viewer.
-        java.util.function.Supplier<String> abandoned = () -> null;
-        if (running != null && !background) {
-            ViewerDemand.Watch demand = viewerDemand == null ? null : viewerDemand.watch(cacheDir, segmentPrefix);
-            abandoned = () -> {
-                if (isAbandoned(running, start)) return "its viewer moved to another part of the file";
-                return demand == null ? null : demand.reasonToStop(Math.max(start, work.highestPromoted() + 1));
-            };
-        }
+        java.util.function.Supplier<String> abandoned = running == null || background
+                ? () -> null
+                : lostViewer(running, cacheDir, segmentPrefix, work, start);
         boolean ranToTheEnd;
         try {
             ranToTheEnd = executePass(ffmpeg, inputPath, new PassRun(what, cacheDir, segmentPrefix, work, recipe), abandoned);
@@ -1070,6 +1065,17 @@ public class HlsTranscodeService {
         // end of its stream: the segments from there on will never exist.
         finishRendition(cacheDir, segmentPrefix, ranToTheEnd && start == 0,
                 ranToTheEnd ? Math.max(work.highestPromoted(), start - 1) : -1);
+    }
+
+    /** Why the pass that began at {@code start} has no viewer any more, or null while it has one. */
+    private java.util.function.Supplier<String> lostViewer(
+            java.util.concurrent.ConcurrentSkipListMap<Integer, java.util.concurrent.atomic.AtomicLong> running,
+            Path cacheDir, String segmentPrefix, PassWorkDir work, int start) {
+        ViewerDemand.Watch demand = viewerDemand == null ? null : viewerDemand.watch(cacheDir, segmentPrefix);
+        return () -> {
+            if (isAbandoned(running, start)) return "its viewer moved to another part of the file";
+            return demand == null ? null : demand.reasonToStop(Math.max(start, work.highestPromoted() + 1));
+        };
     }
 
     /** How long a pass keeps running after the last request it was the nearest pass for, once another pass is wanted more. */
