@@ -1,5 +1,28 @@
 # Changelog
 
+## server v6.4.1
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.4.1` |
+| `ghcr.io/ister-app/migrations` | `6.4.1` |
+
+### Fixes
+
+- fix(api): read the answer of the podcast directory, which iTunes labels text/javascript ([`94a92df9`](https://github.com/ister-app/server/commit/94a92df9))
+
+### Other
+
+- perf(api): compress JSON answers for clients that ask for it ([`bea7e25a`](https://github.com/ister-app/server/commit/bea7e25a))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.4.1
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.4.0...v6.4.1
+
 ## server v6.4.0
 
 | Image | Tag |
