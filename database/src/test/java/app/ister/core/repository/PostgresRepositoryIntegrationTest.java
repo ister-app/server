@@ -56,6 +56,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -650,6 +651,37 @@ class PostgresRepositoryIntegrationTest {
 
         assertEquals(trackRepository.findTrackIdsForLibraryShuffled(library.getId(), seed, noExclusion, 10, 0), paged);
         assertEquals(new HashSet<>(trackIds), new HashSet<>(paged));
+    }
+
+    /** The source of a shuffled LIBRARY play queue of series: the episodes of all its shows, and of no other library. */
+    @Test
+    void episodeLibraryShuffleSpansShowsAndPagesDeterministically() {
+        LibraryEntity library = em.persist(LibraryEntity.builder().libraryType(LibraryType.SHOW).name("Shows-shuffle").build());
+        LibraryEntity other = em.persist(LibraryEntity.builder().libraryType(LibraryType.SHOW).name("Shows-other").build());
+        Set<UUID> expected = new HashSet<>();
+        for (LibraryEntity owner : List.of(library, library, other)) {
+            ShowEntity show = em.persist(ShowEntity.builder().libraryEntity(owner).name("Show-" + UUID.randomUUID()).releaseYear(2020).build());
+            SeasonEntity season = em.persist(SeasonEntity.builder().showEntity(show).number(1).build());
+            for (int number = 1; number <= 5; number++) {
+                EpisodeEntity episode = em.persist(EpisodeEntity.builder().showEntity(show).seasonEntity(season).number(number).build());
+                if (owner == library) {
+                    expected.add(episode.getId());
+                }
+            }
+        }
+        em.flush();
+
+        String seed = "show-seed";
+        UUID noExclusion = new UUID(0, 0);
+        List<UUID> paged = new ArrayList<>();
+        paged.addAll(episodeRepository.findEpisodeIdsForLibraryShuffled(library.getId(), seed, noExclusion, 6, 0));
+        paged.addAll(episodeRepository.findEpisodeIdsForLibraryShuffled(library.getId(), seed, noExclusion, 6, 6));
+
+        assertEquals(episodeRepository.findEpisodeIdsForLibraryShuffled(library.getId(), seed, noExclusion, 20, 0), paged);
+        assertEquals(10, paged.size());
+        assertEquals(expected, new HashSet<>(paged));
+        UUID excluded = paged.getFirst();
+        assertFalse(episodeRepository.findEpisodeIdsForLibraryShuffled(library.getId(), seed, excluded, 20, 0).contains(excluded));
     }
 
     /**

@@ -1080,6 +1080,10 @@ enum PlayQueueSourceType {
     MOVIE
     SHOW
     ALBUM
+    """
+    Everything in a library of movies, music (its tracks) or shows (their episodes), in a seeded
+    random order; requires shuffle. Libraries of other types cannot be played as a whole.
+    """
     LIBRARY
     BOOK
     PODCAST

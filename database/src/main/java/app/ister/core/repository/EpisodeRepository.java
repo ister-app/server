@@ -118,6 +118,17 @@ public interface EpisodeRepository extends JpaRepository<EpisodeEntity, UUID> {
     List<UUID> findEpisodeIdsForShowShuffled(@Param("showId") UUID showId, @Param("seed") String seed, @Param("excludeId") UUID excludeId, @Param("limit") int limit, @Param("offset") int offset);
 
     /**
+     * Returns a page of episode IDs of a whole library in a deterministic shuffled order derived from the seed.
+     */
+    @Query(value = """
+            SELECT e.id FROM episode_entity e
+            JOIN show_entity s ON e.show_entity_id = s.id
+            WHERE s.library_entity_id = :libraryId AND e.id <> :excludeId
+            ORDER BY md5(e.id::text || :seed), e.id
+            LIMIT :limit OFFSET :offset""", nativeQuery = true)
+    List<UUID> findEpisodeIdsForLibraryShuffled(@Param("libraryId") UUID libraryId, @Param("seed") String seed, @Param("excludeId") UUID excludeId, @Param("limit") int limit, @Param("offset") int offset);
+
+    /**
      * The episode a user should continue a show with: the first episode in play order (season
      * number, episode number) after the given position that the user has not finished. Returns an
      * empty list when the user is up to date with the show.

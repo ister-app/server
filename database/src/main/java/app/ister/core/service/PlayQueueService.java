@@ -641,9 +641,11 @@ public class PlayQueueService {
             return switch (queue.getSourceType()) {
                 case SHOW -> SourceChunk.of(episodeRepository.findEpisodeIdsForShowShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset));
                 case ALBUM -> SourceChunk.of(trackRepository.findTrackIdsForAlbumShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset));
-                case LIBRARY -> SourceChunk.of(mediaType == MediaType.MOVIE
-                        ? movieRepository.findMovieIdsForLibraryShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset)
-                        : trackRepository.findTrackIdsForLibraryShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset));
+                case LIBRARY -> SourceChunk.of(switch (mediaType) {
+                    case MOVIE -> movieRepository.findMovieIdsForLibraryShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset);
+                    case EPISODE -> episodeRepository.findEpisodeIdsForLibraryShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset);
+                    default -> trackRepository.findTrackIdsForLibraryShuffled(sourceId, seed, excludeId, CHUNK_SIZE, offset);
+                });
                 case FILTER -> SourceChunk.of(filterChunkIds(queue, CHUNK_SIZE, offset));
                 case PLAYLIST -> SourceChunk.of(pinnedFilterOf(queue) != null
                         ? filterChunkIds(queue, CHUNK_SIZE, offset)
@@ -844,7 +846,7 @@ public class PlayQueueService {
                 yield switch (library.getLibraryType()) {
                     case MOVIE -> MediaType.MOVIE;
                     case MUSIC -> MediaType.TRACK;
-                    case SHOW -> throw new IllegalArgumentException("Show libraries cannot be shuffled; shuffle a single show instead");
+                    case SHOW -> MediaType.EPISODE;
                     case BOOK -> throw new IllegalArgumentException("Book libraries cannot be shuffled; play a single book instead");
                     case PODCAST -> throw new IllegalArgumentException("Podcast libraries cannot be shuffled; play a single podcast instead");
                     case COMIC -> throw new IllegalArgumentException("Comic libraries cannot be played; comics are read, not streamed");

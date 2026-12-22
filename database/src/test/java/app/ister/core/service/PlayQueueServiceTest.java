@@ -460,14 +460,19 @@ class PlayQueueServiceTest {
     }
 
     @Test
-    void createPlayQueueForShowLibraryThrows() {
+    void createPlayQueueForShowLibraryShuffledCreatesEpisodeItems() {
         mockUser();
+        mockSaveAssignsItemIds();
         UUID libraryId = UUID.randomUUID();
         when(libraryRepository.findById(libraryId))
                 .thenReturn(Optional.of(LibraryEntity.builder().libraryType(LibraryType.SHOW).build()));
+        when(episodeRepository.findEpisodeIdsForLibraryShuffled(eq(libraryId), anyString(), eq(NIL_UUID), eq(50), eq(0)))
+                .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
 
-        assertThrows(IllegalArgumentException.class,
-                () -> subject.createPlayQueue(PlayQueueSourceType.LIBRARY, libraryId, null, true, null, authentication));
+        PlayQueueEntity result = subject.createPlayQueue(PlayQueueSourceType.LIBRARY, libraryId, null, true, null, authentication);
+
+        assertEquals(2, result.getItems().size());
+        assertEquals(MediaType.EPISODE, result.getItems().getFirst().getType());
     }
 
     @Test
