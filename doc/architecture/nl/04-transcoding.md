@@ -18,6 +18,14 @@ geproduceerd als erom gevraagd wordt: een `.ts`-verzoek voor een segment dat nie
 `TRANSCODE_PASS_REQUESTED` — voor een pass die bij dat segment begint, tenzij een lopende pass er
 bijna is (zie de verzoekkant, verderop).
 
+Een wachtende kijker stuurt zijn `TRANSCODE_REQUESTED` na de helft van de timeout opnieuw. Zolang
+aan het eerste nog gewerkt wordt (de eerste keyframescan van een groot bestand duurt minuten), wordt
+zo'n duplicaat direct weggegooid in plaats van op een tweede listener-thread te wachten: de consumers
+van de transcode-queues worden door alle bestanden gedeeld, dus wachtende duplicaten zouden elke
+andere afspeelstart ophouden. Een stream-playlist wordt neergezet onder een lock per bestand die
+opnieuw kijkt of hij actueel is, zodat twee threads die dezelfde playlist bouwden elkaars resultaat
+nooit voor een oudere generatie aanzien.
+
 ## Continue passes, vanaf elk segment
 
 Een kwaliteitsniveau wordt geproduceerd door **continue FFmpeg-passes** (`-f segment
@@ -109,8 +117,13 @@ pakkettelling over een getrimd raster laat elk pakket van de bron nog aanwezig z
 
 `SegmentGrid` wordt daarom per stream en per rol gebouwd: `HlsTranscodeService.gridFor` meet waar
 die stream eindigt — de videopakketscan rapporteert zowel het laatste keyframe (voor een kopie) als
-het einde van het laatste pakket (voor een re-encode), en audio krijgt één extra ffprobe die via
-`-read_intervals` alleen de laatste 30 seconden leest. Grenzen die minder dan een kwart seconde
+het einde van het laatste pakket (voor een re-encode), en de audiostreams krijgen samen één extra ffprobe
+die via `-read_intervals` alleen de laatste 30 seconden leest. Die probe leest, net als de probe die
+het pakket opzoekt waarop een audiokopie halverwege begint, **alle** streams en filtert op
+`stream_index`: met `-select_streams` gooit ffprobe de videostream weg, en in een Matroska-bestand
+kan alleen via de video-index gesprongen worden — de "sprong" leest het bestand dan vanaf de eerste
+byte (negen minuten per audiostream bij een film van 74 GB). Beide probes worden na
+`seek-probe-timeout-ms` (standaard 30 s) gestopt. Grenzen die minder dan een kwart seconde
 overlaten vervallen, en de laatste `#EXTINF` volgt het gemeten einde in plaats van de containerduur.
 Een probe die niets kan meten valt terug op de containerduur en knipt niets weg, zodat een mislukte
 probe een playlist nooit kan inkorten. Remote invoer wordt op deze manier nooit geprobed: die wordt

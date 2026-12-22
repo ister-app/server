@@ -13,6 +13,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -34,7 +36,66 @@ class FfprobeServiceTest {
         ffprobe = mock(FFprobe.class, RETURNS_SELF);
         ffprobeResult = mock(FFprobeResult.class);
         when(jaffree.getFFPROBE()).thenReturn(ffprobe);
-        when(ffprobe.execute()).thenReturn(ffprobeResult);
+        lenient().when(ffprobe.execute()).thenReturn(ffprobeResult);
+    }
+
+    @Test
+    void theStreamEndsComeFromOneProbeThatDeselectsNothing() {
+        when(ffprobe.executeAsync()).thenReturn(CompletableFuture.completedFuture(ffprobeResult));
+        Packet video = packetOf(0, 99.0f, 0.5f);
+        Packet audioEarly = packetOf(1, 97.0f, 0.5f);
+        Packet audioLast = packetOf(1, 98.0f, 0.5f);
+        Packet otherAudio = packetOf(2, 95.0f, 0.25f);
+        when(ffprobeResult.getPackets()).thenReturn(List.of(audioLast, video, audioEarly, otherAudio));
+
+        Map<Integer, Double> ends = ffprobeService.getStreamEnds("/test/video.mkv", 100.0);
+
+        assertEquals(Map.of(0, 99.5, 1, 98.5, 2, 95.25), ends);
+        verify(ffprobe).setReadIntervals("70.000%+30");
+        // ffprobe discards a deselected stream, and without the video stream a Matroska file
+        // cannot be seeked in: the probe would read the whole file.
+        verify(ffprobe, never()).setSelectStreams(anyString());
+        verify(ffprobe, times(1)).executeAsync();
+    }
+
+    @Test
+    void aFailingEndProbeCostsOnlyTheTrim() {
+        when(ffprobe.executeAsync()).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("boom")));
+
+        assertEquals(Map.of(), ffprobeService.getStreamEnds("/test/video.mkv", 100.0));
+    }
+
+    @Test
+    void thePacketLookupHalfwayAFileReadsEveryStreamAndPicksItsOwn() {
+        when(ffprobe.executeAsync()).thenReturn(CompletableFuture.completedFuture(ffprobeResult));
+        Packet video = packetOf(0, 50.0f, 0.04f);
+        Packet tooEarly = packetOf(3, 49.9f, 0.03f);
+        Packet wanted = packetOf(3, 50.01f, 0.03f);
+        Packet later = packetOf(3, 50.04f, 0.03f);
+        Packet otherAudio = packetOf(2, 50.0f, 0.03f);
+        when(ffprobeResult.getPackets()).thenReturn(List.of(tooEarly, video, otherAudio, later, wanted));
+
+        assertEquals(50.01f, ffprobeService.firstPacketAtOrAfter("/test/video.mkv", 3, 50.0), 1e-9);
+        verify(ffprobe, never()).setSelectStreams(anyString());
+    }
+
+    @Test
+    void theFirstPacketOfAStreamNeedsNoSeekAndMaySelectIt() {
+        Packet first = packetOf(3, 0.012f, 0.03f);
+        Packet second = packetOf(3, 0.044f, 0.03f);
+        when(ffprobeResult.getPackets()).thenReturn(List.of(first, second));
+
+        assertEquals(0.012f, ffprobeService.firstPacketAtOrAfter("/test/video.mkv", 3, -1.0), 1e-9);
+        verify(ffprobe).setSelectStreams("3");
+        verify(ffprobe, never()).executeAsync();
+    }
+
+    private static Packet packetOf(int streamIndex, float ptsTime, float durationTime) {
+        Packet packet = mock(Packet.class);
+        lenient().when(packet.getStreamIndex()).thenReturn(streamIndex);
+        lenient().when(packet.getPtsTime()).thenReturn(ptsTime);
+        lenient().when(packet.getDurationTime()).thenReturn(durationTime);
+        return packet;
     }
 
     @Test

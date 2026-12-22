@@ -150,6 +150,17 @@ public class HlsService {
     /** Per-file locks for on-demand binary generation — see {@link #getCachedOrGenerateBinary}. */
     private final ConcurrentHashMap<Path, Object> binaryGenerationLocks = new ConcurrentHashMap<>();
 
+    /**
+     * The master playlists being generated right now. A viewer that waits re-sends its
+     * TRANSCODE_REQUESTED after half the timeout, so while one generation is slow (the first
+     * keyframe scan of a big file takes minutes) its duplicates would occupy every other
+     * consumer of the transcode queues — and with them every other file's playback start.
+     */
+    private final Set<Path> mastersInGeneration = ConcurrentHashMap.newKeySet();
+
+    /** One lock per media file for replacing a stream playlist, see {@link #publishStreamPlaylist}. */
+    private final ConcurrentHashMap<UUID, Object> playlistPublishLocks = new ConcurrentHashMap<>();
+
     /** What a pre-transcode of one media file asked for, so its remaining passes can be resumed. */
     private record PreTranscodeRequest(boolean direct, boolean transcode, PassFilter filter, Long resumeMilliseconds) {
     }
@@ -265,9 +276,13 @@ public class HlsService {
         generateAllPlaylists(mediaFileId, direct, transcode, subtitleFormat, requestingNodeUrl, false);
     }
 
-    /** @param copyAudio see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean)} */
-    public void generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
-                                     String requestingNodeUrl, boolean copyAudio) throws IOException {
+    /**
+     * @param copyAudio see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean)}
+     * @return false when nothing was generated because another thread is generating this very
+     *         master playlist: the playlists are then not there yet when this returns
+     */
+    public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                        String requestingNodeUrl, boolean copyAudio) throws IOException {
         uploads.rememberUploadTarget(mediaFileId, requestingNodeUrl);
         Path cacheFile = cacheDir(mediaFileId).resolve(masterCacheFilename(direct, transcode, subtitleFormat, copyAudio));
 
@@ -275,8 +290,22 @@ public class HlsService {
         // scan-time pre-generation); keep that path DB-free.
         if (Files.exists(cacheFile) && isCurrentMaster(Files.readString(cacheFile))) {
             log.debug("Playlists already cached for {}, skipping generation", mediaFileId);
-            return;
+            return true;
         }
+        if (!mastersInGeneration.add(cacheFile)) {
+            log.debug("Playlists for {} are already being generated, dropping the duplicate request", mediaFileId);
+            return false;
+        }
+        try {
+            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio);
+            return true;
+        } finally {
+            mastersInGeneration.remove(cacheFile);
+        }
+    }
+
+    private void generatePlaylists(UUID mediaFileId, Path cacheFile, boolean direct, boolean transcode,
+                                   SubtitleFormat subtitleFormat, boolean copyAudio) throws IOException {
 
         MediaFileEntity mediaFile = readOnlyTransaction.execute(status -> {
             MediaFileEntity entity = mediaFileRepository.findById(mediaFileId).orElseThrow();
@@ -595,8 +624,7 @@ public class HlsService {
         Files.createDirectories(cacheFile.getParent());
         String content = seekTagged(ctx.filePath(), cacheFile,
                 playlistBuilder.buildStreamPlaylist(streamFilename, grid.starts(), grid.end()));
-        retireOlderGeneration(mediaFileId, cacheFile);
-        writePlaylistAtomically(cacheFile, content);
+        publishStreamPlaylist(mediaFileId, cacheFile, content);
         return content;
     }
 
@@ -1163,6 +1191,24 @@ public class HlsService {
         if (!isCurrentPlaylist(cacheFile)) {
             String content = seekTagged(filePath, cacheFile,
                     playlistBuilder.buildVodPlaylist(grid.starts(), grid.end(), namer));
+            publishStreamPlaylist(mediaFileId, cacheFile, content);
+        }
+    }
+
+    /**
+     * Puts a freshly built stream playlist in place of an absent or older-generation one.
+     * <p>
+     * Building it can take long (the probes behind the grid), and a second thread — another
+     * consumer on a duplicate event, or a player asking for this playlist directly — may have
+     * built and written the same one in the meantime. Whoever comes second must find a current
+     * playlist and leave it alone: without the second look it would take the fresh playlist for
+     * an old one and delete the segments its passes are writing.
+     */
+    private void publishStreamPlaylist(UUID mediaFileId, Path cacheFile, String content) throws IOException {
+        synchronized (playlistPublishLocks.computeIfAbsent(mediaFileId, _ -> new Object())) {
+            if (isCurrentPlaylist(cacheFile)) {
+                return;
+            }
             retireOlderGeneration(mediaFileId, cacheFile);
             writePlaylistAtomically(cacheFile, content);
         }
@@ -1215,12 +1261,17 @@ public class HlsService {
      * and must see either the whole old file or the whole new one.
      */
     static void writePlaylistAtomically(Path target, String content) throws IOException {
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.writeString(tmp, content);
+        // A name of its own: two writers of one playlist must not move each other's temp file away.
+        Path tmp = target.resolveSibling(target.getFileName() + "." + UUID.randomUUID() + ".tmp");
         try {
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException _) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            Files.writeString(tmp, content);
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException _) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
         }
     }
 

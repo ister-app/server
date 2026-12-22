@@ -43,10 +43,16 @@ public class HandleTranscodeRequested implements Handle<TranscodeRequestedData> 
         log.debug("Handling TRANSCODE_REQUESTED for mediaFileId={}", data.getMediaFileId());
         mediaFileSubjects.describe(data.getMediaFileId()).ifPresent(ActivityContext::report);
         try {
-            hlsService.generateAllPlaylists(data.getMediaFileId(), data.getDirect(), data.getTranscode(), data.getSubtitleFormat(),
+            boolean playlistsReady = hlsService.generateAllPlaylists(data.getMediaFileId(), data.getDirect(),
+                    data.getTranscode(), data.getSubtitleFormat(),
                     data.getRequestingNodeUrl(), Boolean.TRUE.equals(data.getCopyAudio()));
             if (data.getKeepUntilEpochMillis() != null) {
                 transcodeService.extendKeepUntil(data.getMediaFileId(), data.getKeepUntilEpochMillis());
+            }
+            if (!playlistsReady) {
+                // A duplicate of a request that is still being worked on. Passes need the
+                // playlists; the next pre-transcode cycle asks again.
+                return;
             }
             if (Boolean.TRUE.equals(data.getPreTranscode())) {
                 if (transcodeService.hasAnyActiveOrCompletedPassForFile(data.getMediaFileId())) {

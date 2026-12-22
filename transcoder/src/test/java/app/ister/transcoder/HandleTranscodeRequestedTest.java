@@ -6,6 +6,7 @@ import app.ister.core.enums.SubtitleFormat;
 import app.ister.core.eventdata.TranscodeRequestedData;
 import app.ister.transcoder.config.TranscoderQueueNamingConfig;
 import app.ister.transcoder.events.HandleTranscodeRequested;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -41,6 +42,31 @@ class HandleTranscodeRequestedTest {
 
     @Mock
     private TranscoderQueueNamingConfig transcoderQueueNamingConfig;
+
+    @BeforeEach
+    void playlistsAreGenerated() throws IOException {
+        lenient().when(hlsService.generateAllPlaylists(any(), anyBoolean(), anyBoolean(), any(), any(), anyBoolean()))
+                .thenReturn(true);
+    }
+
+    @Test
+    void aDuplicateOfARunningRequestStartsNoPasses() throws IOException {
+        UUID id = UUID.randomUUID();
+        when(hlsService.generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false)).thenReturn(false);
+
+        handler.handle(TranscodeRequestedData.builder()
+                .eventType(EventType.TRANSCODE_REQUESTED)
+                .mediaFileId(id)
+                .direct(false)
+                .transcode(true)
+                .subtitleFormat(SubtitleFormat.WEBVTT)
+                .preTranscode(true)
+                .keepUntilEpochMillis(42L)
+                .build());
+
+        verify(transcodeService).extendKeepUntil(id, 42L);
+        verify(hlsService, never()).startAllPasses(any(), anyBoolean(), anyBoolean(), any(), any());
+    }
 
     @Test
     void handles() {

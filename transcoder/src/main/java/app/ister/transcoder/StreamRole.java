@@ -38,18 +38,4 @@ public record StreamRole(Kind kind, int audioStreamIndex) {
     public static StreamRole subtitle() {
         return new StreamRole(Kind.SUBTITLE, -1);
     }
-
-    /**
-     * The ffprobe stream specifier to measure this role's end with, or null when
-     * it needs no probe.
-     * <p>
-     * The index is the file's absolute stream index — the same one the pass maps
-     * with {@code -map 0:<idx>}. Writing it as {@code a:<idx>} would select the
-     * <i>n-th audio stream</i> instead, which for a normal file (video 0, audio 1)
-     * asks for a second audio track that does not exist, silently measures
-     * nothing, and leaves the grid untrimmed.
-     */
-    public String selectStreams() {
-        return kind == Kind.AUDIO ? String.valueOf(audioStreamIndex) : null;
-    }
 }

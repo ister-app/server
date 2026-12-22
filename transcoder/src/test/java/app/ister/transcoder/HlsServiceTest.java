@@ -41,11 +41,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
@@ -1352,6 +1354,82 @@ class HlsServiceTest {
     }
 
     // ========== generateAllPlaylists edge cases ==========
+
+    @Test
+    void aDuplicateRequestDoesNotWaitForTheGenerationThatIsRunning() throws Exception {
+        UUID id = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/slow.mkv", videoStream(0, 1920, 1080),
+                audioStream(1, "eng", "English"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        when(ffprobeService.getTotalDuration("/test/slow.mkv")).thenReturn(10.0);
+        CountDownLatch scanning = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(ffprobeService.getVideoTiming("/test/slow.mkv")).thenAnswer(_ -> {
+            scanning.countDown();
+            assertTrue(release.await(10, TimeUnit.SECONDS));
+            return timing(List.of(0.0, 5.0));
+        });
+
+        CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(() -> {
+            try {
+                return hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        assertTrue(scanning.await(10, TimeUnit.SECONDS));
+
+        // The re-sent event of the same viewer: it must come back at once, not sit on a
+        // second listener thread for as long as the scan runs.
+        assertFalse(assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+                () -> hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false)));
+
+        release.countDown();
+        assertTrue(first.get(10, TimeUnit.SECONDS));
+        // And once it is done the next request is an ordinary cache hit again.
+        assertTrue(hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false));
+        verify(ffprobeService, times(1)).getVideoTiming(any());
+    }
+
+    @Test
+    void aPlaylistWrittenMeanwhileByAnotherThreadKeepsItsSegments() throws IOException {
+        // Learn the name of the audio playlist from an ordinary run.
+        UUID reference = UUID.randomUUID();
+        when(mediaFileRepository.findById(reference)).thenReturn(Optional.of(mediaFileEntity("/test/reference.mkv",
+                videoStream(0, 1920, 1080), audioStream(1, "eng", "English"))));
+        when(ffprobeService.getVideoTiming(anyString())).thenReturn(timing(List.of(0.0, 5.0)));
+        when(ffprobeService.getTotalDuration(anyString())).thenReturn(10.0);
+        hlsService.generateAllPlaylists(reference, true, false, SubtitleFormat.WEBVTT);
+        String audioPlaylist;
+        try (Stream<Path> files = Files.list(tempDir.resolve(reference.toString()))) {
+            audioPlaylist = files.map(f -> f.getFileName().toString())
+                    .filter(n -> n.startsWith("stream_audio_")).findFirst().orElseThrow();
+        }
+        String segment = "seg_" + audioPlaylist.substring("stream_".length(), audioPlaylist.length() - ".m3u8".length())
+                + "_00000.ts";
+
+        // Now a file for which, while this thread is still probing the audio, another thread
+        // publishes that playlist and a pass writes its first segment.
+        UUID id = UUID.randomUUID();
+        Path cacheDir = tempDir.resolve(id.toString());
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFileEntity("/test/raced.mkv",
+                videoStream(0, 1920, 1080), audioStream(1, "eng", "English"))));
+        String byTheOtherThread = HlsPlaylistBuilder.GRID_TAG + "\n#written-by-the-other-thread\n";
+        when(ffprobeService.getStreamEnds(eq("/test/raced.mkv"), anyDouble())).thenAnswer(_ -> {
+            Files.createDirectories(cacheDir);
+            Files.writeString(cacheDir.resolve(audioPlaylist), byTheOtherThread);
+            Files.writeString(cacheDir.resolve(segment), "segment");
+            return Map.of();
+        });
+
+        hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT);
+
+        assertEquals(byTheOtherThread, Files.readString(cacheDir.resolve(audioPlaylist)));
+        assertTrue(Files.exists(cacheDir.resolve(segment)), "the segment of the current playlist was deleted");
+        try (Stream<Path> files = Files.list(cacheDir)) {
+            assertTrue(files.noneMatch(f -> f.toString().endsWith(".tmp")), "a temp file was left behind");
+        }
+    }
 
     @Test
     void generateAllPlaylistsIsNoOpWhenAlreadyCached() throws IOException {

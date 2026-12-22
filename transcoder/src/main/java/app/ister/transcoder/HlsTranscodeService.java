@@ -23,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -182,8 +183,8 @@ public class HlsTranscodeService {
     /** Cached video timing (grid + where a copy and a re-encode end) per file path. */
     private final ConcurrentHashMap<String, FfprobeService.VideoTiming> videoTimingCache = new ConcurrentHashMap<>();
 
-    /** Cached measured stream ends, keyed by file path and ffprobe stream specifier. */
-    private final ConcurrentHashMap<String, Double> streamEndCache = new ConcurrentHashMap<>();
+    /** Cached measured stream ends per file path: one probe answers for every stream of the file. */
+    private final ConcurrentHashMap<String, Map<Integer, Double>> streamEndCache = new ConcurrentHashMap<>();
 
     /** Cached segment grids per file path and stream role. */
     private final ConcurrentHashMap<String, SegmentGrid> gridCache = new ConcurrentHashMap<>();
@@ -1771,10 +1772,10 @@ public class HlsTranscodeService {
                 return getVideoTiming(filePath).lastPacketEnd();
             }
             default -> {
-                String selectStreams = role.selectStreams();
-                if (selectStreams == null) return Double.NaN;
-                return streamEndCache.computeIfAbsent(filePath + "|" + selectStreams,
-                        _ -> ffprobeService.getStreamEnd(filePath, selectStreams, totalDuration));
+                if (role.kind() != StreamRole.Kind.AUDIO) return Double.NaN;
+                return streamEndCache.computeIfAbsent(filePath,
+                                _ -> ffprobeService.getStreamEnds(filePath, totalDuration))
+                        .getOrDefault(role.audioStreamIndex(), Double.NaN);
             }
         }
     }

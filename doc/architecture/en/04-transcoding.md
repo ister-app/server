@@ -17,6 +17,13 @@ while the HTTP thread polls until they exist. Segments are only produced when as
 request for a segment that does not exist sends `TRANSCODE_PASS_REQUESTED` — for a pass that begins
 at that segment, unless a running pass is about to get there (see the request side, below).
 
+A waiting viewer re-sends its `TRANSCODE_REQUESTED` after half the timeout. While the first one is
+still being worked on (the first keyframe scan of a big file takes minutes), such a duplicate is
+dropped at once instead of waiting on a second listener thread: the consumers of the transcode
+queues are shared by all files, so duplicates that wait would stall every other playback start. A
+stream playlist is put in place under a per-file lock that looks again whether it is current, so two
+threads that built the same playlist never take each other's result for an older generation.
+
 ## Continuous passes, from any segment
 
 A quality level is produced by **continuous FFmpeg passes** (`-f segment -segment_times`), never by
@@ -101,8 +108,12 @@ count over a trimmed grid shows every packet of the source still present.
 
 `SegmentGrid` is therefore built per stream and per role: `HlsTranscodeService.gridFor` measures
 where that stream ends — the video packet scan reports both the last keyframe (for a copy) and the
-end of the last packet (for a re-encode), and audio gets one extra ffprobe that reads only the final
-30 seconds through `-read_intervals`. Boundaries that would leave less than a quarter of a second
+end of the last packet (for a re-encode), and the audio streams together get one extra ffprobe that
+reads only the final 30 seconds through `-read_intervals`. That probe, like the one that looks up
+the packet a halfway audio copy begins on, reads **every** stream and filters on `stream_index`: with
+`-select_streams` ffprobe discards the video stream, and a Matroska file can only be seeked in by
+its video index — the "seek" then reads the file from its first byte (nine minutes per audio stream
+on a 74 GB film). Both probes are stopped after `seek-probe-timeout-ms` (default 30 s). Boundaries that would leave less than a quarter of a second
 are dropped, and the last `#EXTINF` follows the measured end rather than the container duration. A
 probe that cannot measure falls back to the container duration and trims nothing, so a failing probe
 can never shorten a playlist. Remote inputs are never probed this way: they are read over

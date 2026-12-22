@@ -3,9 +3,11 @@ package app.ister.transcoder;
 import app.ister.core.utils.Jaffree;
 import com.github.kokorin.jaffree.LogLevel;
 import com.github.kokorin.jaffree.StreamType;
+import com.github.kokorin.jaffree.ffprobe.FFprobe;
 import com.github.kokorin.jaffree.ffprobe.FFprobeResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -13,6 +15,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Wraps ffprobe operations needed for on-demand HLS segmentation.
@@ -24,6 +30,14 @@ import java.util.Map;
 public class FfprobeService {
 
     private final Jaffree jaffree;
+
+    /**
+     * How long a probe that seeks into a file may run. Such a probe reads a few seconds of
+     * packets; one that is still busy after this long is reading the file end to end, and on a
+     * 70 GB film that holds a listener thread for minutes.
+     */
+    @Value("${app.ister.transcoder.hls.seek-probe-timeout-ms:30000}")
+    private long seekProbeTimeoutMs = 30_000;
 
     /**
      * What one scan of the video packets tells us: the cut grid, and where the
@@ -124,6 +138,20 @@ public class FfprobeService {
         return parseTimeBase(result.getStreams().getFirst().getTimeBase());
     }
 
+    /** The time base of every stream in a probe result, by absolute stream index. */
+    private static Map<Integer, TimeBase> timeBasesOf(FFprobeResult result) {
+        Map<Integer, TimeBase> timeBases = new HashMap<>();
+        if (result.getStreams() != null) {
+            for (var stream : result.getStreams()) {
+                TimeBase timeBase = parseTimeBase(stream.getTimeBase());
+                if (stream.getIndex() != null && timeBase != null) {
+                    timeBases.put(stream.getIndex(), timeBase);
+                }
+            }
+        }
+        return timeBases;
+    }
+
     static TimeBase parseTimeBase(String timeBase) {
         if (timeBase == null) return null;
         int slash = timeBase.indexOf('/');
@@ -214,26 +242,68 @@ public class FfprobeService {
      * and cuts a segment on those alone.
      */
     public double firstPacketAtOrAfter(String filePath, int streamIndex, double atOrAfter) {
-        String interval = atOrAfter <= 0
-                ? "%+#8"
-                : String.format(Locale.ROOT, "%.6f%%%.6f", Math.max(0.0, atOrAfter - 0.5), atOrAfter + 2.0);
-        FFprobeResult result = jaffree.getFFPROBE()
-                .setShowEntries("packet=pts,pts_time,flags:stream=index,time_base")
-                .setSelectStreams(String.valueOf(streamIndex))
-                .setReadIntervals(interval)
+        FFprobe probe = jaffree.getFFPROBE()
+                .setShowEntries("packet=stream_index,pts,pts_time,flags:stream=index,time_base")
                 .setInput(filePath)
-                .setLogLevel(LogLevel.ERROR)
-                .execute();
-        TimeBase timeBase = timeBaseOf(result);
+                .setLogLevel(LogLevel.ERROR);
+        FFprobeResult result;
+        if (atOrAfter <= 0) {
+            // Read from the start of the file: nothing to seek, so selecting the stream is safe.
+            result = probe.setSelectStreams(String.valueOf(streamIndex)).setReadIntervals("%+#8").execute();
+        } else {
+            // No -select_streams here, see executeSeeking. The interval then ends on the first
+            // packet of ANY stream past its end, and streams are interleaved with some slack:
+            // hence the wider margin behind the packet that is wanted.
+            result = executeSeeking(probe.setReadIntervals(String.format(Locale.ROOT, "%.6f%%%.6f",
+                    Math.max(0.0, atOrAfter - 0.5), atOrAfter + SEEK_INTERVAL_MARGIN)), filePath);
+        }
+        Map<Integer, TimeBase> timeBases = timeBasesOf(result);
         double best = Double.NaN;
         for (var packet : result.getPackets()) {
-            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+            if (packet.getStreamIndex() == null || packet.getStreamIndex() != streamIndex) continue;
+            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBases.get(streamIndex));
             if (Double.isNaN(pts) || pts < atOrAfter - 1e-7) continue;
             String flags = packet.getFlags();
             if (flags != null && !flags.contains("K")) continue;
             if (Double.isNaN(best) || pts < best) best = pts;
         }
         return best;
+    }
+
+    /** Seconds read past the wanted position by a probe that cannot stop on its own stream. */
+    private static final double SEEK_INTERVAL_MARGIN = 4.0;
+
+    /**
+     * Runs a probe whose {@code -read_intervals} starts halfway the file.
+     * <p>
+     * <b>Such a probe must not carry {@code -select_streams}.</b> ffprobe discards every stream
+     * that is not selected, and the seek then has to go by one that is left. In Matroska only
+     * the video stream has an index (the Cues), so with just an audio stream selected there is
+     * nothing to seek by: FFmpeg falls back to reading the file from its first byte up to the
+     * position asked for. On a 74 GB film that was nine minutes per audio stream, eleven
+     * streams in a row. Read every stream and filter on {@code stream_index} instead.
+     * <p>
+     * The time limit is the safety net for whatever else can make a seek degrade into a full
+     * read (a file without an index, storage that stalls).
+     *
+     * @throws IllegalStateException when the probe fails or runs out of time
+     */
+    private FFprobeResult executeSeeking(FFprobe probe, String filePath) {
+        Future<FFprobeResult> running = probe.executeAsync();
+        try {
+            return running.get(seekProbeTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException _) {
+            // Interrupts Jaffree's runner thread, which stops the ffprobe process.
+            running.cancel(true);
+            throw new IllegalStateException("ffprobe did not finish within " + seekProbeTimeoutMs
+                    + " ms on " + filePath);
+        } catch (InterruptedException e) {
+            running.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while probing " + filePath, e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("ffprobe failed on " + filePath, e.getCause());
+        }
     }
 
     /** Timestamp of the first packet in a produced segment file, or NaN when it has none. */
@@ -250,44 +320,47 @@ public class FfprobeService {
     }
 
     /**
-     * End of the last packet of {@code selectStreams} (an ffprobe stream specifier
-     * such as {@code a:0}), or {@link Double#NaN} when it cannot be determined.
+     * End of the last packet of every stream that still has packets in the last 30 seconds of
+     * the file, by absolute stream index. A stream that is missing from the answer ended
+     * earlier or could not be measured; an empty map means the probe itself failed.
      * <p>
      * Audio commonly ends before the container does, and the cut grid comes from
      * the <i>video</i> keyframes — so without this a playlist advertises an audio
      * segment past the end of its own stream, which FFmpeg never writes.
      * <p>
      * Only the last 30 seconds are read: {@code -read_intervals} seeks straight
-     * there, which keeps this to a fraction of a second even on a 40-minute file.
+     * there, which keeps this to a fraction of a second even on a 40-minute file —
+     * as long as no stream is deselected, see {@link #executeSeeking}. That is also why this
+     * is one probe for all streams and not one per audio stream.
      * <b>Never call this with an http(s) input</b> — the remote download endpoint
      * serves no ranges, so the seek would degrade into streaming the whole file.
      */
-    public double getStreamEnd(String filePath, String selectStreams, double totalDuration) {
+    public Map<Integer, Double> getStreamEnds(String filePath, double totalDuration) {
         double from = Math.max(0.0, totalDuration - 30.0);
         try {
-            FFprobeResult result = jaffree.getFFPROBE()
-                    .setShowEntries("packet=pts,pts_time,duration,duration_time:stream=index,time_base")
-                    .setSelectStreams(selectStreams)
+            FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
+                    .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time:stream=index,time_base")
                     .setReadIntervals(String.format(Locale.ROOT, "%.3f%%+30", from))
                     .setInput(filePath)
-                    .setLogLevel(LogLevel.ERROR)
-                    .execute();
-            TimeBase timeBase = timeBaseOf(result);
-            double end = Double.NaN;
+                    .setLogLevel(LogLevel.ERROR), filePath);
+            Map<Integer, TimeBase> timeBases = timeBasesOf(result);
+            Map<Integer, Double> ends = new HashMap<>();
             for (var packet : result.getPackets()) {
+                Integer index = packet.getStreamIndex();
+                if (index == null) continue;
+                TimeBase timeBase = timeBases.get(index);
                 double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
                 if (Double.isNaN(pts)) continue;
                 double duration = exactSeconds(packet.getDuration(), packet.getDurationTime(), timeBase);
-                double packetEnd = Double.isNaN(duration) ? pts : pts + duration;
-                if (Double.isNaN(end) || packetEnd > end) end = packetEnd;
+                ends.merge(index, Double.isNaN(duration) ? pts : pts + duration, Math::max);
             }
-            log.debug("Stream {} of {} ends at {}", selectStreams, filePath, end);
-            return end;
+            log.debug("Streams of {} end at {}", filePath, ends);
+            return Map.copyOf(ends);
         } catch (Exception e) {
             // Falling back to the container duration only costs the accuracy this
             // probe was meant to add; failing the playlist would cost playback.
-            log.warn("Could not probe the end of stream {} in {}: {}", selectStreams, filePath, e.toString());
-            return Double.NaN;
+            log.warn("Could not probe where the streams of {} end: {}", filePath, e.toString());
+            return Map.of();
         }
     }
 
