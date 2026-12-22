@@ -13,10 +13,15 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The websocket handshake itself, with the raw header combinations a browser and a
@@ -84,6 +89,25 @@ class GraphQlWebSocketHandshakeIntegrationTest {
     @Test
     void foreignOriginIsStillRejected() throws Exception {
         assertEquals(403, handshake(List.of("Origin: https://evil.example.com")));
+    }
+
+    /** The JSON of the API is compressed for a client that asks for it, and only then. */
+    @Test
+    void answersAreCompressedOnRequest() throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/graphql"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"query\":\"{ __schema { types { name fields { name } } } }\"}"));
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<byte[]> plain = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> zipped = client.send(
+                    request.header("Accept-Encoding", "gzip").build(), HttpResponse.BodyHandlers.ofByteArray());
+
+            assertEquals(200, plain.statusCode());
+            assertTrue(plain.headers().firstValue("Content-Encoding").isEmpty());
+            assertEquals("gzip", zipped.headers().firstValue("Content-Encoding").orElse(""));
+            assertTrue(zipped.body().length * 3 < plain.body().length);
+        }
     }
 
     private int handshake(List<String> extraHeaders) throws Exception {

@@ -47,6 +47,10 @@ zijn er vier websocket-subscriptions ([hoofdstuk 5](05-continue-watching-and-sta
 - `deviceCommands(deviceId)` — commando's gericht aan een van de eigen apparaten van de aanroeper;
   zie [hoofdstuk 9](09-personal-library-and-devices.md)
 
+**Compressie** (`server.compression` in `application.yaml`): JSON-antwoorden vanaf 2 KB gaan met
+gzip naar een client die `Accept-Encoding: gzip` meestuurt. Afbeeldingen, media en ondertitels
+blijven zoals ze zijn: die zijn al gecomprimeerd of worden in stukken (ranges) geserveerd.
+
 **Websocket-auth** (`GraphQlWebSocketAuthConfig`): een browser kan geen `Authorization`-header op
 een websocket-handshake zetten, dus de JWT reist mee in de `connection_init`-payload
 (`{"Authorization": "Bearer <jwt>"}`). De interceptor bewaart de resulterende `SecurityContext` op

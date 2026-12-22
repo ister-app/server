@@ -8,3 +8,11 @@ spring:
       - classpath:disk.yaml
       - classpath:transcoder.yaml
       - classpath:search.yaml
+
+# Answers of the API are JSON, which shrinks to a fraction. Media, images and subtitles are not in
+# the list: they are compressed already or served in ranges.
+server:
+  compression:
+    enabled: true
+    mime-types: application/json,application/graphql-response+json
+    min-response-size: 2KB
