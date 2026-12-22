@@ -222,7 +222,16 @@ public class HlsService {
     /** @param copyAudio see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean)} */
     public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                     boolean copyAudio) throws IOException {
-        Path cacheFile = cacheDir(mediaFileId).resolve(masterCacheFilename(direct, transcode, subtitleFormat, copyAudio));
+        return getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio, false);
+    }
+
+    /**
+     * @param convertAudio see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean, boolean)}
+     */
+    public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                    boolean copyAudio, boolean convertAudio) throws IOException {
+        Path cacheFile = cacheDir(mediaFileId).resolve(
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio));
 
         sharedTmp.syncFromShared(mediaFileId, cacheFile);
         if (Files.exists(cacheFile)) {
@@ -255,6 +264,7 @@ public class HlsService {
                 .transcode(transcode)
                 .subtitleFormat(subtitleFormat)
                 .copyAudio(copyAudio)
+                .convertAudio(convertAudio)
                 .requestingNodeUrl(uploads.ownUrl())
                 .build();
         messageSender.sendTranscodeRequested(request, directoryName);
@@ -296,8 +306,20 @@ public class HlsService {
      */
     public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                         String requestingNodeUrl, boolean copyAudio) throws IOException {
+        return generateAllPlaylists(mediaFileId, direct, transcode, subtitleFormat, requestingNodeUrl, copyAudio, false);
+    }
+
+    /**
+     * @param convertAudio see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean, boolean)}
+     * @return false when nothing was generated because another thread is generating this very
+     *         master playlist: the playlists are then not there yet when this returns
+     */
+    public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                        String requestingNodeUrl, boolean copyAudio, boolean convertAudio)
+            throws IOException {
         uploads.rememberUploadTarget(mediaFileId, requestingNodeUrl);
-        Path cacheFile = cacheDir(mediaFileId).resolve(masterCacheFilename(direct, transcode, subtitleFormat, copyAudio));
+        Path cacheFile = cacheDir(mediaFileId).resolve(
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio));
 
         // Duplicate TRANSCODE_REQUESTED events are common (poll-timeout re-sends,
         // scan-time pre-generation); keep that path DB-free.
@@ -310,7 +332,7 @@ public class HlsService {
             return false;
         }
         try {
-            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio);
+            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio);
             return true;
         } finally {
             mastersInGeneration.remove(cacheFile);
@@ -318,7 +340,8 @@ public class HlsService {
     }
 
     private void generatePlaylists(UUID mediaFileId, Path cacheFile, boolean direct, boolean transcode,
-                                   SubtitleFormat subtitleFormat, boolean copyAudio) throws IOException {
+                                   SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio)
+            throws IOException {
 
         MediaFileEntity mediaFile = readOnlyTransaction.execute(status -> {
             MediaFileEntity entity = mediaFileRepository.findById(mediaFileId).orElseThrow();
@@ -334,12 +357,13 @@ public class HlsService {
         });
 
         Files.createDirectories(cacheFile.getParent());
-        String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio);
+        String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat,
+                copyAudio, convertAudio);
         if (!masterContent.contains(EXT_X_MEDIA) && !masterContent.contains(EXT_X_STREAM_INF)) {
             log.warn("Master playlist for {} has no stream entries (streams not yet analyzed?), skipping cache write", mediaFileId);
             return;
         }
-        preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio);
+        preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio);
         // Write master playlist last so that getMasterPlaylist's poll only fires after all stream playlists exist
         Files.writeString(cacheFile, masterContent);
         writeAllMasterVariantsForAudioOnly(mediaFile, mediaFileId);
@@ -1113,7 +1137,8 @@ public class HlsService {
 
     private void preGenerateStreamPlaylists(MediaFileEntity mediaFile, UUID mediaFileId,
                                              boolean direct, boolean transcode,
-                                             SubtitleFormat subtitleFormat, boolean copyAudio) throws IOException {
+                                             SubtitleFormat subtitleFormat, boolean copyAudio,
+                                             boolean convertAudio) throws IOException {
         String filePath = resolveInputPath(mediaFile);
         boolean audioOnly = isAudioOnly(mediaFile);
         seedProbeCachesForAudioOnly(new StreamPlaylistContext(filePath, audioOnly,
@@ -1161,7 +1186,10 @@ public class HlsService {
         }
 
         // The copy audio also goes with re-encoded video when the master was asked for that way.
-        boolean[] includeAudio = {includeVideo[0] || (copyAudio && transcode), includeVideo[1], includeVideo[2]};
+        // And the AAC audio goes with copied video when it was asked for that way.
+        boolean aacForCopy = convertAudio && direct && hasVideoStream;
+        boolean[] includeAudio = {includeVideo[0] || (copyAudio && transcode), includeVideo[1] || aacForCopy,
+                includeVideo[2]};
         preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams, audioQualities, includeAudio);
         preGenerateSubtitlePlaylists(mediaFileId, filePath, subtitleStreams, subtitleFormat, totalDuration);
         warmBitmapSubtitles(mediaFileId, streams);
@@ -1218,7 +1246,7 @@ public class HlsService {
         boolean[][] directTranscodeCombos = {{true, false}, {false, true}, {true, true}};
         for (boolean[] combo : directTranscodeCombos) {
             for (SubtitleFormat format : SubtitleFormat.values()) {
-                Path variantFile = cacheDir(mediaFileId).resolve(masterCacheFilename(combo[0], combo[1], format, false));
+                Path variantFile = cacheDir(mediaFileId).resolve(masterCacheFilename(combo[0], combo[1], format, false, false));
                 if (Files.exists(variantFile)) {
                     continue;
                 }
@@ -1447,9 +1475,10 @@ public class HlsService {
      * exact filename generateAllPlaylists writes, so the format must never drift.
      */
     private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
-                                              boolean copyAudio) {
-        return String.format(Locale.ROOT, "master_d%d_t%d_s%s%s" + EXT_M3U8,
-                direct ? 1 : 0, transcode ? 1 : 0, subtitleFormat.name(), copyAudio ? "_acopy" : "");
+                                              boolean copyAudio, boolean convertAudio) {
+        return String.format(Locale.ROOT, "master_d%d_t%d_s%s%s%s" + EXT_M3U8,
+                direct ? 1 : 0, transcode ? 1 : 0, subtitleFormat.name(), copyAudio ? "_acopy" : "",
+                convertAudio ? "_aconv" : "");
     }
 
     /**

@@ -94,7 +94,10 @@ codec (AAC, MP3, AC-3, E-AC-3, DTS inclusief DTS-HD, TrueHD) ongemoeid en valt a
 voor codecs die MPEG-TS niet kan dragen. Een speler die Dolby- of DTS-geluid aan een receiver
 doorgeeft heeft het zo nodig, ook als de video opnieuw gecodeerd moet worden: met `copyAudio=true`
 op `master.m3u8` verwijzen de 720p- en 480p-varianten naar de copy-audiogroep in plaats van naar de
-AAC-groep. TrueHD is alleen op zijn sync-pakketten te betreden, een paar milliseconden uit elkaar,
+AAC-groep. Andersom vraagt een speler die de video ongewijzigd toont maar het geluid van het
+bestand niet kan decoderen (DTS op een Apple-apparaat) om `convertAudio=true`: de copy-variant
+verwijst dan naar de AAC-groep, zodat het beeld zijn resolutie houdt en alleen het geluid wordt
+omgezet. TrueHD is alleen op zijn sync-pakketten te betreden, een paar milliseconden uit elkaar,
 dus een copy-pass die halverwege begint start op zo'n pakket. Copy-audio werd voorheen geadverteerd als één segment dat het hele bestand
 besloeg en on-demand werd gegenereerd; bij lange bestanden blokkeerde dat het eerste verzoek
 minutenlang en verhongerde de audiostream van de client terwijl videosegmenten vooruit renden.

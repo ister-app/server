@@ -85,7 +85,10 @@ the playlists advertise (see the next section for where that grid stops), and co
 AC-3, E-AC-3, DTS including DTS-HD, TrueHD) untouched, falling back to AAC only for codecs MPEG-TS cannot carry. A player
 that hands Dolby or DTS sound to a receiver needs it that way, also when the video has to be
 re-encoded: with `copyAudio=true` on `master.m3u8` the 720p and 480p variants point at the copy
-audio group instead of the AAC one. TrueHD can only be entered on its sync packets, a few
+audio group instead of the AAC one. The other way round, a player that shows the video as it is
+but cannot decode the sound of the file (DTS on an Apple device) asks for `convertAudio=true`:
+the copy variant then points at the AAC group, so the picture keeps its resolution and only the
+sound is converted. TrueHD can only be entered on its sync packets, a few
 milliseconds apart, so a copy pass that starts halfway begins on one of those. Copy audio
 used to be advertised as a single whole-file segment generated on demand; on long files that
 blocked the first request for minutes and starved the client's audio stream while video segments

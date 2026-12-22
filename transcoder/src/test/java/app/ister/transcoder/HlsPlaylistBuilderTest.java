@@ -65,6 +65,42 @@ class HlsPlaylistBuilderTest {
     }
 
     @Test
+    void buildMasterPlaylistConvertAudioGivesTheCopyVariantTheAacGroup() {
+        MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        String result = builder.buildMasterPlaylist(mediaFile, true, false, SubtitleFormat.SRT, false, true);
+
+        // The picture is the one of the file; only the sound is converted, for a player that
+        // cannot decode what the file holds.
+        assertTrue(result.contains("stream_video_copy.m3u8"));
+        assertFalse(result.contains("stream_video_720p.m3u8"));
+        assertTrue(result.contains("stream_audio_1_192k.m3u8"));
+        assertTrue(result.contains("DEFAULT=YES"));
+        assertFalse(result.contains("audio-copy"));
+        assertEquals(1, result.split("AUDIO=\"audio-192k\"", -1).length - 1);
+    }
+
+    @Test
+    void buildMasterPlaylistConvertAudioWithBothKeepsOneAacGroup() {
+        MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        String result = builder.buildMasterPlaylist(mediaFile, true, true, SubtitleFormat.SRT, false, true);
+
+        assertEquals(1, result.split("#EXT-X-MEDIA:TYPE=AUDIO", -1).length - 1);
+        assertEquals(3, result.split("AUDIO=\"audio-192k\"", -1).length - 1);
+        assertFalse(result.contains("audio-copy"));
+    }
+
+    @Test
+    void buildMasterPlaylistConvertAudioChangesNothingWithoutDirectOrVideo() {
+        MediaFileEntity video = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        assertEquals(builder.buildMasterPlaylist(video, false, true, SubtitleFormat.SRT),
+                builder.buildMasterPlaylist(video, false, true, SubtitleFormat.SRT, false, true));
+
+        MediaFileEntity sound = mediaFile(audioStream(0, "eng", "English"));
+        assertEquals(builder.buildMasterPlaylist(sound, true, true, SubtitleFormat.SRT),
+                builder.buildMasterPlaylist(sound, true, true, SubtitleFormat.SRT, false, true));
+    }
+
+    @Test
     void buildMasterPlaylistCopyAudioWithBothKeepsOneCopyGroup() {
         MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
         String result = builder.buildMasterPlaylist(mediaFile, true, true, SubtitleFormat.SRT, true);

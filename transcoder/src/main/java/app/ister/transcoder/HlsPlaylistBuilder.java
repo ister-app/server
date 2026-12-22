@@ -105,6 +105,18 @@ public class HlsPlaylistBuilder {
      */
     public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
                                       SubtitleFormat subtitleFormat, boolean copyAudio) {
+        return buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio, false);
+    }
+
+    /**
+     * @param convertAudio give the stream-copy (direct) video variant AAC audio instead of the
+     *                     audio as it is in the file. For a player that plays the video untouched
+     *                     but cannot decode the sound of the file, like DTS on an Apple device:
+     *                     the picture keeps its resolution and only the sound is converted. Has
+     *                     no effect without {@code direct} or on a file without video.
+     */
+    public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
+                                      SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio) {
         List<MediaFileStreamEntity> streams = mediaFile.getMediaFileStreamEntity();
 
         MediaFileStreamEntity videoStream = streams.stream()
@@ -136,7 +148,11 @@ public class HlsPlaylistBuilder {
         // With copyAudio the re-encoded variants point at the copy group, and nothing is left
         // that points at the AAC one.
         boolean keepAudio = copyAudio && transcode && videoStream != null;
-        boolean[] includeAudio = {direct || keepAudio, transcode && !keepAudio, transcode && !keepAudio};
+        // With convertAudio the copy variant points at the AAC group, which then has to be there
+        // even when no re-encoded variant is.
+        boolean aacForCopy = convertAudio && direct && videoStream != null;
+        boolean wantsAac = (transcode && !keepAudio) || aacForCopy;
+        boolean[] includeAudio = {(direct && !aacForCopy) || keepAudio, wantsAac, wantsAac};
         AudioQuality[] audioQualities = AudioQuality.values();
         VideoQuality[] videoQualities = VideoQuality.values();
         StringBuilder sb = new StringBuilder();
@@ -159,7 +175,8 @@ public class HlsPlaylistBuilder {
         appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, videoQualities, keepAudio, includeVideo, srcWidth, srcHeight, advertisedSubtitles);
+            appendVideoVariants(sb, videoQualities, keepAudio, aacForCopy, includeVideo, srcWidth, srcHeight,
+                    advertisedSubtitles);
         } else if (!audioStreams.isEmpty()) {
             appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
         }
@@ -244,7 +261,7 @@ public class HlsPlaylistBuilder {
     }
 
     private void appendVideoVariants(StringBuilder sb, VideoQuality[] videoQualities, boolean keepAudio,
-                                      boolean[] includeVideo, int srcWidth, int srcHeight,
+                                      boolean aacForCopy, boolean[] includeVideo, int srcWidth, int srcHeight,
                                       List<MediaFileStreamEntity> subtitleStreams) {
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
         int[] resWidths = {srcWidth, 1280, 854};
@@ -253,8 +270,10 @@ public class HlsPlaylistBuilder {
         sb.append("\n");
         for (int i = 0; i < videoQualities.length; i++) {
             if (!includeVideo[i]) continue;
-            // Index 0 is the copy variant; 720p and 480p share one AAC group (192k).
-            AudioQuality resolvedAq = (i == 0 || keepAudio) ? AudioQuality.COPY : AudioQuality.Q192K;
+            // Index 0 is the copy variant; 720p and 480p share one AAC group (192k), which the
+            // copy variant joins when its audio is to be converted.
+            boolean copied = i == 0 ? !aacForCopy : keepAudio;
+            AudioQuality resolvedAq = copied ? AudioQuality.COPY : AudioQuality.Q192K;
             String audioGroup = "audio-" + resolvedAq.getLabel();
             sb.append(String.format(
                     "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"%s\"%s%n",

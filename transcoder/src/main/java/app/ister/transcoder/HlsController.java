@@ -37,6 +37,9 @@ public class HlsController {
      * @param copyAudio give those re-encoded variants the audio as it is in the file instead of
      *                  AAC, for a player that passes Dolby or DTS sound on to a receiver
      *                  (default: false)
+     * @param convertAudio give the stream-copy (direct) variant AAC audio instead of the audio as
+     *                  it is in the file, for a player that shows the video untouched but cannot
+     *                  decode the sound of the file (default: false)
      * @param token     stream token for authentication (appended to all URIs in the playlist)
      */
     @GetMapping("/hls/{mediaFileId}/master.m3u8")
@@ -46,8 +49,10 @@ public class HlsController {
             @RequestParam(defaultValue = "true") boolean transcode,
             @RequestParam(defaultValue = "WEBVTT") SubtitleFormat subtitleFormat,
             @RequestParam(defaultValue = "false") boolean copyAudio,
+            @RequestParam(defaultValue = "false") boolean convertAudio,
             @RequestParam(required = false) String token) throws IOException {
-        String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio);
+        String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio,
+                convertAudio);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)

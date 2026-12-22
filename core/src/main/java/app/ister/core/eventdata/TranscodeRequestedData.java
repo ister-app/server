@@ -30,6 +30,11 @@ public class TranscodeRequestedData extends MessageData {
      * Null (older producers) = no.
      */
     private Boolean copyAudio;
+    /**
+     * Give the stream-copy (direct) video variant AAC audio instead of the audio as it is in the
+     * file. Null (older producers) = no.
+     */
+    private Boolean convertAudio;
     private Boolean preTranscode;
     /** Keep the HLS cache for this media file at least until this moment (epoch millis). */
     private Long keepUntilEpochMillis;
