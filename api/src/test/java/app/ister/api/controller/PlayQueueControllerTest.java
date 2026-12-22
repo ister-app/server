@@ -332,6 +332,43 @@ class PlayQueueControllerTest {
     }
 
     @Test
+    void endPlaybackTellsEveryNodeToDropTheSession() {
+        UUID id = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(authentication.getName()).thenReturn("sub-123");
+        when(playbackSessionRegistry.find(id)).thenReturn(Optional.of(
+                app.ister.core.eventdata.PlaybackStatusData.builder()
+                        .playQueueId(id).userId(userId).userExternalId("sub-123").build()));
+
+        assertTrue(subject.endPlayback(id, authentication));
+
+        verify(playbackStatusService).publishActivityEnded(id, userId);
+    }
+
+    @Test
+    void endPlaybackOfASessionThatIsAlreadyGoneIsFine() {
+        UUID id = UUID.randomUUID();
+        when(playbackSessionRegistry.find(id)).thenReturn(Optional.empty());
+
+        assertTrue(subject.endPlayback(id, authentication));
+
+        verifyNoInteractions(playbackStatusService);
+    }
+
+    @Test
+    void endPlaybackRefusesSomebodyElsesSession() {
+        UUID id = UUID.randomUUID();
+        when(authentication.getName()).thenReturn("sub-other");
+        when(playbackSessionRegistry.find(id)).thenReturn(Optional.of(
+                app.ister.core.eventdata.PlaybackStatusData.builder()
+                        .playQueueId(id).userId(UUID.randomUUID()).userExternalId("sub-123").build()));
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> subject.endPlayback(id, authentication));
+        verifyNoInteractions(playbackStatusService);
+    }
+
+    @Test
     void updatePlayQueueSkipsDegradedHeartbeatWhenClientMovedToAnotherItem() {
         UUID id = UUID.randomUUID();
         UUID newItemId = UUID.randomUUID();

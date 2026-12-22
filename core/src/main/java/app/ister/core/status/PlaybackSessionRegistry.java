@@ -21,7 +21,15 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class PlaybackSessionRegistry {
 
-    private record Entry(PlaybackStatusData data, Instant receivedAt) {
+    /** @param pausedSince when this node first saw the session paused; null while it plays */
+    private record Entry(PlaybackStatusData data, Instant receivedAt, Instant pausedSince) {
+    }
+
+    /**
+     * Somebody playing a media file, as the transcoder needs to know it: where they are, and
+     * for how long they have been paused ({@link Duration#ZERO} while playing).
+     */
+    public record Viewer(long positionInMilliseconds, Duration pausedFor) {
     }
 
     private final Map<java.util.UUID, Entry> sessions = new ConcurrentHashMap<>();
@@ -37,8 +45,31 @@ public class PlaybackSessionRegistry {
     }
 
     public void update(PlaybackStatusData heartbeat) {
-        sessions.merge(heartbeat.getPlayQueueId(), new Entry(heartbeat, clock.instant()),
-                (existing, incoming) -> isStale(existing.data(), incoming.data()) ? existing : incoming);
+        Instant now = clock.instant();
+        boolean paused = heartbeat.getPlayState() == app.ister.core.enums.PlayState.PAUSED;
+        sessions.merge(heartbeat.getPlayQueueId(), new Entry(heartbeat, now, paused ? now : null),
+                (existing, incoming) -> {
+                    if (isStale(existing.data(), incoming.data())) return existing;
+                    // A pause began when it was first seen, not at its latest heartbeat.
+                    return paused && existing.pausedSince() != null
+                            ? new Entry(incoming.data(), incoming.receivedAt(), existing.pausedSince())
+                            : incoming;
+                });
+    }
+
+    /**
+     * The playback sessions that have {@code mediaFileId} open. Reading and game sessions are
+     * not viewers: nothing is transcoded for them.
+     */
+    public List<Viewer> viewersOf(java.util.UUID mediaFileId) {
+        Instant now = clock.instant();
+        return sessions.values().stream()
+                .filter(entry -> mediaFileId.equals(entry.data().getMediaFileId()))
+                .filter(entry -> entry.data().getActivityKind() == null
+                        || entry.data().getActivityKind() == app.ister.core.enums.ActivityKind.PLAYBACK)
+                .map(entry -> new Viewer(entry.data().getProgressInMilliseconds(),
+                        entry.pausedSince() == null ? Duration.ZERO : Duration.between(entry.pausedSince(), now)))
+                .toList();
     }
 
     private static boolean isStale(PlaybackStatusData existing, PlaybackStatusData incoming) {

@@ -139,6 +139,19 @@ public class HlsService {
 
     private static final long SEGMENT_POLL_MS = 100;
     private static final long DECISION_INTERVAL_MS = 2000;
+
+    /** How often, per rendition, a served segment makes this node look at what lies ahead of it. */
+    private static final long LOOK_AHEAD_INTERVAL_MS = 5000;
+
+    private final ConcurrentHashMap<String, Long> nextLookAhead = new ConcurrentHashMap<>();
+
+    private ViewerDemand viewerDemand;
+
+    /** Optional: without it passes are never held back, and there is nothing to look ahead for. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setViewerDemand(ViewerDemand viewerDemand) {
+        this.viewerDemand = viewerDemand;
+    }
     private static final long SHARED_SYNC_INTERVAL_MS = 500;
 
     @Value("${app.ister.server.hls.master-playlist-timeout-ms:120000}")
@@ -750,12 +763,17 @@ public class HlsService {
                                String passCategory, String qualityLabel, Integer audioStreamIndex) throws IOException {
         Path cacheDir = cacheDir(mediaFileId);
         transcodeService.touchDemand(cacheDir, segmentPrefix, index);
+        if (viewerDemand != null) viewerDemand.requested(cacheDir, segmentPrefix, index);
+        SegmentRequest request = new SegmentRequest(mediaFileId, cacheFile, rendition, segmentPrefix, index,
+                passCategory, qualityLabel, audioStreamIndex);
         Path stable = transcodeService.stableSegmentOrNull(cacheFile);
-        if (stable != null) return stable;
+        if (stable != null) {
+            lookAhead(request, cacheDir);
+            return stable;
+        }
         Files.createDirectories(cacheDir);
 
-        SegmentWait wait = new SegmentWait(new SegmentRequest(mediaFileId, cacheFile, rendition, segmentPrefix, index,
-                passCategory, qualityLabel, audioStreamIndex), cacheDir);
+        SegmentWait wait = new SegmentWait(request, cacheDir);
         while (true) {
             long now = System.currentTimeMillis();
             stable = wait.poll(now);
@@ -766,6 +784,45 @@ public class HlsService {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for segment");
             }
+        }
+    }
+
+    /**
+     * Keeps the stretch right ahead of a viewer on its way. A pass that got far enough ahead of
+     * its viewer was stopped (see {@link ViewerDemand}); without this the viewer would run into
+     * the end of what it wrote and wait there for a new pass to start up. So with every segment
+     * that is served, the first missing one within the look-ahead is planned as if it had been
+     * asked for — except that it is not needed for as long as the viewer takes to get there,
+     * which is the time a running pass gets to reach it before another one is started.
+     */
+    private void lookAhead(SegmentRequest served, Path cacheDir) {
+        if (viewerDemand == null || viewerDemand.lookAheadSeconds() <= 0) return;
+        long now = System.currentTimeMillis();
+        Long next = nextLookAhead.get(served.rendition());
+        if (next != null && now < next) return;
+        nextLookAhead.put(served.rendition(), now + LOOK_AHEAD_INTERVAL_MS);
+        try {
+            double[] starts = viewerDemand.starts(cacheDir, served.segmentPrefix());
+            if (served.index() >= starts.length
+                    || transcodeService.hasDoneMarker(cacheDir, served.segmentPrefix())
+                    || !transcodeService.playlistAllowsSeek(cacheDir, served.segmentPrefix())) {
+                return;
+            }
+            java.util.TreeSet<Integer> existing =
+                    new java.util.TreeSet<>(transcodeService.existingSegments(cacheDir, served.segmentPrefix()));
+            double horizon = starts[served.index()] + viewerDemand.lookAheadSeconds();
+            for (int i = served.index() + 1; i < starts.length && starts[i] <= horizon; i++) {
+                if (existing.contains(i)) continue;
+                long playsInMs = (long) ((starts[i] - starts[served.index()]) * 1000);
+                SegmentRequest ahead = new SegmentRequest(served.mediaFileId(),
+                        PassWorkDir.segmentPath(cacheDir, served.segmentPrefix(), i), served.rendition(),
+                        served.segmentPrefix(), i, served.passCategory(), served.qualityLabel(), served.audioStreamIndex());
+                new SegmentWait(ahead, cacheDir).planAhead(now, existing, playsInMs);
+                return;
+            }
+        } catch (RuntimeException e) {
+            // Looking ahead is a courtesy: the segment that was asked for is there and is served.
+            log.debug("Could not look ahead of segment {} of {}: {}", served.index(), served.rendition(), e.toString());
         }
     }
 
@@ -829,6 +886,21 @@ public class HlsService {
             // Marked complete, yet a segment of it is gone: it has to be produced again.
             transcodeService.withdrawDoneMarker(cacheDir, request.segmentPrefix());
             return null;
+        }
+
+        /**
+         * Plans a segment nobody waits for yet: a pass is requested unless one is on its way that
+         * will be there within {@code neededInMs}.
+         */
+        void planAhead(long now, java.util.NavigableSet<Integer> existing, long neededInMs) {
+            RangePlanner.Decision decision = planner.decide(request.index(), existing, now, true,
+                    Math.max(neededInMs, seekWaitSeconds * 1000L), transcodeService.activeStarts(request.rendition()));
+            String passKey = HlsTranscodeService.passKeyFor(request.rendition(), decision.start());
+            if (decision.request() && !transcodeService.hasFailedPass(passKey)) {
+                log.debug("Requesting {} ahead of its viewer", passKey);
+                requestPass(request.mediaFileId(), passKey, request.passCategory(), request.qualityLabel(),
+                        request.audioStreamIndex(), decision);
+            }
         }
 
         /** Asks the planner whether to keep waiting for a running pass or to request one. */

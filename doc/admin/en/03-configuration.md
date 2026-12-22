@@ -83,6 +83,9 @@ See [Search](06-search-typesense.md) for the enable/reindex procedure.
 | `app.ister.transcoder.hls.hwaccel` | `HLS_HWACCEL` | `none` | `vaapi` (Intel/AMD) or `nvdec` (NVIDIA); the compose file shows the required device mappings |
 | `app.ister.transcoder.hls.hwaccel-device` | `HLS_HWACCEL_DEVICE` | `/dev/dri/renderD128` | VAAPI only |
 | `app.ister.transcoder.hls.max-concurrent-files` | `HLS_MAX_CONCURRENT_FILES` | `2` | files transcoded simultaneously; pre-transcoding shares this budget |
+| `app.ister.transcoder.hls.max-lead-seconds` | `HLS_MAX_LEAD_SECONDS` | `600` | how far ahead of its viewer a transcode may get before it stops (it is taken up again in time); `0` = always to the end of the file |
+| `app.ister.transcoder.hls.idle-stop-seconds` | `HLS_IDLE_STOP_SECONDS` | `30` | a transcode stops this long after its viewer closed the player; `0` = never |
+| `app.ister.transcoder.hls.pause-stop-seconds` | `HLS_PAUSE_STOP_SECONDS` | `600` | a viewer paused for this long no longer keeps a transcode running; `0` = a pause never stops it |
 
 ### Advanced transcoding
 

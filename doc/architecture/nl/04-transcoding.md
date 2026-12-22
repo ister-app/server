@@ -198,6 +198,35 @@ Twee dingen houden het wachten goedkoop:
   dus elke uitgaande HTTP-call, inclusief de JWKS-fetch van Spring Security, loopt via de JDK
   HTTP-client (`JdkHttpClients` in core), die zijn I/O op een eigen platform-thread doet.
 
+### Een pass stopt voor zijn kijker
+
+Een interactieve pass loopt niet hoe dan ook door tot het einde van het bestand. `ViewerDemand`
+geeft elke zulke pass drie redenen om te stoppen, elk met een eigen instelling onder
+`app.ister.transcoder.hls`:
+
+| Instelling | Standaard | De pass stopt wanneer |
+|---|---|---|
+| `max-lead-seconds` | 600 | hij zo ver (in mediatijd) voorloopt op de verste kijker |
+| `idle-stop-seconds` | 30 | er zo lang geen teken van een kijker is geweest |
+| `pause-stop-seconds` | 600 | zijn kijker zo lang op pauze staat (waarna `idle-stop-seconds` gaat lopen) |
+
+Met de waarde 0 staat die reden uit. Twee dingen tellen als teken van een kijker: een
+**afspeelsessie** die het mediabestand open heeft (de `updatePlayQueue`-heartbeats, via de
+status-fan-out op elke node bekend, met de positie van de kijker), en een **segmentverzoek** op de
+node die de kijker bedient. Een sessie eindigt 60 s na haar laatste heartbeat, of direct wanneer de
+player bij het sluiten de mutatie `endPlayback(playQueueId)` aanroept — daardoor komt de CPU binnen
+een halve minuut vrij als iemand wegklikt. Een node die voor een pass geen van beide heeft gezien
+(hij transcodeert voor een kijker van een andere node wiens player geen heartbeats stuurt) kan een
+kijker niet van geen kijker onderscheiden en laat de pass lopen, zoals voorheen.
+
+Stoppen kost nooit iets: de geschreven segmenten blijven staan, en een pass kan bij elk segment
+beginnen. Om te voorkomen dat een kijker tegen het einde aanloopt van wat een ingehouden pass
+schreef, kijkt de verzoekkant vooruit: bij elk segment dat hij serveert plant `HlsService.lookAhead`
+het eerste ontbrekende segment binnen de helft van `max-lead-seconds` alsof erom gevraagd was, en
+geeft een pass die al onderweg is de tijd die de kijker nodig heeft om er te komen. Alleen passes
+waar halverwege ingestapt kan worden (`#EXT-X-ISTER-SEEK`) worden zo gestopt; achtergrondpasses
+(pre-transcode) hebben geen kijker en stoppen alleen door preëmptie.
+
 ## Pre-transcoding en achtergrondprioriteit
 
 `PRE_TRANSCODE_RECENTLY_WATCHED` (per disk, elke 15 minuten) leest de continue-watching-entries

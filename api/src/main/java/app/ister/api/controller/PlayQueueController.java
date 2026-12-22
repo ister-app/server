@@ -44,6 +44,8 @@ import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.graphql.data.method.annotation.SchemaMapping;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import app.ister.core.eventdata.PlaybackStatusData;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 
@@ -158,6 +160,27 @@ public class PlayQueueController {
             publishPlaybackHeartbeat(queue, playQueueItemId, state, args.deviceId());
         });
         return playQueue;
+    }
+
+    /**
+     * The player closed: every node drops the session at once instead of after the sweeper's
+     * timeout, which is what lets the transcoder stop the passes it ran for this viewer (see
+     * {@code ViewerDemand}). DB-free on purpose, like the fallback heartbeat: ownership is
+     * checked against the OIDC subject the session was claimed with.
+     */
+    @PreAuthorize("hasRole('user')")
+    @MutationMapping
+    @SuppressWarnings("java:S3516") // the schema promises true, also for a session that is already gone
+    public boolean endPlayback(@Argument UUID playQueueId, Authentication authentication) {
+        Optional<PlaybackStatusData> session = playbackSessionRegistry.find(playQueueId);
+        if (session.isEmpty()) {
+            return true; // already expired or never seen on this node: nothing to drop
+        }
+        if (authentication.getName() == null || !authentication.getName().equals(session.get().getUserExternalId())) {
+            throw new AccessDeniedException("Playback session does not belong to the authenticated user");
+        }
+        playbackStatusService.publishActivityEnded(playQueueId, session.get().getUserId());
+        return true;
     }
 
     /**

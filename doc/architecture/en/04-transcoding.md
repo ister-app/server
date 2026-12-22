@@ -183,6 +183,34 @@ Two things keep the waiting cheap:
   every outgoing HTTP call, the JWKS fetch of Spring Security included, goes through the JDK HTTP
   client (`JdkHttpClients` in core), which does its I/O on its own platform thread.
 
+### A pass stops for its viewer
+
+An interactive pass does not run to the end of its file regardless. `ViewerDemand` gives every such
+pass three reasons to stop, each with its own setting under `app.ister.transcoder.hls`:
+
+| Setting | Default | The pass stops when |
+|---|---|---|
+| `max-lead-seconds` | 600 | it is this far (in media time) ahead of the furthest viewer |
+| `idle-stop-seconds` | 30 | there has been no sign of a viewer for this long |
+| `pause-stop-seconds` | 600 | its viewer has been paused for this long (after which `idle-stop-seconds` runs) |
+
+A value of 0 switches that reason off. Two things count as a sign of a viewer: a **playback
+session** that has the media file open (the `updatePlayQueue` heartbeats, known on every node
+through the status fan-out, with the viewer's position), and a **segment request** on the node that
+serves the viewer. A session ends 60 s after its last heartbeat, or at once when the player calls
+the `endPlayback(playQueueId)` mutation as it closes — that is what makes clicking away free the
+CPU within half a minute. A node that has seen neither for a pass (it transcodes for a viewer of
+another node whose player sends no heartbeats) cannot tell a viewer from none and lets the pass
+run, as before.
+
+Stopping never loses anything: the segments that were written stay, and a pass can begin at any
+segment. To keep a viewer from running into the end of what a held-back pass wrote, the request
+side looks ahead: with every segment it serves, `HlsService.lookAhead` plans the first missing
+segment within half of `max-lead-seconds` as if it had been asked for, giving a pass that is already
+on its way the time the viewer needs to get there. Only passes that can be entered halfway
+(`#EXT-X-ISTER-SEEK`) are stopped this way; background (pre-transcode) passes have no viewer and are
+stopped by preemption only.
+
 ## Pre-transcoding and background priority
 
 `PRE_TRANSCODE_RECENTLY_WATCHED` (per disk, every 15 minutes) reads the continue-watching entries

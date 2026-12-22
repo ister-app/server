@@ -1047,9 +1047,15 @@ public class HlsTranscodeService {
         var running = recipe == null ? null : runningRangeStarts.get(rangeKey(cacheDir, segmentPrefix));
         if (running != null) running.put(start, new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()));
         // Background work has no viewer to lose; it is stopped by preemption, not by lack of demand.
-        java.util.function.BooleanSupplier abandoned = running == null || background
-                ? () -> false
-                : () -> isAbandoned(running, start);
+        // And only a pass that can be taken up again where it stopped is stopped for its viewer.
+        java.util.function.Supplier<String> abandoned = () -> null;
+        if (running != null && !background) {
+            ViewerDemand.Watch demand = viewerDemand == null ? null : viewerDemand.watch(cacheDir, segmentPrefix);
+            abandoned = () -> {
+                if (isAbandoned(running, start)) return "its viewer moved to another part of the file";
+                return demand == null ? null : demand.reasonToStop(Math.max(start, work.highestPromoted() + 1));
+            };
+        }
         boolean ranToTheEnd;
         try {
             ranToTheEnd = executePass(ffmpeg, inputPath, new PassRun(what, cacheDir, segmentPrefix, work, recipe), abandoned);
@@ -1307,7 +1313,7 @@ public class HlsTranscodeService {
      * because its range was done
      */
     private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, PassRun run,
-                                java.util.function.BooleanSupplier abandoned) {
+                                java.util.function.Supplier<String> abandoned) {
         long timeoutSeconds = Math.max((long) (getTotalDuration(inputPath) * passTimeoutMultiplier), passTimeoutMinSeconds);
         var future = ffmpeg.executeAsync();
         PassWatch watch = new PassWatch(run, abandoned, timeoutSeconds);
@@ -1353,13 +1359,14 @@ public class HlsTranscodeService {
     /** The deadlines of one running pass, and whether its first segment was checked yet. */
     private final class PassWatch {
         private final PassRun run;
-        private final java.util.function.BooleanSupplier abandoned;
+        /** Why the pass has lost its viewer, or null while it has one. */
+        private final java.util.function.Supplier<String> abandoned;
         private final long timeoutSeconds;
         private final long overallDeadline;
         private final long stallDeadline;
         private boolean verified;
 
-        PassWatch(PassRun run, java.util.function.BooleanSupplier abandoned, long timeoutSeconds) {
+        PassWatch(PassRun run, java.util.function.Supplier<String> abandoned, long timeoutSeconds) {
             this.run = run;
             this.abandoned = abandoned;
             this.timeoutSeconds = timeoutSeconds;
@@ -1390,8 +1397,9 @@ public class HlsTranscodeService {
             if (!more) {
                 return false;
             }
-            if (abandoned.getAsBoolean()) {
-                log.debug("Stopping {}: its viewer moved to another part of the file", run.what());
+            String reason = abandoned.get();
+            if (reason != null) {
+                log.info("Stopping {}: {}", run.what(), reason);
                 return false;
             }
             long now = System.currentTimeMillis();
@@ -1703,6 +1711,14 @@ public class HlsTranscodeService {
     private final ConcurrentHashMap<String, SourceRef> sources = new ConcurrentHashMap<>();
 
     private KeyframeGridStore keyframeGridStore;
+
+    private ViewerDemand viewerDemand;
+
+    /** Optional: without it an interactive pass runs on whether or not anybody still watches. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setViewerDemand(ViewerDemand viewerDemand) {
+        this.viewerDemand = viewerDemand;
+    }
 
     /** Optional: without a store every process scans a file once for itself, as before. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)

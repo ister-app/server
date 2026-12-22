@@ -16,3 +16,14 @@ app:
         # How long a viewer waits for a running pass to reach their segment before a pass is
         # started at that segment
         seek-wait-seconds: "${HLS_SEEK_WAIT_SECONDS:8}"
+        # How long an ffprobe that seeks into a file (stream ends, the packet a halfway audio pass
+        # begins on) may run before it is stopped
+        seek-probe-timeout-ms: "${HLS_SEEK_PROBE_TIMEOUT_MS:30000}"
+        # An interactive pass stops for its viewer, and is taken up again where it stopped:
+        # - when it is this many seconds of media ahead of the furthest viewer (0 = run to the end)
+        max-lead-seconds: "${HLS_MAX_LEAD_SECONDS:600}"
+        # - this long after the last sign of a viewer: the player closed or its heartbeats
+        #   stopped, and no segment was asked for either (0 = never)
+        idle-stop-seconds: "${HLS_IDLE_STOP_SECONDS:30}"
+        # - when its viewer has been paused for this long (0 = a pause never stops it)
+        pause-stop-seconds: "${HLS_PAUSE_STOP_SECONDS:600}"

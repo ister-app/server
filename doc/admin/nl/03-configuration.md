@@ -84,6 +84,9 @@ Zie [Zoeken](06-search-typesense.md) voor de procedure om in te schakelen en te 
 | `app.ister.transcoder.hls.hwaccel` | `HLS_HWACCEL` | `none` | `vaapi` (Intel/AMD) of `nvdec` (NVIDIA); het compose-bestand toont de benodigde device-mappings |
 | `app.ister.transcoder.hls.hwaccel-device` | `HLS_HWACCEL_DEVICE` | `/dev/dri/renderD128` | alleen VAAPI |
 | `app.ister.transcoder.hls.max-concurrent-files` | `HLS_MAX_CONCURRENT_FILES` | `2` | gelijktijdig getranscodeerde bestanden; pre-transcoding deelt dit budget |
+| `app.ister.transcoder.hls.max-lead-seconds` | `HLS_MAX_LEAD_SECONDS` | `600` | hoe ver een transcode op zijn kijker mag voorlopen voordat hij stopt (hij wordt op tijd weer opgepakt); `0` = altijd tot het einde van het bestand |
+| `app.ister.transcoder.hls.idle-stop-seconds` | `HLS_IDLE_STOP_SECONDS` | `30` | een transcode stopt zo lang nadat de kijker de player sloot; `0` = nooit |
+| `app.ister.transcoder.hls.pause-stop-seconds` | `HLS_PAUSE_STOP_SECONDS` | `600` | een kijker die zo lang op pauze staat houdt een transcode niet meer aan de gang; `0` = een pauze stopt hem nooit |
 
 ### Geavanceerde transcoding
 
