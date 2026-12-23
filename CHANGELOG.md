@@ -1,5 +1,34 @@
 # Changelog
 
+## server v6.5.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.5.0` |
+| `ghcr.io/ister-app/migrations` | `6.5.0` |
+
+### Features
+
+- feat(transcoder): convert only the audio of a direct stream on request ([`30209e73`](https://github.com/ister-app/server/commit/30209e73))
+- feat(transcoder): stop a transcode whose viewer left, paused or is far behind ([`48bcdf69`](https://github.com/ister-app/server/commit/48bcdf69))
+- feat(api): shuffle a whole library of shows ([`179f3e3d`](https://github.com/ister-app/server/commit/179f3e3d))
+
+### Fixes
+
+- fix(transcoder): stop the stream-end probe from reading whole files ([`b12660ac`](https://github.com/ister-app/server/commit/b12660ac))
+
+### Other
+
+- refactor(transcoder): resolve the open SonarCloud issues ([`126611e7`](https://github.com/ister-app/server/commit/126611e7))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.5.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.4.1...v6.5.0
+
 ## server v6.4.1
 
 | Image | Tag |
