@@ -170,6 +170,19 @@ class AdminDiagnosticsIntegrationTest {
         assertTrue(snapshot.path("endedTranscodes").isArray());
     }
 
+    @Test
+    void republishEventReportsIdsWithoutARowInsteadOfPublishingThem() throws Exception {
+        UUID unknown = UUID.randomUUID();
+
+        for (String eventType : new String[]{"MOVIE_FOUND", "MEDIA_FILE_FOUND", "DETECT_SEGMENTS"}) {
+            JsonNode result = graphql("mutation { republishEvent(eventType: " + eventType + ", ids: [\\\"" + unknown
+                    + "\\\"]) { published notFound unsupported } }").path("data").path("republishEvent");
+            assertEquals(0, result.path("published").asInt(), result.toString());
+            assertEquals(unknown.toString(), result.path("notFound").get(0).asText());
+            assertEquals(0, result.path("unsupported").size());
+        }
+    }
+
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }

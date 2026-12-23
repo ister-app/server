@@ -52,7 +52,12 @@ side: `deadLetters` lists the queue by fetching the messages unacknowledged and 
 with requeue (nothing is consumed), `replayDeadLetters(filter)` sends all or a selection back to
 the original queue, `discardDeadLetters(filter)` drops a selection, and `deadLetterCount` shows
 how many are waiting. A selective run receives every waiting message once and re-queues the ones
-it was not asked about: the queue stays the only record, there is no table. Recent failures also
+it was not asked about: the queue stays the only record, there is no table. The admin mutation
+`republishEvent(eventType, ids)` (`EventRepublishService`) publishes one of the item events,
+`MEDIA_FILE_FOUND` (through `MediaFileAnalysisEvents`, the builder the upload shares, which picks
+the audio, epub or comic event for such a file) or `DETECT_SEGMENTS` again for existing rows; an
+id without a row is reported back instead of published, because its handler could only
+dead-letter. Recent failures also
 feed the `RecentFailuresBuffer` for the status subscriptions ([chapter
 5](05-continue-watching-and-status.md)). The Helm chart's e2e fails on any dead-lettered event,
 which is why every external call must sit behind a configurable base URL.

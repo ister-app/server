@@ -336,6 +336,13 @@ type Mutation {
     no longer exists. An empty filter selects every event. Returns the number discarded.
     """
     discardDeadLetters(filter: DeadLetterFilter!): Int!
+    """
+    Admin only. Publishes one event again for the given items (at most 1000 ids), so its handler
+    runs as it does for a newly found item. Unlike the refresh mutations nothing is deleted first,
+    and unlike a scan it also reaches items that already have their row. An id without a row is
+    returned in notFound and not published.
+    """
+    republishEvent(eventType: RepublishableEvent!, ids: [ID!]!): RepublishResult!
     "Sets the calling user's rating (1-10) for a media item. Pass rating: null to clear it. Returns true."
     setRating(mediaType: RatingMediaType!, mediaId: ID!, rating: Int): Boolean!
     """
@@ -871,6 +878,42 @@ type QueueStat {
     queue: String!
     depth: Int!
     consumers: Int!
+}
+
+"The events republishEvent can publish again, with what their ids are the ids of."
+enum RepublishableEvent {
+    "Movie ids: fetch metadata, artwork and credits."
+    MOVIE_FOUND
+    "Show ids."
+    SHOW_FOUND
+    "Episode ids."
+    EPISODE_FOUND
+    "Person ids."
+    PERSON_FOUND
+    "Album ids."
+    ALBUM_FOUND
+    "Book ids."
+    BOOK_FOUND
+    "Comic series ids."
+    COMIC_SERIES_FOUND
+    "Game ids."
+    GAME_FOUND
+    """
+    Media file ids: analyse the file again (streams, duration, embedded subtitles; tags for audio,
+    the OPF for an epub). The event published is the one of the file's kind.
+    """
+    MEDIA_FILE_FOUND
+    "Season ids: intro/outro detection, published once per directory that holds files of the season."
+    DETECT_SEGMENTS
+}
+
+type RepublishResult {
+    "How many events were published."
+    published: Int!
+    "Ids without a row."
+    notFound: [ID!]!
+    "Ids whose row has no such event: a game's file, a downloaded podcast episode, a season without files."
+    unsupported: [ID!]!
 }
 
 "An event whose handler kept failing, as it waits in the dead-letter queue."

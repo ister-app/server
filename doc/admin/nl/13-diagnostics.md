@@ -127,3 +127,33 @@ vraag je het aan de node waar de player mee praat. Zo lees je het:
 - `seekable: false` op elke rendition zonder `legacyTiming`: de container of zijn timing staat
   geen passes vanaf halverwege toe (zie de transcoding-instellingen in
   [Configuratie](03-configuration.md)).
+
+## Eén stap opnieuw draaien voor gekozen items
+
+`scanLibraries` slaat elk bestand over dat al een rij heeft, en de refresh-mutaties gooien eerst
+weg wat een item heeft. `republishEvent(eventType, ids)` doet geen van beide: het publiceert één
+event opnieuw voor de items die je noemt, en de handler draait zoals voor een nieuw gevonden item.
+
+```graphql
+mutation {
+  republishEvent(eventType: EPISODE_FOUND, ids: ["…", "…"]) { published notFound unsupported }
+}
+```
+
+| `eventType` | De id's zijn | Wat er opnieuw draait |
+| --- | --- | --- |
+| `MOVIE_FOUND`, `SHOW_FOUND`, `EPISODE_FOUND` | film-, show-, aflevering-id's | Het ophalen bij TMDB: metadata per taal, artwork, credits. |
+| `PERSON_FOUND`, `ALBUM_FOUND` | persoon-, album-id's | Het ophalen bij MusicBrainz en Wikipedia. |
+| `BOOK_FOUND`, `COMIC_SERIES_FOUND`, `GAME_FOUND` | boek-, stripreeks-, game-id's | Het ophalen bij Open Library, Wikidata of de game-metadata. |
+| `MEDIA_FILE_FOUND` | media-file-id's | De analyse van het bestand: streams, duur, crop, ingebedde ondertitels; de tags van een audiobestand; de inhoud van een epub of striparchief. |
+| `DETECT_SEGMENTS` | seizoen-id's | Intro- en outro-detectie voor het seizoen. |
+
+Hooguit 1000 id's per aanroep. Het antwoord telt wat er is gepubliceerd (`published`), somt de
+id's op die geen rij hebben (`notFound`, daarvoor wordt niets gepubliceerd) en de id's waarvan
+de rij zo'n event niet heeft (`unsupported`: een bestand van een game, een gedownloade
+podcastaflevering, een seizoen zonder bestanden).
+
+De item-events zetten ook een update van de zoekindex voor het item in de wachtrij. Het werk
+zelf is asynchroon: volg het in de activiteitenweergave, en kijk in de dead letters als een item
+blijft zoals het was. Waar je de id's vindt: de pad-diagnose hierboven geeft de media-file- en
+item-id van een pad, en de id van elk item staat in de URL van zijn detailpagina in de player.

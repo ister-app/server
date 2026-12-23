@@ -3,19 +3,15 @@ package app.ister.disk.upload;
 import app.ister.core.entity.DirectoryEntity;
 import app.ister.core.entity.ImageEntity;
 import app.ister.core.entity.MediaFileEntity;
-import app.ister.core.entity.MediaFileEpisodeEntity;
 import app.ister.core.enums.EventType;
 import app.ister.core.enums.LibraryType;
-import app.ister.core.eventdata.AudioFileFoundData;
-import app.ister.core.eventdata.ComicFileFoundData;
 import app.ister.core.eventdata.DetectSegmentsData;
-import app.ister.core.eventdata.EpubFileFoundData;
 import app.ister.core.eventdata.FileScanRequestedData;
 import app.ister.core.eventdata.ImageFoundData;
-import app.ister.core.eventdata.MediaFileFoundData;
 import app.ister.core.repository.ImageRepository;
 import app.ister.core.repository.MediaFileEpisodeRepository;
 import app.ister.core.repository.MediaFileRepository;
+import app.ister.core.service.MediaFileAnalysisEvents;
 import app.ister.core.service.MessageSender;
 import app.ister.core.storage.LocalCopy;
 import app.ister.core.storage.TmpStoreProvider;
@@ -53,7 +49,7 @@ public class UploadedFilePublisher {
     private final Scanners scanners;
     private final MessageSender messageSender;
     private final MediaFileRepository mediaFileRepository;
-    private final MediaFileEpisodeRepository mediaFileEpisodeRepository;
+    private final MediaFileAnalysisEvents mediaFileAnalysisEvents;
     private final ImageRepository imageRepository;
     private final LocalCopy localCopy;
     private final TmpStoreProvider tmpStoreProvider;
@@ -67,7 +63,7 @@ public class UploadedFilePublisher {
         this.scanners = scanners;
         this.messageSender = messageSender;
         this.mediaFileRepository = mediaFileRepository;
-        this.mediaFileEpisodeRepository = mediaFileEpisodeRepository;
+        this.mediaFileAnalysisEvents = new MediaFileAnalysisEvents(messageSender, mediaFileEpisodeRepository);
         this.imageRepository = imageRepository;
         this.localCopy = localCopy;
         this.tmpStoreProvider = tmpStoreProvider;
@@ -158,41 +154,7 @@ public class UploadedFilePublisher {
         mediaFileRepository.save(mediaFile);
         dropDerivedState(mediaFile);
 
-        String directoryName = directory.getName();
-        Runnable publish = analysisEvent(directory, mediaFile, directoryName);
-        AfterCommitPublisher.publishAfterCommit(publish);
-    }
-
-    private Runnable analysisEvent(DirectoryEntity directory, MediaFileEntity mediaFile, String directoryName) {
-        String path = mediaFile.getPath();
-        if (mediaFile.getTrackEntity() != null || mediaFile.getChapterEntity() != null) {
-            AudioFileFoundData data = AudioFileFoundData.fromMediaFileEntity(mediaFile);
-            return () -> messageSender.sendAudioFileFound(data, directoryName);
-        }
-        if (mediaFile.getBookEntity() != null) {
-            UUID bookId = mediaFile.getBookEntity().getId();
-            boolean comicArchive = directory.getLibraryEntity().getLibraryType() == LibraryType.COMIC
-                    && !path.toLowerCase().endsWith(".epub");
-            if (comicArchive) {
-                ComicFileFoundData data = ComicFileFoundData.builder().eventType(EventType.COMIC_FILE_FOUND)
-                        .directoryEntityUUID(directory.getId()).bookEntityUUID(bookId)
-                        .mediaFileEntityUUID(mediaFile.getId()).path(path).build();
-                return () -> messageSender.sendComicFileFound(data, directoryName);
-            }
-            EpubFileFoundData data = EpubFileFoundData.builder().eventType(EventType.EPUB_FILE_FOUND)
-                    .directoryEntityUUID(directory.getId()).bookEntityUUID(bookId)
-                    .mediaFileEntityUUID(mediaFile.getId()).path(path).build();
-            return () -> messageSender.sendEpubFileFound(data, directoryName);
-        }
-        List<UUID> episodeIds = mediaFileEpisodeRepository.findByMediaFileEntityIdOrderByPartNumber(mediaFile.getId())
-                .stream().map(MediaFileEpisodeEntity::getEpisodeEntityId).toList();
-        MediaFileFoundData data = MediaFileFoundData.builder().eventType(EventType.MEDIA_FILE_FOUND)
-                .directoryEntityUUID(directory.getId())
-                .episodeEntityUUID(mediaFile.getEpisodeEntity() == null ? null : mediaFile.getEpisodeEntity().getId())
-                .episodeEntityUUIDs(episodeIds.isEmpty() ? null : episodeIds)
-                .movieEntityUUID(mediaFile.getMovieEntity() == null ? null : mediaFile.getMovieEntity().getId())
-                .path(path).build();
-        return () -> messageSender.sendMediaFileFound(data, directoryName);
+        AfterCommitPublisher.publishAfterCommit(mediaFileAnalysisEvents.analysisEvent(directory, mediaFile));
     }
 
     /**

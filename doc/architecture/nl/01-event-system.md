@@ -54,7 +54,12 @@ requeue te weigeren (er wordt niets geconsumeerd), `replayDeadLetters(filter)` s
 een selectie terug naar de oorspronkelijke queue, `discardDeadLetters(filter)` gooit een selectie
 weg, en `deadLetterCount` toont hoeveel er wachten. Een selectieve run ontvangt elk wachtend
 bericht één keer en zet de berichten waar niet om gevraagd is terug: de queue blijft de enige
-administratie, er is geen tabel. Recente mislukkingen voeden ook de `RecentFailuresBuffer` voor de
+administratie, er is geen tabel. De admin-mutation `republishEvent(eventType, ids)`
+(`EventRepublishService`) publiceert een van de item-events, `MEDIA_FILE_FOUND` (via
+`MediaFileAnalysisEvents`, de bouwer die de upload deelt en die voor zo'n bestand het audio-,
+epub- of comic-event kiest) of `DETECT_SEGMENTS` opnieuw voor bestaande rijen; een id zonder rij
+wordt teruggemeld in plaats van gepubliceerd, omdat zijn handler alleen maar kan dead-letteren.
+Recente mislukkingen voeden ook de `RecentFailuresBuffer` voor de
 status-subscriptions ([hoofdstuk 5](05-continue-watching-and-status.md)). De e2e van de Helm-chart
 faalt op elk dead-lettered event — daarom moet elke externe call achter een configureerbare
 base-URL zitten.

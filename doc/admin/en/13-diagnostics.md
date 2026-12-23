@@ -124,3 +124,32 @@ to. How to read it:
 - `seekable: false` on every rendition without `legacyTiming`: the container or its timing does
   not allow passes from halfway (see the transcoding settings in
   [Configuration](03-configuration.md)).
+
+## Running one step again for chosen items
+
+`scanLibraries` skips every file that already has its row, and the refresh mutations first throw
+away what an item has. `republishEvent(eventType, ids)` does neither: it publishes one event again
+for the items you name, and the handler runs as it does for a newly found item.
+
+```graphql
+mutation {
+  republishEvent(eventType: EPISODE_FOUND, ids: ["…", "…"]) { published notFound unsupported }
+}
+```
+
+| `eventType` | The ids are | What runs again |
+| --- | --- | --- |
+| `MOVIE_FOUND`, `SHOW_FOUND`, `EPISODE_FOUND` | movie, show, episode ids | The TMDB fetch: metadata per language, artwork, credits. |
+| `PERSON_FOUND`, `ALBUM_FOUND` | person, album ids | The MusicBrainz and Wikipedia fetch. |
+| `BOOK_FOUND`, `COMIC_SERIES_FOUND`, `GAME_FOUND` | book, comic series, game ids | The Open Library, Wikidata or game metadata fetch. |
+| `MEDIA_FILE_FOUND` | media file ids | The analysis of the file: streams, duration, crop, embedded subtitles; the tags of an audio file; the contents of an epub or comic archive. |
+| `DETECT_SEGMENTS` | season ids | Intro and outro detection for the season. |
+
+At most 1000 ids per call. The answer counts what was `published`, lists the ids that have no
+row (`notFound`, nothing is published for those) and the ids whose row has no such event
+(`unsupported`: a game's file, a downloaded podcast episode, a season without files).
+
+The item events also queue a search-index update for the item. The work itself is asynchronous:
+follow it in the activity view, and look in the dead letters when an item stays as it was. Where
+to find the ids: `path` diagnosis above gives the media file and item id of a path, and every
+item's id is in the URL of its detail page in the player.
