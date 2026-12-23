@@ -60,7 +60,8 @@ Dus: `pg_dump` op een schema, en doe geen moeite om de caches te back-uppen.
   belanden daarna in de RabbitMQ-queue **`app.ister.server.dead-letter`**, met de exception
   bewaard in de berichtheaders. Houd de diepte in de gaten (RabbitMQ-management-UI op 15672, of
   Prometheus); een groeiende dead-letter-queue is het vroegste teken dat scannen of het ophalen
-  van metadata faalt.
+  van metadata faalt. Wat erin zit, en hoe je een selectie opnieuw afspeelt of weggooit, staat
+  in [Diagnose](13-diagnostics.md).
 - **Live activiteit** — de GraphQL-subscription `serverActivity` (zichtbaar op de
   activiteitenpagina van de client) toont waar elke node op dit moment mee bezig is, **inclusief
   de queue-dieptes** (`queueStats`) — voor een routinematige "loopt de achterstand leeg?"-check

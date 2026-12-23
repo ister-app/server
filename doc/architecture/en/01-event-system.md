@@ -46,9 +46,13 @@ the exception preserved in the message headers (`RabbitReliabilityConfig`). Fail
 look the same on the next attempt (a required column left null, a response the client cannot
 parse, a message with the wrong event type) skip the retries and dead-letter at once
 (`RabbitReliabilityConfig.isRetryable`); unique-key races between parallel handlers are still
-retried, the second attempt finds the row. The admin mutation `replayDeadLetters` sends every
-dead-lettered event back to its original queue (`DeadLetterService`), and `deadLetterCount` shows
-how many are waiting. Recent failures also
+retried, the second attempt finds the row. The recoverer also stamps the message with an id and
+a time (`x-ister-dead-letter-id`, `x-ister-dead-lettered-at`). `DeadLetterService` is the admin
+side: `deadLetters` lists the queue by fetching the messages unacknowledged and rejecting them
+with requeue (nothing is consumed), `replayDeadLetters(filter)` sends all or a selection back to
+the original queue, `discardDeadLetters(filter)` drops a selection, and `deadLetterCount` shows
+how many are waiting. A selective run receives every waiting message once and re-queues the ones
+it was not asked about: the queue stays the only record, there is no table. Recent failures also
 feed the `RecentFailuresBuffer` for the status subscriptions ([chapter
 5](05-continue-watching-and-status.md)). The Helm chart's e2e fails on any dead-lettered event,
 which is why every external call must sit behind a configurable base URL.

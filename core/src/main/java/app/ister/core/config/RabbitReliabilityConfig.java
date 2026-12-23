@@ -1,6 +1,7 @@
 package app.ister.core.config;
 
 import app.ister.core.eventdata.EventFailureStatusData;
+import app.ister.core.service.DeadLetterService;
 import app.ister.core.service.MessageSender;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -18,6 +19,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Failed event handling: listener retry is configured in core.yaml
@@ -113,6 +115,9 @@ public class RabbitReliabilityConfig {
                     .register(registry)
                     .increment());
             broadcastFailure(messageSender, nodeName, message, queue, cause);
+            // What an admin selects a dead letter by; a replay strips both again.
+            message.getMessageProperties().setHeader(DeadLetterService.DEAD_LETTER_ID, UUID.randomUUID().toString());
+            message.getMessageProperties().setHeader(DeadLetterService.DEAD_LETTERED_AT, Instant.now().toString());
             republish.recover(message, cause);
         };
     }

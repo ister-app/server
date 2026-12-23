@@ -5,6 +5,9 @@ import app.ister.core.enums.EventType;
 import app.ister.core.enums.PlayState;
 import app.ister.core.eventdata.PlaybackStatusData;
 import app.ister.core.eventdata.ShowFoundData;
+import app.ister.core.service.DeadLetter;
+import app.ister.core.service.DeadLetterFilter;
+import app.ister.core.service.DeadLetterService;
 import app.ister.core.service.MessageSender;
 import app.ister.core.status.PlaybackSessionRegistry;
 import app.ister.core.status.RecentFailuresBuffer;
@@ -70,6 +73,9 @@ class IsterServerIntegrationTest {
     private RecentFailuresBuffer recentFailuresBuffer;
 
     @Autowired
+    private DeadLetterService deadLetterService;
+
+    @Autowired
     private PlaybackSessionRegistry playbackSessionRegistry;
 
     @Test
@@ -88,6 +94,19 @@ class IsterServerIntegrationTest {
                 .eventType(EventType.SHOW_FOUND)
                 .showId(unknownShowId)
                 .build());
+
+        // Listing must show the event with its stamp, and must leave it in the queue: twice in a row.
+        awaitTrue(() -> deadLetterService.list(50).stream()
+                        .anyMatch(letter -> letter.payload().contains(unknownShowId.toString())),
+                "the dead letter should be listed");
+        DeadLetter listed = deadLetterService.list(50).stream()
+                .filter(letter -> letter.payload().contains(unknownShowId.toString())).findFirst().orElseThrow();
+        assertEquals("ShowFoundData", listed.eventType());
+        assertEquals("app.ister.server.ShowFound", listed.queue());
+        assertNotNull(listed.occurredAt());
+        assertNotNull(listed.errorMessage());
+        // A filter that selects something else leaves it where it is.
+        assertEquals(0, deadLetterService.discard(new DeadLetterFilter(java.util.List.of("no-such-id"), null, null)));
 
         Message deadLetter = rabbitTemplate.receive(RabbitReliabilityConfig.DEAD_LETTER_QUEUE, 30_000);
 

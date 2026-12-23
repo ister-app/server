@@ -47,9 +47,14 @@ de **`app.ister.server.dead-letter`**-queue, met de exceptie bewaard in de messa
 verplichte kolom die leeg blijft, een antwoord dat de client niet kan parsen, een bericht met het
 verkeerde eventtype) slaan de retries over en gaan meteen naar de dead-letter-queue
 (`RabbitReliabilityConfig.isRetryable`); unique-key-races tussen parallelle handlers worden wél
-herhaald, de tweede poging vindt de rij. De admin-mutation `replayDeadLetters` stuurt elk
-dead-lettered event terug naar zijn oorspronkelijke queue (`DeadLetterService`), en
-`deadLetterCount` toont hoeveel er wachten. Recente mislukkingen voeden ook de `RecentFailuresBuffer` voor de
+herhaald, de tweede poging vindt de rij. De recoverer stempelt het bericht ook met een id en een
+tijdstip (`x-ister-dead-letter-id`, `x-ister-dead-lettered-at`). `DeadLetterService` is de
+admin-kant: `deadLetters` toont de queue door de berichten zonder ack op te halen en ze met
+requeue te weigeren (er wordt niets geconsumeerd), `replayDeadLetters(filter)` stuurt alles of
+een selectie terug naar de oorspronkelijke queue, `discardDeadLetters(filter)` gooit een selectie
+weg, en `deadLetterCount` toont hoeveel er wachten. Een selectieve run ontvangt elk wachtend
+bericht één keer en zet de berichten waar niet om gevraagd is terug: de queue blijft de enige
+administratie, er is geen tabel. Recente mislukkingen voeden ook de `RecentFailuresBuffer` voor de
 status-subscriptions ([hoofdstuk 5](05-continue-watching-and-status.md)). De e2e van de Helm-chart
 faalt op elk dead-lettered event — daarom moet elke externe call achter een configureerbare
 base-URL zitten.

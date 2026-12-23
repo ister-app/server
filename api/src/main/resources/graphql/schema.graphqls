@@ -31,6 +31,11 @@ type Query {
     "Admin only. Number of events whose handler kept failing and that wait in the dead-letter queue."
     deadLetterCount: Int!
     """
+    Admin only. The events waiting in the dead-letter queue, oldest first (limit defaults to 100,
+    at most 1000). Reading them changes nothing.
+    """
+    deadLetters(limit: Int): [DeadLetter!]!
+    """
     Name, url and OIDC discovery url of this server, readable without a token (a player needs
     them to start the login). The node list is only filled for an authenticated user; anonymous
     callers get an empty list.
@@ -315,11 +320,16 @@ type Mutation {
     "Admin only. Rebuilds the search index into a fresh collection and swaps it in; search stays available while it runs."
     rebuildSearchIndex: Boolean!
     """
-    Admin only. Sends every dead-lettered event back to the queue it failed on, e.g. after the bug
-    that dead-lettered it has been deployed. Returns the number replayed; an event that fails again
-    simply dead-letters again.
+    Admin only. Sends dead-lettered events back to the queue they failed on, e.g. after the bug
+    that dead-lettered them has been deployed: all of them without a filter, otherwise only the
+    selected ones. Returns the number replayed; an event that fails again simply dead-letters again.
     """
-    replayDeadLetters: Int!
+    replayDeadLetters(filter: DeadLetterFilter): Int!
+    """
+    Admin only. Throws the selected dead-lettered events away for good, e.g. events for media that
+    no longer exists. An empty filter selects every event. Returns the number discarded.
+    """
+    discardDeadLetters(filter: DeadLetterFilter!): Int!
     "Sets the calling user's rating (1-10) for a media item. Pass rating: null to clear it. Returns true."
     setRating(mediaType: RatingMediaType!, mediaId: ID!, rating: Int): Boolean!
     """
@@ -757,6 +767,30 @@ type QueueStat {
     queue: String!
     depth: Int!
     consumers: Int!
+}
+
+"An event whose handler kept failing, as it waits in the dead-letter queue."
+type DeadLetter {
+    "Stamped when the event was dead-lettered; an event from before that stamp gets a hash of its payload."
+    id: ID!
+    "Simple name of the event's data class, e.g. MovieFoundData."
+    eventType: String
+    "The queue the handler failed on; a replay sends the event back there."
+    queue: String
+    errorMessage: String
+    "Cut off at 8000 characters."
+    stackTrace: String
+    "ISO-8601 instant of the dead-lettering; null for an event from before the stamp."
+    occurredAt: String
+    "The event's JSON body, cut off at 8000 characters."
+    payload: String
+}
+
+"Every condition that is set must hold; a filter with none set selects every dead letter."
+input DeadLetterFilter {
+    ids: [ID!]
+    eventType: String
+    queue: String
 }
 
 type EventFailure {
