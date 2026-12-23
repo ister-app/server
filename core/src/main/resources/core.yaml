@@ -212,6 +212,12 @@ app:
         cron: "${CACHE_CLEANUP_CRON:0 30 4 * * *}"
         min-age: "${CACHE_CLEANUP_MIN_AGE:24h}"
 
+      # Weekly check of every library directory this node holds for rows whose file is gone
+      # (MissingFilesCheck). It only reports, into maintenance_run; nothing is deleted. "-" as cron
+      # switches the schedule off; the check can still be started by hand.
+      missing-files-check:
+        cron: "${MISSING_FILES_CHECK_CRON:0 0 5 * * SUN}"
+
       # Downscaled artwork (ImageThumbnailCache) is regenerated on demand for one decode, and every
       # cache hit touches the file, so it gets a longer idle window than the zombie sweep above: a
       # thumbnail is only dropped when nobody has looked at that artwork in a month.

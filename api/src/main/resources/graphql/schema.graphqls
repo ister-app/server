@@ -44,6 +44,17 @@ type Query {
     "Admin only. The cluster-wide scheduled jobs (those that run once for all nodes) with their last run, by name."
     scheduledJobRuns: [ScheduledJobRun!]!
     """
+    Admin only. What in the library is incomplete, optionally for one library. total counts every
+    finding, items holds the first limit of them (default 100, at most 1000). Photo libraries are
+    not covered.
+    """
+    consistencyReport(check: ConsistencyCheck!, libraryId: ID, limit: Int): ConsistencyReport!
+    """
+    Admin only. What the last run of each maintenance job made of each directory: the daily cache
+    cleanup (also in dry-run) and the missing-files check.
+    """
+    maintenanceRuns: [MaintenanceRun!]!
+    """
     Name, url and OIDC discovery url of this server, readable without a token (a player needs
     them to start the login). The node list is only filled for an authenticated user; anonymous
     callers get an empty list.
@@ -761,6 +772,55 @@ type DbPool {
     waiting: Int!
     peakActive: Int!
     peakWaiting: Int!
+}
+
+enum ConsistencyCheck {
+    "Movies, shows, episodes, albums and books without a single metadata row: the metadata fetch never succeeded."
+    ITEMS_WITHOUT_METADATA
+    "Movies, shows, albums and books without a single image."
+    ITEMS_WITHOUT_ARTWORK
+    "Movie and episode files without stream information: the analysis of the file never completed."
+    MEDIA_FILES_WITHOUT_STREAMS
+    "Movies or shows that share their TMDB id with another one in the same library."
+    DUPLICATE_TMDB_IDS
+}
+
+type ConsistencyReport {
+    check: ConsistencyCheck!
+    "How many findings there are in all."
+    total: Int!
+    items: [ConsistencyItem!]!
+}
+
+type ConsistencyItem {
+    "MOVIE, SHOW, EPISODE, ALBUM, BOOK or MEDIA_FILE."
+    type: String!
+    id: ID!
+    title: String
+    "What makes it a finding beyond the check itself: the path of the file, the shared TMDB id."
+    detail: String
+}
+
+"The outcome of the last run of a maintenance job for one directory."
+type MaintenanceRun {
+    "CACHE_CLEANUP (files in a cache directory that no row references) or MISSING_FILES (rows of a library directory whose file is gone)."
+    job: String!
+    directoryName: String!
+    "The node that ran it."
+    nodeName: String!
+    ranAt: String!
+    "True when nothing was deleted: the cache cleanup in dry-run, and always for MISSING_FILES."
+    dryRun: Boolean!
+    "What the job is about: zombie files, or rows without a file."
+    affected: Int!
+    "Bytes of the affected files, where the job knows them; a Float because Int is 32-bit."
+    bytes: Float!
+    "What the job looked at and left alone."
+    kept: Int!
+    "Some of the affected paths (at most 50)."
+    examples: [String!]!
+    "Why the run failed; null when it completed."
+    error: String
 }
 
 "When a cluster-wide scheduled job last ran, on whichever node claimed it."

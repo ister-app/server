@@ -78,6 +78,7 @@ class CacheCleanupServiceTest {
 
         assertTrue(Files.exists(zombieOld), "dry-run must not delete");
         assertEquals(1, res.filesDeleted(), "dry-run still counts what it would delete");
+        assertEquals(java.util.List.of(zombieOld.toString()), res.examples(), "and names it");
     }
 
     @Test

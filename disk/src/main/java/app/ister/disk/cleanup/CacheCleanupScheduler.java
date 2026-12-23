@@ -1,9 +1,11 @@
 package app.ister.disk.cleanup;
 
+import app.ister.core.entity.MaintenanceRunEntity;
 import app.ister.core.entity.DirectoryEntity;
 import app.ister.core.entity.NodeEntity;
 import app.ister.core.enums.DirectoryType;
 import app.ister.core.entity.MediaFileEntity;
+import app.ister.core.service.MaintenanceRunService;
 import app.ister.core.repository.DirectoryRepository;
 import app.ister.core.repository.GameSaveRepository;
 import app.ister.core.repository.PhotoAssetRepository;
@@ -54,6 +56,7 @@ public class CacheCleanupScheduler {
     private final CacheDirectoryResolver cacheDirectoryResolver;
     private final FileAccess fileAccess;
     private final TransactionTemplate sharedCleanupTransaction;
+    private final MaintenanceRunService maintenanceRunService;
 
     static final int SHARED_CACHE_CLEANUP_LOCK_NAMESPACE = 0x43414348; // "CACH"
 
@@ -63,7 +66,9 @@ public class CacheCleanupScheduler {
                                  ImageRepository imageRepository, MediaFileRepository mediaFileRepository,
                                  MediaFileStreamRepository mediaFileStreamRepository, WatchStatusRepository watchStatusRepository,
                                  GameSaveRepository gameSaveRepository, PhotoAssetRepository photoAssetRepository, CacheCleanupService cacheCleanupService, CacheDirectoryResolver cacheDirectoryResolver,
-                                 FileAccess fileAccess, PlatformTransactionManager transactionManager) {
+                                 FileAccess fileAccess, PlatformTransactionManager transactionManager,
+                                 MaintenanceRunService maintenanceRunService) {
+        this.maintenanceRunService = maintenanceRunService;
         this.nodeService = nodeService;
         this.directoryRepository = directoryRepository;
         this.imageRepository = imageRepository;
@@ -146,8 +151,12 @@ public class CacheCleanupScheduler {
             log.info("Cache cleanup {} for {}: {} zombie files ({} MB), {} referenced kept",
                     dryRun ? "[dry-run]" : "[live]", cacheDir.getPath(),
                     res.filesDeleted(), res.bytesFreed() / (1024 * 1024), res.filesKept());
+            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+                    res.filesDeleted(), res.bytesFreed(), res.filesKept(), res.examples(), null);
         } catch (IOException e) {
             log.error("Cache cleanup failed for {}", cacheDir.getPath(), e);
+            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+                    0, 0, 0, List.of(), e.toString());
         }
     }
 
@@ -159,6 +168,7 @@ public class CacheCleanupScheduler {
         long deleted = 0;
         long bytes = 0;
         long kept = 0;
+        List<String> examples = new java.util.ArrayList<>();
         try (var objects = store.list()) {
             for (ObjectStat object : objects.toList()) {
                 boolean zombie = !referenced.contains(object.key())
@@ -176,13 +186,20 @@ public class CacheCleanupScheduler {
                 } else {
                     store.delete(object.key());
                 }
+                if (examples.size() < CacheCleanupService.DRY_RUN_EXAMPLES) {
+                    examples.add(object.key());
+                }
                 deleted++;
                 bytes += object.size();
             }
             log.info("Cache cleanup {} for {}: {} zombie objects ({} MB), {} referenced kept",
                     dryRun ? "[dry-run]" : "[live]", cacheDir.getPath(), deleted, bytes / (1024 * 1024), kept);
+            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+                    deleted, bytes, kept, examples, null);
         } catch (IOException | RuntimeException e) {
             log.error("Shared cache cleanup failed for {}", cacheDir.getPath(), e);
+            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+                    deleted, bytes, kept, examples, e.toString());
         }
     }
 

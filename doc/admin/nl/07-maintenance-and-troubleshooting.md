@@ -22,11 +22,13 @@ en de gebruikelijke verdachten wanneer iets er raar uitziet.
 | Streamtoken-verloop | database | elk uur | verwijdert verlopen HLS-/afbeeldings-streamtokens |
 | Afspeelsessie-sweep | core | elke 15 s | laat verlopen client-afspeelsessies uit het live register verdwijnen |
 | Node-token-verversing | transcoder | elke 12 u | ververst de tokens waarmee nodes zich bij elkaar authenticeren |
+| Controle op ontbrekende bestanden | disk | wekelijks (zo 05:00) | rapporteert de rijen van elke library-directory waarvan het bestand weg is; verwijdert niets — zie [Diagnose](13-diagnostics.md) |
 
 **Belangrijk:** de cache-opschoning wordt geleverd met
 **`app.ister.server.cache-cleanup.dry-run=true`** — standaard *logt* hij alleen wat hij zou
 verwijderen: één samenvattingsregel per run (aantal en omvang) plus de eerste twintig kandidaten
-bij naam; de volledige lijst staat op DEBUG. Draai een deploy of twee, controleer of die regels er
+bij naam; de volledige lijst staat op DEBUG. Dezelfde aantallen en namen staan in de query
+`maintenanceRuns` ([Diagnose](13-diagnostics.md)). Draai een deploy of twee, controleer of ze er
 verstandig uitzien, en zet
 dan `CACHE_CLEANUP_DRY_RUN=false` om daadwerkelijk schijfruimte terug te winnen. Hij komt nooit
 aan bestanden jonger dan `CACHE_CLEANUP_MIN_AGE` (24u), en nooit aan je media.

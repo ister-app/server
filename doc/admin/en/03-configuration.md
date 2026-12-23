@@ -145,6 +145,7 @@ env vars hide.
 | `CACHE_CLEANUP_ENABLED` / `CACHE_CLEANUP_CRON` | `true` / `0 30 4 * * *` | daily zombie sweep of cache and tmp dirs |
 | `CACHE_CLEANUP_DRY_RUN` | **`true`** | it only **logs** until you set this to `false` — see [Maintenance](07-maintenance-and-troubleshooting.md) |
 | `CACHE_CLEANUP_MIN_AGE` | `24h` | never deletes files younger than this |
+| `MISSING_FILES_CHECK_CRON` | `0 0 5 * * SUN` | weekly report of rows whose file is gone (deletes nothing); `-` switches the schedule off — see [Diagnostics](13-diagnostics.md) |
 | `app.ister.server.cache-cleanup.podcast-retention-days` | `30` | downloaded podcast episodes expire after this, unless someone is mid-episode |
 | `app.ister.worker.podcast.auto-download-count` | `3` | newest episodes auto-downloaded per feed |
 | `app.ister.worker.podcast.refresh-cron` | `0 10 * * * *` | hourly feed refresh |

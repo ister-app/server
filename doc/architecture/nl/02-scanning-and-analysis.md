@@ -418,3 +418,19 @@ totdat die vlag omgezet wordt. Naast deze twee bestaat een derde, veel frequente
 `HlsTranscodeService.cleanupOldFiles` loopt elke 15 minuten over de HLS-cache-dirs en respecteert
 per dir de `keep_until`-deadline — zie [hoofdstuk 4](04-transcoding.md) voor hoe de twee
 HLS-sweeps het werk verdelen.
+
+Wat zo'n job vond wordt bewaard, niet alleen gelogd: `MaintenanceRunService.record` upsert één
+`maintenance_run`-rij (V57) per job en directory, in een eigen transactie en zonder de job ooit
+te laten falen, en de GraphQL-query `maintenanceRuns` leest ze. `CacheCleanupScheduler` legt elke
+sweep vast, ook in dry-run. `MissingFilesCheck` (disk, wekelijks, of `POST
+/admin/diagnostics/missing-files`) is de tegenhanger van de scan: een scan voegt alleen toe, dus
+een met de hand verwijderd bestand laat zijn rij achter, en deze controle rapporteert de
+mediabestand-, afbeelding- en overige-bestandsrijen van een library-directory zonder bestand. Hij
+draait alleen op een node die de opslag heeft (`LibraryWriteStoreResolver.canWrite`; voor een
+S3-directory claimt één van de gekoppelde nodes de run via `ScheduledJobClaimService`), leest de
+paden in een korte transactie en kijkt daarbuiten naar de opslag — per pad via `FileAccess` voor
+LOCAL, één listing van de prefix voor S3 — en behandelt een ontbrekende directory-root als één
+fout in plaats van N ontbrekende bestanden. Hij verwijdert niets. De controles die alleen SQL
+nodig hebben (items zonder metadata of artwork, mediabestanden zonder streams, dubbele TMDB-id's)
+zijn `ConsistencyReportService` in core, JPQL-`not exists`-queries achter de query
+`consistencyReport`.

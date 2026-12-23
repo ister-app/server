@@ -72,4 +72,4 @@ een fractie van een seconde en bevat geen JVM. Normaal gesproken pull je gewoon
 10. [Objectopslag (S3)](10-object-storage.md) — libraries in een bucket, gekoppeld aan meerdere nodes; de gedeelde cache- en transcode-opslag
 11. [Media uploaden](11-uploading-media.md) — admin-upload vanuit de player: preview, hervatbare overdracht, eisen aan proxy en mount
 12. [Foto's](12-photos.md) — fotolibraries: eigendom per gebruiker, de telefoon-backup, gedeelde albums, de prullenbak, de optionele kaart en plaatsnamen
-13. [Diagnose](13-diagnostics.md) — admin-hulpmiddelen voor triage: dead-lettered events bekijken, opnieuw afspelen en weggooien
+13. [Diagnose](13-diagnostics.md) — admin-hulpmiddelen voor triage: dead-lettered events, waarom een bestand ontbreekt of niet speelt, node-gezondheid en effectieve configuratie, consistentierapporten

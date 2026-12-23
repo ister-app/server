@@ -33,6 +33,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -216,6 +217,87 @@ class AdminDiagnosticsIntegrationTest {
             assertFalse(info.path("version").asText("").isBlank(), nodes.toString());
             assertTrue(info.path("dbPool").path("max").asInt() > 0, nodes.toString());
         });
+    }
+
+    @Test
+    void consistencyReportsFindWhatIsIncompleteAndTheMissingFilesCheckReportsARowWithoutFile() throws Exception {
+        DirectoryEntity directory = directoryRepository.findByName("it-diag-disk").orElseThrow();
+        Files.createDirectories(Path.of(directory.getPath()));
+        String gone = Path.of(directory.getPath(), "Vanished (2019)", "Vanished (2019).mkv").toString();
+        UUID[] ids = new TransactionTemplate(transactionManager).execute(_ -> {
+            MovieEntity bare = movieRepository.save(MovieEntity.builder()
+                    .libraryEntity(directory.getLibraryEntity()).name("Vanished").releaseYear(2019).tmdbId(4242).build());
+            MovieEntity twin = movieRepository.save(MovieEntity.builder()
+                    .libraryEntity(directory.getLibraryEntity()).name("Vanished Again").releaseYear(2019).tmdbId(4242).build());
+            MediaFileEntity mediaFile = mediaFileRepository.save(MediaFileEntity.builder()
+                    .directoryEntityId(directory.getId()).path(gone).size(4).movieEntity(bare).build());
+            return new UUID[]{bare.getId(), twin.getId(), mediaFile.getId()};
+        });
+        String library = directory.getLibraryEntity().getId().toString();
+
+        for (String check : List.of("ITEMS_WITHOUT_METADATA", "ITEMS_WITHOUT_ARTWORK")) {
+            JsonNode report = report(check, library);
+            assertTrue(report.path("total").asInt() >= 2, report.toString());
+            JsonNode found = item(report, ids[0]);
+            assertEquals("MOVIE", found.path("type").asText(), report.toString());
+            assertEquals("Vanished (2019)", found.path("title").asText());
+        }
+        JsonNode streams = report("MEDIA_FILES_WITHOUT_STREAMS", library);
+        assertEquals(gone, item(streams, ids[2]).path("detail").asText(), streams.toString());
+        JsonNode duplicates = report("DUPLICATE_TMDB_IDS", library);
+        assertEquals(2, duplicates.path("total").asInt(), duplicates.toString());
+        assertEquals("TMDB 4242", item(duplicates, ids[0]).path("detail").asText());
+        assertEquals("TMDB 4242", item(duplicates, ids[1]).path("detail").asText());
+        // another library has none of this, and limit cuts the items but not the total
+        JsonNode elsewhere = report("DUPLICATE_TMDB_IDS", UUID.randomUUID().toString());
+        assertEquals(0, elsewhere.path("total").asInt());
+        JsonNode limited = graphql("{ consistencyReport(check: DUPLICATE_TMDB_IDS, limit: 1) { total items { id } } }")
+                .path("data").path("consistencyReport");
+        assertEquals(2, limited.path("total").asInt());
+        assertEquals(1, limited.path("items").size());
+
+        // the missing-files check: started over REST, reported through maintenanceRuns
+        HttpResponse<String> started = http.send(request("/admin/diagnostics/missing-files?directoryId=" + directory.getId())
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(202, started.statusCode(), started.body());
+        HttpResponse<String> unknown = http.send(request("/admin/diagnostics/missing-files?directoryId=" + UUID.randomUUID())
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, unknown.statusCode(), unknown.body());
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() -> {
+            JsonNode runs = graphql("{ maintenanceRuns { job directoryName nodeName dryRun affected kept examples error } }")
+                    .path("data").path("maintenanceRuns");
+            JsonNode run = null;
+            for (JsonNode candidate : runs) {
+                if (candidate.path("job").asText().equals("MISSING_FILES")
+                        && candidate.path("directoryName").asText().equals("it-diag-disk")) {
+                    run = candidate;
+                }
+            }
+            assertTrue(run != null, runs.toString());
+            assertTrue(run.path("error").isNull(), run.toString());
+            assertTrue(run.path("dryRun").asBoolean());
+            assertTrue(run.path("affected").asInt() >= 1, run.toString());
+            boolean named = false;
+            for (JsonNode example : run.path("examples")) {
+                named |= example.asText().equals(gone);
+            }
+            assertTrue(named, run.toString());
+        });
+        assertTrue(mediaFileRepository.existsById(ids[2]), "the check reports, it never deletes a row");
+    }
+
+    private JsonNode report(String check, String libraryId) throws Exception {
+        return graphql("{ consistencyReport(check: " + check + ", libraryId: \\\"" + libraryId
+                + "\\\") { check total items { type id title detail } } }").path("data").path("consistencyReport");
+    }
+
+    private static JsonNode item(JsonNode report, UUID id) {
+        for (JsonNode item : report.path("items")) {
+            if (item.path("id").asText().equals(id.toString())) {
+                return item;
+            }
+        }
+        return MAPPER.createObjectNode();
     }
 
     private static String encode(String value) {

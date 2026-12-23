@@ -393,4 +393,19 @@ these two: `HlsTranscodeService.cleanupOldFiles` runs every 15 minutes over the 
 honors each dir's `keep_until` deadline — see [chapter 4](04-transcoding.md) for how the two HLS
 sweeps divide the work.
 
+What such a job found is kept, not only logged: `MaintenanceRunService.record` upserts one
+`maintenance_run` row (V57) per job and directory, in a transaction of its own and never failing
+the job, and the GraphQL query `maintenanceRuns` reads them. `CacheCleanupScheduler` records
+every sweep, dry-run included. `MissingFilesCheck` (disk, weekly, or `POST
+/admin/diagnostics/missing-files`) is the scan's counterpart: a scan only adds, so a file that
+was removed by hand leaves its row behind, and this check reports the media-file, image and
+other-file rows of a library directory without a file. It runs only on a node that holds the
+storage (`LibraryWriteStoreResolver.canWrite`; for an S3 directory one of the attached nodes
+claims the run through `ScheduledJobClaimService`), reads the paths in a short transaction and
+looks at the storage outside it — per path through `FileAccess` for LOCAL, one listing of the
+prefix for S3 — and treats a missing directory root as one error instead of N missing files. It
+deletes nothing. The SQL-only checks (items without metadata or artwork, media files without
+streams, duplicate TMDB ids) are `ConsistencyReportService` in core, JPQL `not exists` queries
+behind the `consistencyReport` query.
+
 

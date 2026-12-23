@@ -1,5 +1,5 @@
 ---
-description: "Diagnosing an Ister media server as an admin: inspecting, replaying and discarding dead-lettered events without touching RabbitMQ."
+description: "Diagnosing an Ister media server as an admin: dead-lettered events, why a file is missing or does not play, node health, effective configuration and consistency reports."
 ---
 
 # Diagnostics
@@ -189,3 +189,56 @@ inside a URL.
 One limit to keep in mind: in the native image a few switches are fixed when the image is
 built: anything that decides whether a component exists at all, `spring.threads.virtual.enabled`
 for one. Such a value is shown as configured, but changing it at run time has no effect.
+
+## What is incomplete in the library?
+
+`consistencyReport(check, libraryId, limit)` lists what a scan and metadata fetch left
+incomplete. `total` counts every finding; `items` holds the first `limit` (default 100, at most
+1000), each with `type`, `id`, `title` and sometimes a `detail`. Leave `libraryId` out to look at
+all libraries.
+
+```graphql
+{ consistencyReport(check: ITEMS_WITHOUT_METADATA, limit: 50) { total items { type id title detail } } }
+```
+
+| Check | Finds | What to do about it |
+| --- | --- | --- |
+| `ITEMS_WITHOUT_METADATA` | Movies, shows, episodes, albums and books without any metadata: the fetch never succeeded, or found no match. | Check the name against the [naming conventions](04-libraries-and-media-layout.md), look for a dead letter, then `refreshMetadata` or `republishEvent` for those ids. |
+| `ITEMS_WITHOUT_ARTWORK` | Movies, shows, albums and books without a single image. | The same: a metadata refresh fetches artwork too. |
+| `MEDIA_FILES_WITHOUT_STREAMS` | Movie and episode files whose analysis never completed; `detail` is the path. Such a file cannot be played. | `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; when it fails again the file is probably damaged, and the dead letter says why. |
+| `DUPLICATE_TMDB_IDS` | Movies or shows that share a TMDB id with another one in the same library; `detail` names the id. | Two folders for one title: rename or merge the folders. (Two movies are merged automatically when the second one is matched; what is left here was matched before that existed, or is a show.) |
+
+Photo libraries are not in these reports: their content belongs to their owners.
+
+## What did the maintenance jobs find?
+
+`maintenanceRuns` gives the outcome of the last run of each maintenance job per directory, so
+that you do not have to search the log of the node that ran it:
+
+```graphql
+{ maintenanceRuns { job directoryName nodeName ranAt dryRun affected bytes kept examples error } }
+```
+
+| Job | `affected` | `kept` |
+| --- | --- | --- |
+| `CACHE_CLEANUP` | Files in the cache directory that no row references. With `dryRun: true` they were only counted; `bytes` is what removing them frees. | Files that are referenced, or too young to judge. |
+| `MISSING_FILES` | Rows (media files, images, subtitles and other files) of a library directory whose file is no longer on the storage. | Rows whose file is there. |
+
+`examples` names up to fifty of the affected paths. This is the way to judge the cache cleanup
+before you switch off its dry-run ([Maintenance](07-maintenance-and-troubleshooting.md)): look
+at `affected`, `bytes` and the examples after a night.
+
+**The missing-files check** runs weekly (Sunday 05:00, `MISSING_FILES_CHECK_CRON`; `-` switches
+the schedule off) on the node that holds the directory, and you can start it for one directory:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  "https://node-1.example/admin/diagnostics/missing-files?directoryId=<directory id>"
+```
+
+The call returns at once (`{"started": true}`); the outcome appears in `maintenanceRuns` when the
+check is done. It must go to a node that holds the directory's storage, otherwise it answers 400.
+The check **only reports, it deletes nothing**: a file that was renamed by hand leaves a row
+behind that a scan does not remove, and what to do with such a row is your decision. When the
+whole directory is unreachable (a disk that is not mounted) the run reports that as its `error`
+instead of calling every file missing.

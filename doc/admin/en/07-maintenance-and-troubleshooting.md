@@ -21,11 +21,13 @@ should know about, what to back up, and the usual suspects when something looks 
 | Stream-token expiry | database | hourly | deletes expired HLS/image stream tokens |
 | Playback-session sweep | core | every 15 s | expires stale client playback sessions from the live registry |
 | Node-token refresh | transcoder | every 12 h | refreshes the tokens nodes use to authenticate to each other |
+| Missing-files check | disk | weekly (Sun 05:00) | reports the rows of each library directory whose file is gone; deletes nothing — see [Diagnostics](13-diagnostics.md) |
 
 **Important:** the cache cleanup ships with
 **`app.ister.server.cache-cleanup.dry-run=true`** — by default it only *logs* what it would
 delete: one summary line per run (count and size) plus the first twenty candidates by name; the
-full list is on DEBUG. Run a deploy or two, check those lines look sane, then set
+full list is on DEBUG. The same numbers and names are in the `maintenanceRuns` query
+([Diagnostics](13-diagnostics.md)). Run a deploy or two, check they look sane, then set
 `CACHE_CLEANUP_DRY_RUN=false` to let it actually reclaim disk space. It never touches files
 younger than `CACHE_CLEANUP_MIN_AGE` (24h), and it never touches your media.
 

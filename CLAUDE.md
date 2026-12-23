@@ -260,6 +260,8 @@ Roughly a dozen `@Scheduled` beans; the ones with operational consequences:
 - `CacheCleanupScheduler` (disk) + `TmpTranscodeCleanupScheduler` (transcoder) — daily zombie sweep of the
   image cache and transcode tmp dirs, deleting files no DB row references (and expiring podcast downloads).
   **`app.ister.server.cache-cleanup.dry-run` defaults to `true`**, so it only logs until switched off.
+- `MissingFilesCheck` (disk, weekly, `app.ister.server.missing-files-check.cron`) — reports rows
+  of a library directory whose file is gone into `maintenance_run`; it deletes nothing.
 - `UploadCleanupScheduler` (disk, hourly) — expires admin uploads that received nothing for
   `app.ister.upload.session-idle-timeout` (24h) and removes their staged bytes / multipart uploads.
 - `PreTranscodeScheduler` (every 15 min) and `ContinueWatchingRebuildScheduler` (nightly) — see above.
@@ -359,6 +361,20 @@ unreferenced cache file is the Ludusavi manifest, whitelisted by path in `CacheC
   the scanners stop at an existing row. Bearer JWT + `hasRole('admin')` only, never stream tokens;
   GET/POST only (`MvcConfig` CORS allows nothing else, the web player is cross-origin). See
   `doc/admin/en/11-uploading-media.md`.
+- **Admin diagnostics** (all `hasRole('admin')`, operator view `doc/admin/en/13-diagnostics.md`):
+  dead letters (`DeadLetterService`: `deadLetters`, `replayDeadLetters(filter)`,
+  `discardDeadLetters(filter)` — they stay in RabbitMQ, identified by the
+  `x-ister-dead-letter-id` header the recoverer stamps), path diagnosis (`GET
+  /admin/diagnostics/path`, REST in `disk` because it asks the real scanners), `transcodeState`
+  plus pass progress/capacity/ended passes in `serverActivity`, `republishEvent`
+  (`EventRepublishService.Kind` is the whitelist), node facts (version, ffmpeg, Hikari pool) +
+  `GET /admin/config` (`EffectiveConfigService`, **every new secret-like key must match its
+  mask**) + `scheduledJobRuns`, and `consistencyReport` / `maintenanceRuns`
+  (`maintenance_run`, V57: `CacheCleanupScheduler` and the report-only `MissingFilesCheck`
+  record their outcome through `MaintenanceRunService`). Two rules: a status DTO only ever
+  **gains fields** (no new status message type: `StatusEventListener` has no default handler,
+  so an older node would dead-letter it during a rolling upgrade), and a diagnostic never
+  repairs by itself — it reports, the admin decides.
 - **GraphQL**: Schema at `api/src/main/resources/graphql/schema.graphqls`; GraphQL IDE enabled in dev.
   Queries/mutations **and** the websocket subscriptions described above.
 - **Auth**: OAuth2 JWT via Spring Security Resource Server (Keycloak-compatible OIDC). HLS segment/playlist

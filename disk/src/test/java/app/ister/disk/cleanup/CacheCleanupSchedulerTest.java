@@ -76,6 +76,9 @@ class CacheCleanupSchedulerTest {
     @Mock
     private app.ister.core.repository.PhotoAssetRepository photoAssetRepository;
 
+    @Mock
+    private app.ister.core.service.MaintenanceRunService maintenanceRunService;
+
     @InjectMocks
     private CacheCleanupScheduler subject;
 
@@ -151,9 +154,12 @@ class CacheCleanupSchedulerTest {
         when(mediaFileStreamRepository.findAllNonNullPaths())
                 .thenReturn(List.of(cachePath + "/subtitle.vtt", "/other-disk/subtitle.vtt"));
         when(cacheCleanupService.clean(any(), any(), any(), anyBoolean()))
-                .thenReturn(new CacheCleanupService.CleanupResult(1, 1024, 2));
+                .thenReturn(new CacheCleanupService.CleanupResult(1, 1024, 2, List.of(cachePath + "/zombie.jpg")));
 
         subject.run();
+
+        verify(maintenanceRunService).record(app.ister.core.entity.MaintenanceRunEntity.CACHE_CLEANUP,
+                cacheDir.getName(), false, 1, 1024, 2, List.of(cachePath + "/zombie.jpg"), null);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Set<String>> referenced = ArgumentCaptor.forClass(Set.class);

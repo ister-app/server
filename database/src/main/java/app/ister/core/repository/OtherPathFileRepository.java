@@ -24,6 +24,10 @@ public interface OtherPathFileRepository extends JpaRepository<OtherPathFileEnti
     /** The files of one type in a directory whose path starts with {@code pathPrefix} (the sidecar subtitles of a media file). */
     List<OtherPathFileEntity> findByDirectoryEntityIdAndPathFileTypeAndPathStartingWith(UUID directoryEntityId, PathFileType pathFileType, String pathPrefix);
 
+    /** All paths of a directory (missing-files check). */
+    @Query("SELECT o.path FROM OtherPathFileEntity o WHERE o.directoryEntityId = :directoryEntityId")
+    List<String> findPathsByDirectoryEntityId(@Param("directoryEntityId") UUID directoryEntityId);
+
     /** Which of the given paths are already known in a directory (upload preview: "exists" check). */
     @Query("SELECT o.path FROM OtherPathFileEntity o WHERE o.directoryEntityId = :directoryEntityId AND o.path IN :paths")
     List<String> findPathsByDirectoryEntityIdAndPathIn(@Param("directoryEntityId") UUID directoryEntityId,

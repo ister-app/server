@@ -28,7 +28,11 @@ import java.util.stream.Stream;
 @Service
 public class CacheCleanupService {
 
-    public record CleanupResult(long filesDeleted, long bytesFreed, long filesKept) {
+    /** @param examples the first {@link #DRY_RUN_EXAMPLES} zombies, as paths */
+    public record CleanupResult(long filesDeleted, long bytesFreed, long filesKept, List<String> examples) {
+        public CleanupResult(long filesDeleted, long bytesFreed, long filesKept) {
+            this(filesDeleted, bytesFreed, filesKept, List.of());
+        }
     }
 
     private final Clock clock;
@@ -56,6 +60,7 @@ public class CacheCleanupService {
             return new CleanupResult(0, 0, 0);
         }
         Instant cutoff = clock.instant().minus(minAge);
+        List<String> examples = new java.util.ArrayList<>();
         long deleted = 0;
         long bytes = 0;
         long kept = 0;
@@ -67,6 +72,9 @@ public class CacheCleanupService {
             BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
             if (isZombie(file, attrs, referencedPaths, cutoff)) {
                 long size = attrs.size();
+                if (examples.size() < DRY_RUN_EXAMPLES) {
+                    examples.add(file.toString());
+                }
                 if (dryRun) {
                     if (deleted < DRY_RUN_EXAMPLES) {
                         log.info("Cache cleanup [dry-run] would delete zombie {} ({} bytes)", file, size);
@@ -83,7 +91,7 @@ public class CacheCleanupService {
                 kept++;
             }
         }
-        return new CleanupResult(deleted, bytes, kept);
+        return new CleanupResult(deleted, bytes, kept, examples);
     }
 
     /**

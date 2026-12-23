@@ -1,5 +1,5 @@
 ---
-description: "Diagnose van een Ister-mediaserver als admin: dead-lettered events bekijken, opnieuw afspelen en weggooien zonder RabbitMQ aan te raken."
+description: "Diagnose van een Ister-mediaserver als admin: dead-lettered events, waarom een bestand ontbreekt of niet speelt, node-gezondheid, effectieve configuratie en consistentierapporten."
 ---
 
 # Diagnose
@@ -194,3 +194,57 @@ Eén beperking om te onthouden: in de native image liggen een paar schakelaars v
 dat de image wordt gebouwd: alles wat bepaalt of een onderdeel überhaupt bestaat, bijvoorbeeld
 `spring.threads.virtual.enabled`. Zo'n waarde wordt getoond zoals geconfigureerd, maar hem
 tijdens het draaien wijzigen heeft geen effect.
+
+## Wat is er onvolledig in de library?
+
+`consistencyReport(check, libraryId, limit)` somt op wat een scan en metadata-fetch onvolledig
+hebben gelaten. `total` telt elke bevinding; `items` bevat de eerste `limit` (standaard 100,
+hoogstens 1000), elk met `type`, `id`, `title` en soms een `detail`. Laat `libraryId` weg om naar
+alle libraries te kijken.
+
+```graphql
+{ consistencyReport(check: ITEMS_WITHOUT_METADATA, limit: 50) { total items { type id title detail } } }
+```
+
+| Check | Vindt | Wat je eraan doet |
+| --- | --- | --- |
+| `ITEMS_WITHOUT_METADATA` | Films, series, afleveringen, albums en boeken zonder enige metadata: de fetch is nooit gelukt, of vond geen match. | Controleer de naam tegen de [naamconventies](04-libraries-and-media-layout.md), zoek een dead letter, en dan `refreshMetadata` of `republishEvent` voor die id's. |
+| `ITEMS_WITHOUT_ARTWORK` | Films, series, albums en boeken zonder één afbeelding. | Hetzelfde: een metadata-refresh haalt ook artwork op. |
+| `MEDIA_FILES_WITHOUT_STREAMS` | Film- en afleveringsbestanden waarvan de analyse nooit is afgerond; `detail` is het pad. Zo'n bestand kan niet worden afgespeeld. | `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; faalt het opnieuw, dan is het bestand waarschijnlijk beschadigd, en de dead letter zegt waarom. |
+| `DUPLICATE_TMDB_IDS` | Films of series die een TMDB-id delen met een andere in dezelfde library; `detail` noemt het id. | Twee mappen voor één titel: hernoem de mappen of voeg ze samen. (Twee films worden automatisch samengevoegd zodra de tweede wordt gematcht; wat hier overblijft is gematcht voordat dat bestond, of is een serie.) |
+
+Foto-libraries zitten niet in deze rapporten: hun inhoud is van hun eigenaren.
+
+## Wat vonden de onderhoudsjobs?
+
+`maintenanceRuns` geeft de uitkomst van de laatste run van elke onderhoudsjob per directory,
+zodat je niet in het log van de node die hem draaide hoeft te zoeken:
+
+```graphql
+{ maintenanceRuns { job directoryName nodeName ranAt dryRun affected bytes kept examples error } }
+```
+
+| Job | `affected` | `kept` |
+| --- | --- | --- |
+| `CACHE_CLEANUP` | Bestanden in de cache-directory waar geen rij naar verwijst. Met `dryRun: true` zijn ze alleen geteld; `bytes` is wat het verwijderen vrijmaakt. | Bestanden waarnaar verwezen wordt, of die te jong zijn om te beoordelen. |
+| `MISSING_FILES` | Rijen (mediabestanden, afbeeldingen, ondertitels en andere bestanden) van een library-directory waarvan het bestand niet meer op de opslag staat. | Rijen waarvan het bestand er is. |
+
+`examples` noemt tot vijftig van de betrokken paden. Zo beoordeel je de cache-opschoning voordat
+je de dry-run uitzet ([Onderhoud](07-maintenance-and-troubleshooting.md)): kijk na een nacht
+naar `affected`, `bytes` en de voorbeelden.
+
+**De controle op ontbrekende bestanden** draait wekelijks (zondag 05:00,
+`MISSING_FILES_CHECK_CRON`; `-` zet de planning uit) op de node die de directory heeft, en je
+kunt hem voor één directory starten:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  "https://node-1.example/admin/diagnostics/missing-files?directoryId=<directory-id>"
+```
+
+De aanroep komt direct terug (`{"started": true}`); de uitkomst verschijnt in `maintenanceRuns`
+zodra de controle klaar is. Hij moet naar een node die de opslag van de directory heeft, anders
+antwoordt die 400. De controle **rapporteert alleen, hij verwijdert niets**: een met de hand
+hernoemd bestand laat een rij achter die een scan niet opruimt, en wat je met zo'n rij doet
+beslis je zelf. Is de hele directory onbereikbaar (een schijf die niet gemount is), dan meldt de
+run dat als zijn `error` in plaats van elk bestand ontbrekend te noemen.

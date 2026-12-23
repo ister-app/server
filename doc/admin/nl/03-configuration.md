@@ -146,6 +146,7 @@ onderliggende properties zijn inconsistent gebonden (`…rebuild.enabled` met ee
 | `CACHE_CLEANUP_ENABLED` / `CACHE_CLEANUP_CRON` | `true` / `0 30 4 * * *` | dagelijkse zombie-sweep van cache- en tmp-mappen |
 | `CACHE_CLEANUP_DRY_RUN` | **`true`** | hij **logt** alleen totdat je dit op `false` zet — zie [Onderhoud](07-maintenance-and-troubleshooting.md) |
 | `CACHE_CLEANUP_MIN_AGE` | `24h` | verwijdert nooit bestanden jonger dan dit |
+| `MISSING_FILES_CHECK_CRON` | `0 0 5 * * SUN` | wekelijks rapport van rijen waarvan het bestand weg is (verwijdert niets); `-` zet de planning uit — zie [Diagnose](13-diagnostics.md) |
 | `app.ister.server.cache-cleanup.podcast-retention-days` | `30` | gedownloade podcastafleveringen verlopen hierna, tenzij iemand middenin een aflevering zit |
 | `app.ister.worker.podcast.auto-download-count` | `3` | nieuwste afleveringen die per feed automatisch worden gedownload |
 | `app.ister.worker.podcast.refresh-cron` | `0 10 * * * *` | feeds elk uur verversen |

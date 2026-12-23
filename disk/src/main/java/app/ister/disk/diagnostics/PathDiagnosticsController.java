@@ -5,6 +5,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -27,9 +28,26 @@ import java.util.UUID;
 public class PathDiagnosticsController {
 
     private final PathDiagnosticsService service;
+    private final MissingFilesCheck missingFilesCheck;
 
-    public PathDiagnosticsController(PathDiagnosticsService service) {
+    public PathDiagnosticsController(PathDiagnosticsService service, MissingFilesCheck missingFilesCheck) {
         this.service = service;
+        this.missingFilesCheck = missingFilesCheck;
+    }
+
+    /** Whether a check was started; false when one is running for the directory already. */
+    public record Started(boolean started) {
+    }
+
+    /**
+     * Starts the missing-files check of one library directory in the background; its outcome is
+     * the directory's {@code MISSING_FILES} entry in the GraphQL query {@code maintenanceRuns}.
+     * Must go to a node that holds the directory's storage (400 otherwise).
+     */
+    @PostMapping("/missing-files")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Started missingFiles(@RequestParam UUID directoryId) {
+        return new Started(missingFilesCheck.start(directoryId));
     }
 
     /** Either {@code mediaFileId}, or {@code path} with an optional {@code directoryId}. */
