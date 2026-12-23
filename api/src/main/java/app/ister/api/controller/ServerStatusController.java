@@ -85,7 +85,20 @@ public class ServerStatusController {
                 transcodeActivityRegistry.nodesSnapshot().stream()
                         .flatMap(node -> node.getPasses().stream()
                                 .map(pass -> ServerActivityEvent.TranscodePass.from(node.getNodeName(), pass)))
-                        .toList());
+                        .toList(),
+                transcodeActivityRegistry.historySnapshot().stream()
+                        .map(node -> ServerActivityEvent.TranscodeCapacity.from(node.getNodeName(), node.getCapacity()))
+                        .filter(java.util.Objects::nonNull)
+                        .toList(),
+                endedTranscodes(transcodeActivityRegistry));
+    }
+
+    /** The passes that ended most recently on any node, newest first. */
+    static List<ServerActivityEvent.EndedTranscodePass> endedTranscodes(TranscodeActivityRegistry registry) {
+        return registry.historySnapshot().stream()
+                .flatMap(node -> ServerActivityEvent.EndedTranscodePass.from(node).stream())
+                .sorted(java.util.Comparator.comparing(ServerActivityEvent.EndedTranscodePass::endedAt).reversed())
+                .toList();
     }
 
     /** Filters the session list to what {@code viewerId} may see and stamps each with a

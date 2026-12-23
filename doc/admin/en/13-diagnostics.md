@@ -76,3 +76,51 @@ removed or renamed and the row is a leftover.
 
 For a photo library the answer stops at the row: photos belong to their owner, and an admin gets
 no look at their content here either.
+
+## Why does this file not play, or play slowly?
+
+Two GraphQL sources show what the transcoder is doing.
+
+**The activity snapshot** (`serverActivitySnapshot`, and live through the `serverActivity`
+subscription) has three transcoder fields:
+
+| Field | What it tells you |
+| --- | --- |
+| `transcodes` | The passes that run now, on every node: file, quality, `background` (pre-transcoding) or not, the segment it began at (`startSegment`), the highest one it delivered (`lastSegment`) and how many (`segments`). |
+| `transcodeCapacity` | Per node: `fileSlotsInUse` of `fileSlots`, the number of `passThreads`, and `passesWaiting`. Waiting passes with every slot in use mean the node is full: playback has to wait for another file to finish. |
+| `endedTranscodes` | The passes that ended most recently (20 per node), newest first, with an `outcome` and a `reason`. |
+
+The outcomes: `FINISHED` is the normal end. `STOPPED` means nobody needed the output any more;
+the reason says whether the viewer left, paused too long, moved to another part of the file, or
+the pass was too far ahead. `PREEMPTED` means it made room for interactive playback. `FAILED`
+carries FFmpeg's message (a timeout, a stall, an unreadable input).
+
+**One file** is `transcodeState(mediaFileId)`, admin only:
+
+```graphql
+query {
+  transcodeState(mediaFileId: "…") {
+    nodeName localFiles sharedTmp masterPlaylist legacyTiming viewers
+    renditions { rendition seekable done segmentsAdvertised segmentsPresent segmentsShared
+                 missing { from to } activeStarts }
+    running { nodeName quality startSegment lastSegment }
+    ended { nodeName quality outcome reason endedAt }
+  }
+}
+```
+
+The file counts are those of the node that answers (`nodeName`) and, with a shared tmp store, of
+that store (`segmentsShared`). In a multi-node setup without one, ask the node the player talks
+to. How to read it:
+
+- `masterPlaylist: false` and no renditions: the file was never requested here, or its output
+  was cleaned up. Nothing is wrong yet.
+- `missing` lists the stretches a viewer would have to wait for; `activeStarts` shows whether a
+  pass is on its way to fill one. A hole with no pass and a `FAILED` entry under `ended` is the
+  failure to look at.
+- `legacyTiming` set: range passes were switched off for this file because a pass did not land
+  where it should. The file still plays, but every pass runs from the start, so seeking far
+  ahead is slow. The text is the measured mismatch.
+- `seekable: false` on every rendition without `legacyTiming`: the container or its timing does
+  not allow passes from halfway (see the transcoding settings in
+  [Configuration](03-configuration.md)).

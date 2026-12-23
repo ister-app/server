@@ -60,4 +60,38 @@ class TranscodeActivityRegistryTest {
         assertEquals(1, nodes.size());
         assertEquals("node-live", nodes.getFirst().getNodeName());
     }
+
+    @Test
+    void anIdleNodeKeepsItsCapacityAndItsEndedPasses() {
+        registry.update(snapshot("node-a", Instant.now(), pass("id-1")));
+        var ended = TranscodeActivityStatusData.EndedPass.builder().mediaFileId("id-1").outcome("STOPPED").build();
+        registry.update(new TranscodeActivityStatusData("node-a", Instant.now(), List.of(),
+                new TranscodeActivityStatusData.Capacity(2, 0, 4, 0), List.of(ended)));
+
+        assertTrue(registry.nodesSnapshot().isEmpty());
+        var history = registry.historySnapshot();
+        assertEquals(1, history.size());
+        assertEquals(2, history.getFirst().getCapacity().getFileSlots());
+        assertEquals("STOPPED", history.getFirst().getEnded().getFirst().getOutcome());
+    }
+
+    @Test
+    void aNodeWithWaitingPassesIsNotIdle() {
+        registry.update(new TranscodeActivityStatusData("node-a", Instant.now(), List.of(),
+                new TranscodeActivityStatusData.Capacity(2, 2, 4, 3), List.of()));
+
+        assertEquals(1, registry.nodesSnapshot().size());
+    }
+
+    @Test
+    void anOlderNodeWithoutCapacityLeavesNoHistoryAndASilentNodeLosesIt() {
+        registry.update(snapshot("node-old", Instant.now(), pass("id-1")));
+        registry.update(new TranscodeActivityStatusData("node-gone",
+                Instant.now().minus(TranscodeActivityRegistry.HISTORY_EXPIRY).minusSeconds(1), List.of(),
+                new TranscodeActivityStatusData.Capacity(2, 0, 4, 0), List.of()));
+
+        registry.sweep();
+
+        assertTrue(registry.historySnapshot().isEmpty());
+    }
 }

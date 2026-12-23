@@ -1,6 +1,8 @@
 package app.ister.transcoder;
 
 import app.ister.core.eventdata.TranscodeActivityStatusData;
+import app.ister.core.eventdata.TranscodeActivityStatusData.Capacity;
+import app.ister.core.eventdata.TranscodeActivityStatusData.EndedPass;
 import app.ister.core.eventdata.TranscodeActivityStatusData.TranscodePass;
 import app.ister.core.service.MessageSender;
 import app.ister.core.status.ActivitySubjects;
@@ -23,11 +25,19 @@ import java.util.Map;
  * every 30s while passes run so TranscodeActivityRegistry's sweeper (90s expiry) keeps
  * live entries. The busy->idle transition publishes one final empty list, which the
  * registry treats as removal.
+ * <p>
+ * Each publication also carries how full the transcoder is and the passes that ended most
+ * recently, with the reason they ended. Progress of a running pass alone is published every
+ * {@link #PROGRESS_MS}; an idle node repeats itself every {@link #IDLE_KEEPALIVE_MS}.
  */
 @Component
 public class TranscodeActivityPublisher {
 
     static final long KEEPALIVE_MS = 30_000;
+    /** How often an idle node repeats its capacity and its recently ended passes. */
+    static final long IDLE_KEEPALIVE_MS = 300_000;
+    /** How often the progress of running passes is published when nothing else changed. */
+    static final long PROGRESS_MS = 10_000;
     private static final int TITLE_CACHE_MAX = 100;
 
     private final HlsTranscodeService transcodeService;
@@ -44,6 +54,7 @@ public class TranscodeActivityPublisher {
     };
 
     private List<TranscodePass> lastPasses = List.of();
+    private List<Object> lastShape = List.of();
     private long lastPublishedAtMillis;
 
     public TranscodeActivityPublisher(HlsTranscodeService transcodeService, MessageSender messageSender,
@@ -66,20 +77,51 @@ public class TranscodeActivityPublisher {
                             Instant.ofEpochMilli(pass.startedAtMillis()),
                             subject == null ? null : subject.context(),
                             subject == null ? null : subject.contextType(),
-                            subject == null ? null : subject.contextId());
+                            subject == null ? null : subject.contextId(),
+                            pass.startSegment(), pass.lastSegment() < 0 ? null : pass.lastSegment(), pass.segments());
                 })
                 .toList();
+        List<EndedPass> ended = transcodeService.recentlyEndedSnapshot().stream().map(this::ended).toList();
+        HlsTranscodeService.Capacity load = transcodeService.capacity();
+        Capacity capacity = new Capacity(load.fileSlots(), load.fileSlotsInUse(), load.passThreads(), load.passesWaiting());
+        // Which passes run, what ended and how full the node is: a change there is published at once.
+        // Progress alone moves with every segment, so that is published at a slower beat.
+        List<Object> shape = List.of(passes.stream().map(TranscodeActivityPublisher::identity).toList(), ended, capacity);
         long nowMillis = System.currentTimeMillis();
-        boolean unchanged = passes.equals(lastPasses);
-        if (unchanged && passes.isEmpty()) {
-            return; // Idle, and the empty transition (if any) was already published.
-        }
-        if (unchanged && nowMillis - lastPublishedAtMillis < KEEPALIVE_MS) {
+        boolean sameShape = shape.equals(lastShape);
+        boolean unchanged = sameShape && passes.equals(lastPasses);
+        boolean idle = passes.isEmpty() && capacity.getPassesWaiting() == 0;
+        if (unchanged && idle && nowMillis - lastPublishedAtMillis < IDLE_KEEPALIVE_MS) {
+            // Idle, and the empty transition (if any) was already published. An idle node still
+            // says now and then that it is there and has room: a node that started later never
+            // saw the transition, and the registry forgets a node that stays silent.
             return;
         }
-        messageSender.sendStatus(new TranscodeActivityStatusData(nodeName, Instant.now(), passes));
+        if (unchanged && !idle && nowMillis - lastPublishedAtMillis < KEEPALIVE_MS) {
+            return;
+        }
+        if (sameShape && !unchanged && nowMillis - lastPublishedAtMillis < PROGRESS_MS) {
+            return;
+        }
+        messageSender.sendStatus(new TranscodeActivityStatusData(nodeName, Instant.now(), passes, capacity, ended));
         lastPasses = passes;
+        lastShape = shape;
         lastPublishedAtMillis = nowMillis;
+    }
+
+    /** A pass without its progress. */
+    private static List<Object> identity(TranscodePass pass) {
+        return List.of(pass.getMediaFileId(), pass.getQuality(), pass.getStartedAt(),
+                pass.getStartSegment() == null ? 0 : pass.getStartSegment());
+    }
+
+    private EndedPass ended(HlsTranscodeService.EndedPassView pass) {
+        ActivitySubjects.Subject subject = subjectFor(pass.mediaFileId());
+        return new EndedPass(pass.mediaFileId(), subject == null ? null : subject.title(),
+                qualityOf(pass.generationKey(), pass.mediaFileId()), pass.background(), pass.startSegment(),
+                pass.firstSegment() < 0 ? null : pass.firstSegment(), pass.lastSegment() < 0 ? null : pass.lastSegment(),
+                pass.segments(), Instant.ofEpochMilli(pass.startedAtMillis()), Instant.ofEpochMilli(pass.endedAtMillis()),
+                pass.outcome().name(), pass.reason());
     }
 
     /** The pass's slice of the generation key: "{mediaFileId}_video_720p" -> "video_720p". */

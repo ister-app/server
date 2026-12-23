@@ -22,7 +22,19 @@ public record ServerActivityEvent(
         List<QueueStat> queueStats,
         EventFailure failure,
         List<TranscodePass> transcodes,
-        NodeInfo nodeInfo) {
+        NodeInfo nodeInfo,
+        TranscodeCapacity transcodeCapacity,
+        List<EndedTranscodePass> endedTranscodes) {
+
+    /** An event without the transcoder's capacity and ended passes. */
+    @SuppressWarnings("java:S107") // one parameter per field of the GraphQL type
+    public ServerActivityEvent(ServerActivityEventType type, String nodeName, String timestamp,
+                               List<ProcessingItem> processing, Long processedCount, Long failedCount,
+                               List<QueueStat> queueStats, EventFailure failure, List<TranscodePass> transcodes,
+                               NodeInfo nodeInfo) {
+        this(type, nodeName, timestamp, processing, processedCount, failedCount, queueStats, failure, transcodes,
+                nodeInfo, null, null);
+    }
 
     public enum ServerActivityEventType {NODE_ACTIVITY, QUEUE_STATS, FAILURE, TRANSCODE_ACTIVITY}
 
@@ -87,11 +99,59 @@ public record ServerActivityEvent(
 
     public record TranscodePass(String nodeName, String mediaFileId, String title, String quality,
                                 boolean background, String startedAt, String context, String contextType,
-                                String contextId) {
+                                String contextId, Integer startSegment, Integer lastSegment, Integer segments) {
+
+        @SuppressWarnings("java:S107") // one field per column of the activity screen
+        public TranscodePass(String nodeName, String mediaFileId, String title, String quality,
+                             boolean background, String startedAt, String context, String contextType,
+                             String contextId) {
+            this(nodeName, mediaFileId, title, quality, background, startedAt, context, contextType, contextId,
+                    null, null, null);
+        }
+
         public static TranscodePass from(String nodeName, TranscodeActivityStatusData.TranscodePass pass) {
             return new TranscodePass(nodeName, pass.getMediaFileId(), pass.getTitle(), pass.getQuality(),
                     pass.isBackground(), String.valueOf(pass.getStartedAt()), pass.getContext(),
-                    pass.getContextType(), pass.getContextId());
+                    pass.getContextType(), pass.getContextId(), pass.getStartSegment(), pass.getLastSegment(),
+                    pass.getSegments());
+        }
+    }
+
+    /** File slots and pass threads of a node's transcoder; null from a node that does not report them. */
+    public record TranscodeCapacity(String nodeName, int fileSlots, int fileSlotsInUse, int passThreads,
+                                    int passesWaiting) {
+        public static TranscodeCapacity from(String nodeName, TranscodeActivityStatusData.Capacity capacity) {
+            return capacity == null ? null : new TranscodeCapacity(nodeName, capacity.getFileSlots(),
+                    capacity.getFileSlotsInUse(), capacity.getPassThreads(), capacity.getPassesWaiting());
+        }
+    }
+
+    public enum TranscodeEndOutcome {FINISHED, STOPPED, PREEMPTED, FAILED}
+
+    /** A transcode pass that is over, and why. */
+    public record EndedTranscodePass(String nodeName, String mediaFileId, String title, String quality,
+                                     boolean background, Integer startSegment, Integer firstSegment,
+                                     Integer lastSegment, Integer segments, String startedAt, String endedAt,
+                                     TranscodeEndOutcome outcome, String reason) {
+        public static EndedTranscodePass from(String nodeName, TranscodeActivityStatusData.EndedPass pass) {
+            return new EndedTranscodePass(nodeName, pass.getMediaFileId(), pass.getTitle(), pass.getQuality(),
+                    pass.isBackground(), pass.getStartSegment(), pass.getFirstSegment(), pass.getLastSegment(),
+                    pass.getSegments(), String.valueOf(pass.getStartedAt()), String.valueOf(pass.getEndedAt()),
+                    outcome(pass.getOutcome()), pass.getReason());
+        }
+
+        /** A newer node may know an outcome this one does not: it is still a pass that did not finish. */
+        private static TranscodeEndOutcome outcome(String name) {
+            try {
+                return name == null ? TranscodeEndOutcome.FINISHED : TranscodeEndOutcome.valueOf(name);
+            } catch (IllegalArgumentException _) {
+                return TranscodeEndOutcome.STOPPED;
+            }
+        }
+
+        public static List<EndedTranscodePass> from(TranscodeActivityStatusData data) {
+            return data.getEnded() == null ? List.of()
+                    : data.getEnded().stream().map(pass -> from(data.getNodeName(), pass)).toList();
         }
     }
 
@@ -99,23 +159,25 @@ public record ServerActivityEvent(
         return new ServerActivityEvent(ServerActivityEventType.NODE_ACTIVITY, data.getNodeName(),
                 String.valueOf(data.getTimestamp()),
                 data.getProcessing().stream().map(ProcessingItem::from).toList(),
-                data.getProcessedCount(), data.getFailedCount(), null, null, null, NodeInfo.from(data.getFacts()));
+                data.getProcessedCount(), data.getFailedCount(), null, null, null, NodeInfo.from(data.getFacts()), null, null);
     }
 
     public static ServerActivityEvent from(QueueStatsStatusData data) {
         return new ServerActivityEvent(ServerActivityEventType.QUEUE_STATS, data.getNodeName(),
                 String.valueOf(data.getTimestamp()), null, null, null,
-                data.getStats().stream().map(QueueStat::from).toList(), null, null, null);
+                data.getStats().stream().map(QueueStat::from).toList(), null, null, null, null, null);
     }
 
     public static ServerActivityEvent from(EventFailureStatusData data) {
         return new ServerActivityEvent(ServerActivityEventType.FAILURE, data.getNodeName(),
-                String.valueOf(data.getTimestamp()), null, null, null, null, EventFailure.from(data), null, null);
+                String.valueOf(data.getTimestamp()), null, null, null, null, EventFailure.from(data), null, null, null, null);
     }
 
     public static ServerActivityEvent from(TranscodeActivityStatusData data) {
         return new ServerActivityEvent(ServerActivityEventType.TRANSCODE_ACTIVITY, data.getNodeName(),
                 String.valueOf(data.getTimestamp()), null, null, null, null, null,
-                data.getPasses().stream().map(pass -> TranscodePass.from(data.getNodeName(), pass)).toList(), null);
+                data.getPasses().stream().map(pass -> TranscodePass.from(data.getNodeName(), pass)).toList(), null,
+                TranscodeCapacity.from(data.getNodeName(), data.getCapacity()),
+                data.getEnded() == null ? null : EndedTranscodePass.from(data));
     }
 }

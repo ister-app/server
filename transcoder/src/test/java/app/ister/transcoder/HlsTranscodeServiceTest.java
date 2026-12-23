@@ -37,6 +37,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.awaitility.Awaitility.await;
@@ -544,6 +545,82 @@ class HlsTranscodeServiceTest {
         service.ensurePassStarted(key, () -> { throw new AssertionError("Should not be called"); });
 
         assertSame(running, activeGenerations().get(key));
+    }
+
+    // ========== ended passes & capacity ==========
+
+    @Test
+    void aPassThatRanToItsEndIsRememberedAsFinished() {
+        service.ensurePassStarted("file-a_video_720p@12", () -> { });
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> !service.recentlyEndedSnapshot().isEmpty());
+        HlsTranscodeService.EndedPassView ended = service.recentlyEndedSnapshot().getFirst();
+        assertEquals("file-a", ended.mediaFileId());
+        assertEquals(12, ended.startSegment());
+        assertEquals(HlsTranscodeService.EndOutcome.FINISHED, ended.outcome());
+        assertNull(ended.reason());
+        assertEquals(-1, ended.lastSegment(), "it delivered nothing");
+        assertTrue(ended.endedAtMillis() >= ended.startedAtMillis());
+    }
+
+    @Test
+    void aFailedPassIsRememberedWithItsMessageAndNewestComesFirst() {
+        service.ensurePassStarted("file-a_video_720p", () -> { });
+        await().atMost(Duration.ofSeconds(5)).until(() -> service.recentlyEndedSnapshot().size() == 1);
+        service.ensurePassStarted("file-b_audio_0_192k", () -> { throw new IllegalStateException("FFmpeg timed out"); });
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> service.recentlyEndedSnapshot().size() == 2);
+        HlsTranscodeService.EndedPassView newest = service.recentlyEndedSnapshot().getFirst();
+        assertEquals("file-b", newest.mediaFileId());
+        assertEquals(HlsTranscodeService.EndOutcome.FAILED, newest.outcome());
+        assertEquals("FFmpeg timed out", newest.reason());
+    }
+
+    @Test
+    void onlyTheLastEndedPassesAreKept() {
+        for (int i = 0; i < HlsTranscodeService.ENDED_CAPACITY + 5; i++) {
+            int n = i;
+            service.ensurePassStarted("file-" + n + "_video_720p", () -> { });
+            await().atMost(Duration.ofSeconds(5)).until(() -> service.recentlyEndedSnapshot().stream()
+                    .anyMatch(pass -> pass.mediaFileId().equals("file-" + n)));
+        }
+
+        assertEquals(HlsTranscodeService.ENDED_CAPACITY, service.recentlyEndedSnapshot().size());
+    }
+
+    @Test
+    void capacityCountsRunningAndWaitingPasses() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        service.ensurePassStarted("file-a_video_720p", () -> {
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        HlsTranscodeService.Capacity busy = service.capacity();
+        assertEquals(2, busy.fileSlots());
+        assertEquals(1, busy.fileSlotsInUse());
+        assertEquals(4, busy.passThreads());
+        assertEquals(1, busy.passesRunning());
+        assertEquals(0, busy.passesWaiting());
+        HlsTranscodeService.RunningPassView running = service.runningPassesSnapshot().getFirst();
+        assertEquals(0, running.startSegment());
+        assertEquals(-1, running.lastSegment());
+
+        release.countDown();
+        await().atMost(Duration.ofSeconds(5)).until(() -> service.capacity().fileSlotsInUse() == 0);
+    }
+
+    @Test
+    void startSegmentComesFromThePassKey() {
+        assertEquals(0, HlsTranscodeService.startSegmentOf("id_video_720p"));
+        assertEquals(37, HlsTranscodeService.startSegmentOf("id_video_720p@37"));
+        assertEquals(0, HlsTranscodeService.startSegmentOf("id_video_720p@x"));
     }
 
     // ========== background niceness ==========

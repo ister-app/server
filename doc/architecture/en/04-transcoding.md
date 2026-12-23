@@ -319,6 +319,35 @@ Two separate sweeps clean the transcode cache, steered by different properties:
   the shared `app.ister.server.cache-cleanup.dry-run` flag (default `true` — it only logs until
   switched off).
 
+## Seeing what the passes do
+
+Three things make the transcoder visible without reading logs:
+
+- **Progress and capacity on the status exchange.** `TranscodeActivityPublisher` publishes, next
+  to which passes run, each pass's start segment, highest delivered segment and segment count,
+  the node's capacity (`HlsTranscodeService.capacity()`: file slots and pass threads in use, and
+  the passes waiting for either) and its recently ended passes. A change in which passes run,
+  what ended or the capacity is published at once; progress alone every 10 s; an idle node
+  repeats itself every 5 minutes, so a node that started later still learns it is there.
+- **Why a pass ended.** `runPass` is the one place every pass ends, and it records an
+  `EndedPassView` there: `FINISHED` (the end of the file, of its range, or a segment that was
+  already there), `STOPPED` (the reason from `ViewerDemand` or the abandon rule), `PREEMPTED`, or
+  `FAILED` with FFmpeg's message. The pass loop (`PassWatch`) reports into the bookkeeping of the
+  pass on its own thread through a `ThreadLocal`. A node keeps its last 20; a background pass
+  that was dropped before it ran (no budget) is not among them. `TranscodeActivityRegistry`
+  keeps each node's capacity and ended passes apart from the running ones, because an idle node
+  drops out of the latter.
+- **The files of one media file.** The admin query `transcodeState(mediaFileId)`
+  (`TranscodeStateService`) reads the answering node's tmp directory and the shared tmp store:
+  per rendition the seek tag, the done marker, segments advertised against present, the holes,
+  and the start segments of the passes queued or running there; plus the `legacy_timing` marker
+  with its reason and the number of viewers. It writes nothing and starts nothing. The passes in
+  its answer (`running`, `ended`) come from the registry and so cover every node.
+
+The new fields ride on the existing `TranscodeActivityStatusData`, not on a new message type: a
+status type an older node does not know has no handler there and would dead-letter on its status
+queue during a rolling upgrade, while an unknown field is simply ignored.
+
 ## Multi-node
 
 Transcode queues are directory-scoped (`TranscoderQueueNamingConfig` over `DirectoryQueueNames`,

@@ -252,6 +252,24 @@ public class HlsTranscodeService {
         final boolean background;
         final long startedAtMillis;
         private Thread thread;
+        /** What the pass delivered so far; written by its own thread, read by the status publisher. */
+        private volatile int firstSegment = -1;
+        private volatile int lastSegment = -1;
+        private volatile int segments;
+        /** Set by the pass itself when it stops before the end of the file, and why. */
+        private volatile EndOutcome notedOutcome;
+        private volatile String notedReason;
+
+        void progress(PassWorkDir work) {
+            firstSegment = work.firstPromoted();
+            lastSegment = work.highestPromoted();
+            segments = work.promotedCount();
+        }
+
+        void note(EndOutcome outcome, String reason) {
+            notedOutcome = outcome;
+            notedReason = reason;
+        }
 
         RunningPass(String generationKey, String mediaFileId, boolean background, long startedAtMillis) {
             this.generationKey = generationKey;
@@ -286,18 +304,92 @@ public class HlsTranscodeService {
     /** Passes currently executing on a pool thread, by generation key. */
     private final ConcurrentHashMap<String, RunningPass> runningPasses = new ConcurrentHashMap<>();
 
-    /** Immutable view of one running pass, for status publication (see TranscodeActivityPublisher). */
-    public record RunningPassView(String generationKey, String mediaFileId, boolean background,
-                                  long startedAtMillis) {
+    /** The pass the current pool thread is executing; lets the pass loop report into its bookkeeping. */
+    private final ThreadLocal<RunningPass> currentPass = new ThreadLocal<>();
+
+    /** How a pass came to its end. */
+    public enum EndOutcome {
+        /** It wrote what it was asked for: to the end of the file, of its range, or up to a segment that was there. */
+        FINISHED,
+        /** It was stopped because nobody needed its output any more. */
+        STOPPED,
+        /** It was interrupted to make room for other work. */
+        PREEMPTED,
+        /** FFmpeg failed, stalled or ran out of time. */
+        FAILED
     }
+
+    /**
+     * Immutable view of one running pass, for status publication (see TranscodeActivityPublisher).
+     *
+     * @param startSegment the segment it was asked to begin at
+     * @param lastSegment  the highest segment it delivered so far, -1 before its first
+     * @param segments     how many it delivered so far
+     */
+    public record RunningPassView(String generationKey, String mediaFileId, boolean background,
+                                  long startedAtMillis, int startSegment, int lastSegment, int segments) {
+    }
+
+    /** A pass that is over; {@code firstSegment}/{@code lastSegment} are -1 when it delivered nothing. */
+    public record EndedPassView(String generationKey, String mediaFileId, boolean background, long startedAtMillis,
+                                long endedAtMillis, int startSegment, int firstSegment, int lastSegment, int segments,
+                                EndOutcome outcome, String reason) {
+    }
+
+    /** File slots and pass threads: in use against available, plus the passes waiting for either. */
+    public record Capacity(int fileSlots, int fileSlotsInUse, int passThreads, int passesRunning, int passesWaiting) {
+    }
+
+    /** How many ended passes are remembered; they are for "what just happened", the log has the rest. */
+    static final int ENDED_CAPACITY = 20;
+
+    private final java.util.ArrayDeque<EndedPassView> recentlyEnded = new java.util.ArrayDeque<>();
 
     /** The passes currently executing, oldest first. */
     public List<RunningPassView> runningPassesSnapshot() {
         return runningPasses.values().stream()
                 .map(pass -> new RunningPassView(pass.generationKey, pass.mediaFileId, pass.background,
-                        pass.startedAtMillis))
+                        pass.startedAtMillis, startSegmentOf(pass.generationKey), pass.lastSegment, pass.segments))
                 .sorted(Comparator.comparingLong(RunningPassView::startedAtMillis))
                 .toList();
+    }
+
+    /** The passes that ended most recently, newest first. Passes that were dropped before they ran are not in it. */
+    public List<EndedPassView> recentlyEndedSnapshot() {
+        synchronized (recentlyEnded) {
+            return List.copyOf(recentlyEnded);
+        }
+    }
+
+    public Capacity capacity() {
+        int running = runningPasses.size();
+        int asked = (int) activeGenerations.values().stream().filter(future -> !future.isDone()).count();
+        return new Capacity(maxConcurrentFiles,
+                concurrentFileSlots == null ? 0 : Math.max(0, maxConcurrentFiles - concurrentFileSlots.availablePermits()),
+                maxConcurrentPasses, running, Math.max(0, asked - running));
+    }
+
+    /** {@code <rendition>@<startSegment>} to the start segment; a pass without one begins at zero. */
+    static int startSegmentOf(String passKey) {
+        int at = passKey.indexOf(RANGE_SEPARATOR);
+        if (at < 0) return 0;
+        try {
+            return Integer.parseInt(passKey.substring(at + 1));
+        } catch (NumberFormatException _) {
+            return 0;
+        }
+    }
+
+    private void rememberEnded(RunningPass pass, EndOutcome outcome, String reason) {
+        EndedPassView ended = new EndedPassView(pass.generationKey, pass.mediaFileId, pass.background,
+                pass.startedAtMillis, System.currentTimeMillis(), startSegmentOf(pass.generationKey),
+                pass.firstSegment, pass.lastSegment, pass.segments, outcome, reason);
+        synchronized (recentlyEnded) {
+            recentlyEnded.addFirst(ended);
+            while (recentlyEnded.size() > ENDED_CAPACITY) {
+                recentlyEnded.removeLast();
+            }
+        }
     }
 
     @PostConstruct
@@ -548,21 +640,36 @@ public class HlsTranscodeService {
         RunningPass runningPass = new RunningPass(generationKey, mediaFileId, background, System.currentTimeMillis());
         runningPass.setThread(Thread.currentThread());
         runningPasses.put(generationKey, runningPass);
+        currentPass.set(runningPass);
+        EndOutcome outcome = EndOutcome.FINISHED;
+        String reason = null;
         try {
             passStarter.run();
             forgetUnlessRenditionDone(generationKey, future);
             future.complete(null);
+            if (runningPass.notedOutcome != null) {
+                outcome = runningPass.notedOutcome;
+                reason = runningPass.notedReason;
+            }
         } catch (Exception t) {
             if (preemptedKeys.remove(generationKey)) {
                 // Preempted, not failed: forget the pass so a later event can restart it.
                 activeGenerations.remove(generationKey);
                 log.info("Pass {} preempted", generationKey);
-            } else if (t instanceof PassTimingException) {
-                // The file switched to from-zero passes; the retry must not find a failure here.
-                activeGenerations.remove(generationKey);
+                outcome = EndOutcome.PREEMPTED;
+                reason = "interrupted to make room for other work on this file or for interactive playback";
+            } else {
+                outcome = EndOutcome.FAILED;
+                reason = t.getMessage() == null ? t.toString() : t.getMessage();
+                if (t instanceof PassTimingException) {
+                    // The file switched to from-zero passes; the retry must not find a failure here.
+                    activeGenerations.remove(generationKey);
+                }
             }
             future.completeExceptionally(t);
         } finally {
+            currentPass.remove();
+            rememberEnded(runningPass, outcome, reason);
             runningPass.clearThread();
             Thread.interrupted(); // clear a leaked preemption interrupt before the pool thread is reused
             runningPasses.remove(generationKey);
@@ -1159,7 +1266,7 @@ public class HlsTranscodeService {
     }
 
     /** How many segments the rendition's playlist promises, or -1 when it has no playlist (yet). */
-    private int advertisedSegments(Path cacheDir, String segmentPrefix) {
+    int advertisedSegments(Path cacheDir, String segmentPrefix) {
         String playlistName = playlistNameFor(segmentPrefix);
         if (playlistName == null) return -1;
         Path playlist = cacheDir.resolve(playlistName);
@@ -1384,6 +1491,7 @@ public class HlsTranscodeService {
         /** FFmpeg ended by itself: deliver what it left. */
         void finished() throws IOException {
             run.work().promoteAll();
+            report(null, null);
             if (!verified) verify();
         }
 
@@ -1396,16 +1504,19 @@ public class HlsTranscodeService {
          */
         boolean stillNeeded() throws IOException {
             boolean more = run.work().promoteClosed();
+            report(null, null);
             if (!verified && run.work().firstPromoted() >= 0) {
                 verify();
                 verified = true;
             }
             if (!more) {
+                report(EndOutcome.FINISHED, "reached a segment that was already there, or the end of its range");
                 return false;
             }
             String reason = abandoned.get();
             if (reason != null) {
                 log.info("Stopping {}: {}", run.what(), reason);
+                report(EndOutcome.STOPPED, reason);
                 return false;
             }
             long now = System.currentTimeMillis();
@@ -1417,6 +1528,14 @@ public class HlsTranscodeService {
                         "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + run.what());
             }
             return true;
+        }
+
+        /** Progress, and when the pass stops itself the reason, into the bookkeeping of the pass on this thread. */
+        private void report(EndOutcome outcome, String reason) {
+            RunningPass pass = currentPass.get();
+            if (pass == null) return;
+            pass.progress(run.work());
+            if (outcome != null) pass.note(outcome, reason);
         }
 
         /**

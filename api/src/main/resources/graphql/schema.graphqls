@@ -36,6 +36,12 @@ type Query {
     """
     deadLetters(limit: Int): [DeadLetter!]!
     """
+    Admin only. The HLS output of one media file: per rendition the segments that are there against
+    the ones its playlist lists, as the answering node (nodeName) and the shared tmp store have
+    them, plus the passes of every node that run for the file or ended recently.
+    """
+    transcodeState(mediaFileId: ID!): TranscodeState!
+    """
     Name, url and OIDC discovery url of this server, readable without a token (a player needs
     them to start the login). The node list is only filled for an authenticated user; anonymous
     callers get an empty list.
@@ -688,6 +694,10 @@ type ServerActivityEvent {
     transcodes: [TranscodePass!]
     "What the node reports about itself (NODE_ACTIVITY): host, uptime, directories with disk space, helper set-up. Null from nodes older than 3.5."
     nodeInfo: NodeInfo
+    "How full the node's transcoder is (TRANSCODE_ACTIVITY); null from a node that does not report it."
+    transcodeCapacity: TranscodeCapacity
+    "The node's most recently ended transcode passes (TRANSCODE_ACTIVITY), newest first; replaces the node's previous list."
+    endedTranscodes: [EndedTranscodePass!]
 }
 
 type ProcessingItem {
@@ -761,6 +771,100 @@ type TranscodePass {
     context: String
     contextType: String
     contextId: ID
+    "The segment the pass was asked to begin at; 0 for a pass from the start of the file. Null from an older node."
+    startSegment: Int
+    "The highest segment the pass delivered so far; null before its first."
+    lastSegment: Int
+    "How many segments the pass delivered so far."
+    segments: Int
+}
+
+"How full one node's transcoder is."
+type TranscodeCapacity {
+    nodeName: String!
+    "Files that may be transcoded at the same time (max-concurrent-files)."
+    fileSlots: Int!
+    fileSlotsInUse: Int!
+    "FFmpeg passes that may run at the same time."
+    passThreads: Int!
+    "Passes that were asked for and wait for a file slot or a thread."
+    passesWaiting: Int!
+}
+
+enum TranscodeEndOutcome {
+    "It wrote what it was asked for: to the end of the file, of its range, or up to a segment that was already there."
+    FINISHED
+    "It was stopped because nobody needed its output any more; reason says why."
+    STOPPED
+    "It was interrupted to make room for other work."
+    PREEMPTED
+    "FFmpeg failed, stalled or ran out of time; reason has the message."
+    FAILED
+}
+
+"A transcode pass that is over. Each node remembers its last 20; passes that were dropped before they ran are not among them."
+type EndedTranscodePass {
+    nodeName: String!
+    mediaFileId: ID!
+    title: String
+    quality: String!
+    background: Boolean!
+    startSegment: Int
+    "The first and the highest segment it delivered; null when it delivered none."
+    firstSegment: Int
+    lastSegment: Int
+    segments: Int
+    startedAt: String!
+    endedAt: String!
+    outcome: TranscodeEndOutcome!
+    "What stopped it, in words; null when it simply ran to its end."
+    reason: String
+}
+
+type TranscodeState {
+    mediaFileId: ID!
+    "The node whose tmp directory the file counts below come from."
+    nodeName: String!
+    "This node has a tmp directory for the file."
+    localFiles: Boolean!
+    "A shared tmp store is configured."
+    sharedTmp: Boolean!
+    "The master playlist is on this node."
+    masterPlaylist: Boolean!
+    "Why range passes were switched off for this file (its passes run from zero only); null when they were not."
+    legacyTiming: String
+    "Playback sessions, on any node, that have the file open."
+    viewers: Int!
+    renditions: [TranscodeRendition!]!
+    "The passes of any node that run for this file now."
+    running: [TranscodePass!]!
+    "The passes of any node that ended for this file recently, newest first."
+    ended: [EndedTranscodePass!]!
+}
+
+type TranscodeRendition {
+    "E.g. video_720p or audio_1_192k."
+    rendition: String!
+    "A pass may begin at any segment of this rendition."
+    seekable: Boolean!
+    "The done marker is there: every segment the playlist lists exists."
+    done: Boolean!
+    "How many segments the playlist lists; null when this node has no playlist for it."
+    segmentsAdvertised: Int
+    "How many segments are in this node's tmp directory."
+    segmentsPresent: Int!
+    "How many segments are in the shared tmp store; null without one."
+    segmentsShared: Int
+    "The holes among the advertised segments on this node (the first 20)."
+    missing: [SegmentRange!]!
+    "The start segments of the passes that are queued or running on this node."
+    activeStarts: [Int!]!
+}
+
+"A stretch of segments, both ends included."
+type SegmentRange {
+    from: Int!
+    to: Int!
 }
 
 type QueueStat {
@@ -853,6 +957,10 @@ type ServerActivitySnapshot {
     nowPlaying: [PlaybackSession!]!
     "Currently running FFmpeg transcode passes across all nodes."
     transcodes: [TranscodePass!]!
+    "Per node that reported it, how full its transcoder is."
+    transcodeCapacity: [TranscodeCapacity!]!
+    "The transcode passes that ended most recently on any node, newest first."
+    endedTranscodes: [EndedTranscodePass!]!
 }
 
 enum SortingEnum {

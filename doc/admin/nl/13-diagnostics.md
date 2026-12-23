@@ -66,7 +66,7 @@ Zo lees je het antwoord:
 | Veld | Wat het je vertelt |
 | --- | --- |
 | `file` | Of het bestand op de opslag staat, de grootte en de wijzigingstijd. Ontbreekt als `storageChecked` `false` is: deze node heeft de directory niet. Vraag het dan aan `servingNodeUrl`. |
-| `scan.outcome` | `PICKED_UP`: een scan pakt het bestand op, `scan.scanners` zegt welke scanner en `scan.recognition` wat er uit het pad is gelezen (titel, jaar, seizoen, aflevering, artiest, …). `FOLDER_NOT_SCANNED`: de scan stopt bij de map in `scan.prunedAt`, meestal omdat de naam niet in de indeling uit [Naamgevingsconventies](08-naming-conventions.md) past (een showmap zonder jaar, een puntmap). `UNSUPPORTED_FILE`: geen scanner van dit library-type neemt dit soort bestand hier. `GAME_TREE_FILE`: een bestand binnen een PS3- of Steam-game, dat geen eigen rij heeft. Voor een map: `FOLDER_SCANNED` of `FOLDER_NOT_SCANNED`. |
+| `scan.outcome` | `PICKED_UP`: een scan pakt het bestand op, `scan.scanners` zegt welke scanner en `scan.recognition` wat er uit het pad is gelezen (titel, jaar, seizoen, aflevering, artiest, …). `FOLDER_NOT_SCANNED`: de scan stopt bij de map in `scan.prunedAt`, meestal omdat de naam niet in de indeling uit [Naamconventies](08-naming-conventions.md) past (een showmap zonder jaar, een puntmap). `UNSUPPORTED_FILE`: geen scanner van dit library-type neemt dit soort bestand hier. `GAME_TREE_FILE`: een bestand binnen een PS3- of Steam-game, dat geen eigen rij heeft. Voor een map: `FOLDER_SCANNED` of `FOLDER_NOT_SCANNED`. |
 | `rows` | Wat de database voor het pad heeft: de media file (met het aantal streams: `0` betekent dat hij nooit is geanalyseerd), een afbeelding, een ondertitel of NFO, een foto, of een game in mapvorm. Ontbreekt helemaal: geen scan heeft het bestand geregistreerd. |
 | `item` | De film, aflevering, track, het boek, het hoofdstuk, de podcastaflevering of de game waar het bestand bij hoort, met één `metadata`-regel per taal en het aantal `images` per type. Een lege `metadata`-lijst betekent dat het ophalen van metadata nooit is gelukt. |
 | `deadLetters` | Mislukte events die dit pad of een van de id's hierboven noemen (hooguit 20, uit de eerste 1000 van de queue). |
@@ -78,3 +78,52 @@ betekent dat het ophalen is mislukt; de fout staat in de dead letter. `file.exis
 
 Voor een fotolibrary stopt het antwoord bij de rij: foto's zijn van hun eigenaar, en ook hier
 krijgt een admin de inhoud niet te zien.
+
+## Waarom speelt dit bestand niet, of traag?
+
+Twee GraphQL-bronnen laten zien wat de transcoder doet.
+
+**De activiteitensnapshot** (`serverActivitySnapshot`, en live via de subscription
+`serverActivity`) heeft drie transcoder-velden:
+
+| Veld | Wat het je vertelt |
+| --- | --- |
+| `transcodes` | De passes die nu draaien, op elke node: bestand, kwaliteit, `background` (pre-transcoding) of niet, het segment waar hij begon (`startSegment`), het hoogste dat hij afleverde (`lastSegment`) en hoeveel (`segments`). |
+| `transcodeCapacity` | Per node: `fileSlotsInUse` van `fileSlots`, het aantal `passThreads`, en `passesWaiting`. Wachtende passes terwijl elk slot bezet is betekent dat de node vol zit: afspelen moet wachten tot een ander bestand klaar is. |
+| `endedTranscodes` | De passes die het laatst eindigden (20 per node), nieuwste eerst, met een `outcome` en een `reason`. |
+
+De uitkomsten: `FINISHED` is het normale einde. `STOPPED` betekent dat niemand de uitvoer meer
+nodig had; de reden zegt of de kijker wegging, te lang pauzeerde, naar een ander deel van het
+bestand ging, of dat de pass te ver vooruit liep. `PREEMPTED` betekent dat hij plaatsmaakte voor
+interactief afspelen. `FAILED` draagt de melding van FFmpeg (een timeout, een stilstand, een
+onleesbare invoer).
+
+**Eén bestand** is `transcodeState(mediaFileId)`, alleen voor admins:
+
+```graphql
+query {
+  transcodeState(mediaFileId: "…") {
+    nodeName localFiles sharedTmp masterPlaylist legacyTiming viewers
+    renditions { rendition seekable done segmentsAdvertised segmentsPresent segmentsShared
+                 missing { from to } activeStarts }
+    running { nodeName quality startSegment lastSegment }
+    ended { nodeName quality outcome reason endedAt }
+  }
+}
+```
+
+De bestandstellingen zijn die van de node die antwoordt (`nodeName`) en, met een gedeelde
+tmp-store, van die store (`segmentsShared`). In een multi-node-opstelling zonder zo'n store
+vraag je het aan de node waar de player mee praat. Zo lees je het:
+
+- `masterPlaylist: false` en geen renditions: het bestand is hier nooit opgevraagd, of de
+  uitvoer is opgeruimd. Er is nog niets mis.
+- `missing` somt de stukken op waar een kijker op zou moeten wachten; `activeStarts` laat zien
+  of er een pass onderweg is om er een te vullen. Een gat zonder pass en een `FAILED`-regel
+  onder `ended` is de fout om naar te kijken.
+- `legacyTiming` gevuld: range-passes zijn voor dit bestand uitgezet omdat een pass niet
+  uitkwam waar hij moest. Het bestand speelt nog, maar elke pass loopt vanaf het begin, dus ver
+  vooruit spoelen is traag. De tekst is de gemeten afwijking.
+- `seekable: false` op elke rendition zonder `legacyTiming`: de container of zijn timing staat
+  geen passes vanaf halverwege toe (zie de transcoding-instellingen in
+  [Configuratie](03-configuration.md)).

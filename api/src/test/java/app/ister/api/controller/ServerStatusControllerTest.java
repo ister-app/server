@@ -192,8 +192,25 @@ class ServerStatusControllerTest {
                 List.of(new TranscodeActivityStatusData.TranscodePass(
                         "id-1", "movie.mkv", "video_720p", false, Instant.now()))));
 
+        transcodeActivityRegistry.update(new TranscodeActivityStatusData("node-b", Instant.now(), List.of(),
+                new TranscodeActivityStatusData.Capacity(2, 0, 4, 0),
+                List.of(TranscodeActivityStatusData.EndedPass.builder().mediaFileId("id-9").quality("video_720p")
+                                .startedAt(Instant.parse("2026-12-23T10:00:00Z")).endedAt(Instant.parse("2026-12-23T10:05:00Z"))
+                                .outcome("STOPPED").reason("its viewer left").build(),
+                        TranscodeActivityStatusData.EndedPass.builder().mediaFileId("id-8").quality("video_720p")
+                                .startedAt(Instant.parse("2026-12-23T09:00:00Z")).endedAt(Instant.parse("2026-12-23T10:06:00Z"))
+                                .outcome("SOMETHING_NEWER").build())));
+
         ServerActivitySnapshot snapshot = controller.serverActivitySnapshot(authentication);
 
+        assertEquals(1, snapshot.transcodeCapacity().size(), "node-a predates capacity reporting");
+        assertEquals("node-b", snapshot.transcodeCapacity().getFirst().nodeName());
+        assertEquals(2, snapshot.transcodeCapacity().getFirst().fileSlots());
+        assertEquals(List.of("id-8", "id-9"), snapshot.endedTranscodes().stream()
+                .map(ServerActivityEvent.EndedTranscodePass::mediaFileId).toList(), "newest first");
+        assertEquals(ServerActivityEvent.TranscodeEndOutcome.STOPPED, snapshot.endedTranscodes().getFirst().outcome(),
+                "an outcome this node does not know is still a pass that did not finish");
+        assertEquals("its viewer left", snapshot.endedTranscodes().get(1).reason());
         assertEquals(1, snapshot.nodes().size());
         assertEquals(1, snapshot.queueStats().size());
         assertEquals(1, snapshot.recentFailures().size());

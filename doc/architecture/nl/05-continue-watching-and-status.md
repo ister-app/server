@@ -95,7 +95,8 @@ SKIP_TO_ITEM / QUEUE_CHANGED / STOP, plus STOP_FOLLOW en SET_REPEAT — zie `Pla
 Het `status/`-pakket is inmiddels breder dan deze registries: `DevicePresenceRegistry` +
 `DeviceCommandService` houden geregistreerde apparaten bij en routeren `deviceCommands` ernaartoe;
 `FollowerRegistry` + `FollowerStatusService` houden bij wie met een sessie meeluistert; en
-`TranscodeActivityRegistry` voedt live transcode-voortgang in `serverActivity`. De mechaniek van
+`TranscodeActivityRegistry` voedt live transcode-voortgang, de capaciteit van de transcoder per
+node en de onlangs beëindigde passes in `serverActivity` ([hoofdstuk 4](04-transcoding.md)). De mechaniek van
 apparaten en meeluisteren staat in [hoofdstuk 9](09-personal-library-and-devices.md).
 
 Twee invarianten voordat je aan deze code komt:

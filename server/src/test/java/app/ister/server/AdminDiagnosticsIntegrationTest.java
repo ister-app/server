@@ -148,6 +148,28 @@ class AdminDiagnosticsIntegrationTest {
         assertEquals(401, status("/admin/diagnostics/path?path=" + encode(stored) + "&token=x", false));
     }
 
+    @Test
+    void transcodeStateAnswersForAFileThatWasNeverPlayedAndTheSnapshotCarriesTheNewFields() throws Exception {
+        UUID mediaFileId = UUID.randomUUID();
+
+        JsonNode state = graphql("{ transcodeState(mediaFileId: \\\"" + mediaFileId + "\\\") { mediaFileId nodeName localFiles "
+                + "sharedTmp masterPlaylist legacyTiming viewers "
+                + "renditions { rendition seekable done segmentsAdvertised segmentsPresent segmentsShared missing { from to } activeStarts } "
+                + "running { nodeName quality startSegment lastSegment segments } "
+                + "ended { nodeName quality outcome reason startSegment firstSegment lastSegment segments startedAt endedAt } } }")
+                .path("data").path("transcodeState");
+        assertEquals(mediaFileId.toString(), state.path("mediaFileId").asText(), state.toString());
+        assertFalse(state.path("localFiles").asBoolean());
+        assertEquals(0, state.path("renditions").size());
+        assertEquals(0, state.path("viewers").asInt());
+
+        JsonNode snapshot = graphql("{ serverActivitySnapshot { transcodes { startSegment lastSegment segments } "
+                + "transcodeCapacity { nodeName fileSlots fileSlotsInUse passThreads passesWaiting } "
+                + "endedTranscodes { nodeName mediaFileId outcome reason } } }").path("data").path("serverActivitySnapshot");
+        assertTrue(snapshot.path("transcodeCapacity").isArray(), snapshot.toString());
+        assertTrue(snapshot.path("endedTranscodes").isArray());
+    }
+
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }

@@ -88,7 +88,8 @@ SKIP_TO_ITEM / QUEUE_CHANGED / STOP, plus STOP_FOLLOW and SET_REPEAT — see `Pl
 The `status/` package has since grown beyond these registries: `DevicePresenceRegistry` +
 `DeviceCommandService` track registered devices and route `deviceCommands` to them;
 `FollowerRegistry` + `FollowerStatusService` track who is listening along with a session; and
-`TranscodeActivityRegistry` feeds live transcode progress into `serverActivity`. The device and
+`TranscodeActivityRegistry` feeds live transcode progress, the transcoder's capacity per node and
+the recently ended passes into `serverActivity` ([chapter 4](04-transcoding.md)). The device and
 listen-along mechanics are covered in [chapter 9](09-personal-library-and-devices.md).
 
 Two invariants before touching this code:

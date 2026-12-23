@@ -342,6 +342,38 @@ Twee losse sweeps schonen de transcode-cache op, gestuurd door verschillende pro
   `keep_until` en gehoorzaamt de gedeelde vlag `app.ister.server.cache-cleanup.dry-run` (default
   `true` — hij logt alleen totdat die omgezet wordt).
 
+## Zien wat de passes doen
+
+Drie dingen maken de transcoder zichtbaar zonder logs te lezen:
+
+- **Voortgang en capaciteit op de status-exchange.** `TranscodeActivityPublisher` publiceert,
+  naast welke passes draaien, per pass het startsegment, het hoogste afgeleverde segment en het
+  aantal segmenten, de capaciteit van de node (`HlsTranscodeService.capacity()`: bestandsslots en
+  pass-threads in gebruik, en de passes die op een van beide wachten) en de onlangs beëindigde
+  passes. Een verandering in welke passes draaien, wat er eindigde of de capaciteit gaat meteen
+  de deur uit; alleen voortgang elke 10 s; een idle node herhaalt zichzelf elke 5 minuten, zodat
+  een node die later startte toch weet dat hij er is.
+- **Waarom een pass eindigde.** `runPass` is de ene plek waar elke pass eindigt, en legt daar een
+  `EndedPassView` vast: `FINISHED` (het einde van het bestand, van zijn bereik, of een segment
+  dat er al was), `STOPPED` (de reden van `ViewerDemand` of de abandon-regel), `PREEMPTED`, of
+  `FAILED` met de melding van FFmpeg. De pass-lus (`PassWatch`) meldt zich via een `ThreadLocal`
+  in de administratie van de pass op zijn eigen thread. Een node bewaart de laatste 20; een
+  achtergrondpass die werd gedropt voordat hij draaide (geen budget) zit er niet bij.
+  `TranscodeActivityRegistry` bewaart de capaciteit en de beëindigde passes per node los van de
+  lopende, omdat een idle node uit die laatste verdwijnt.
+- **De bestanden van één media file.** De admin-query `transcodeState(mediaFileId)`
+  (`TranscodeStateService`) leest de tmp-directory van de antwoordende node en de gedeelde
+  tmp-store: per rendition de seek-tag, de done-marker, segmenten beloofd tegenover aanwezig, de
+  gaten, en de startsegmenten van de passes die daar wachten of draaien; plus de
+  `legacy_timing`-marker met zijn reden en het aantal kijkers. Hij schrijft niets en start
+  niets. De passes in het antwoord (`running`, `ended`) komen uit de registry en dekken dus elke
+  node.
+
+De nieuwe velden liften mee op de bestaande `TranscodeActivityStatusData`, niet op een nieuw
+berichttype: een statustype dat een oudere node niet kent heeft daar geen handler en zou tijdens
+een rolling upgrade op zijn status-queue dead-letteren, terwijl een onbekend veld gewoon wordt
+genegeerd.
+
 ## Multi-node
 
 Transcode-queues zijn directory-gescoped (`TranscoderQueueNamingConfig` boven op
