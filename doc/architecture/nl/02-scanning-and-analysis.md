@@ -386,6 +386,28 @@ het ruwe raster, wat het kleurbeheer overslaat, en converteert met de hand: `rea
 namelijk niets, dus een gewone JFIF-JPEG komt binnen als YCbCr in plaats van RGB, en de Adobe
 APP14-marker bepaalt of vier banden CMYK of YCCK zijn.
 
+## Pad-diagnose
+
+`GET /admin/diagnostics/path` (`disk/.../diagnostics/`, alleen admin-bearer) beantwoordt "waarom
+staat dit bestand niet in de library" voor één pad, opgegeven als `path` (opgeslagen of relatief,
+met een optionele `directoryId`) of als `mediaFileId`. Het staat in `disk` om dezelfde reden als
+de upload: daar wonen de scanners. `PathDiagnosticsService` leest alleen en vraagt het aan
+dezelfde code die een scan draait:
+
+- **het oordeel** komt van `Scanners.analyzableBy` en `DirectoryPruner`, via de helpers die de
+  upload-preview gebruikt (`UploadPreviewService.firstPrunedAncestor`, `recognise`): het noemt
+  de map waar een scan stopt of de scanners die het bestand oppakken, plus wat de padparser las;
+- **de opslag** wordt bekeken via `FileAccess`, en alleen op een node die hem heeft
+  (`LibraryWriteStoreResolver.canWrite`); een andere node antwoordt uit de database, zet
+  `storageChecked: false` en noemt de `servingNodeUrl`;
+- **de rijen**: media file (met het aantal streams), image, other path file, photo asset, of de
+  ene `game_entity`-rij van een game in mapvorm;
+- **het item** achter een media file, met één metadata-regel per taal en het aantal afbeeldingen
+  per type. Niet voor `PHOTO`-libraries: een foto is van zijn eigenaar, een admin ziet alleen
+  dat de rij bestaat;
+- **dead letters** waarvan de payload het pad of een van die id's noemt (de eerste 1000 van de
+  queue worden doorzocht, zie [hoofdstuk 1](01-event-system.md)).
+
 ## Verwante scheduled jobs
 
 `CacheCleanupScheduler` (disk) en `TmpTranscodeCleanupScheduler` (transcoder) draaien dagelijks een

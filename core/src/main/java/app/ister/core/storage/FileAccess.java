@@ -29,6 +29,11 @@ public class FileAccess {
         return Files.exists(Path.of(path));
     }
 
+    /** Whether the path is a folder; object storage has none, so always false there. */
+    public boolean isDirectory(String path) {
+        return !ObjectRef.isS3Uri(path) && Files.isDirectory(Path.of(path));
+    }
+
     /** Size and timestamps; empty when the file is gone. S3 has no creation time: lastModified is used for both. */
     public Optional<ObjectStat> stat(DirectoryEntity directory, String path) throws IOException {
         if (ObjectRef.isS3Uri(path)) {

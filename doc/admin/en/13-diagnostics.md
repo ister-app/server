@@ -41,3 +41,38 @@ Things to know:
   it was not asked about back at the end, in their original order. Do not run two of them at the
   same time.
 - An event that fails again after a replay simply dead-letters again, with a new id.
+
+## Why is this file not in the library?
+
+`GET /admin/diagnostics/path` follows one path from the storage to the metadata of the item it
+became. It is a REST call with your admin bearer token, like the upload, and it changes nothing.
+Name the file in one of three ways:
+
+| Parameters | Meaning |
+| --- | --- |
+| `path=/mnt/films/Painted (2021)/Painted (2021).mkv` | The path as the server stores it (for S3: `s3://bucket/key`). The library directory is found from it. |
+| `directoryId=…&path=Painted (2021)/Painted (2021).mkv` | A path relative to one directory. |
+| `mediaFileId=…` | A file you only know by its id, for example from a dead letter. |
+
+```bash
+curl -G -H "Authorization: Bearer $TOKEN" https://ister.example/admin/diagnostics/path \
+     --data-urlencode "path=/mnt/films/Painted (2021)/Painted (2021).mkv"
+```
+
+How to read the answer:
+
+| Field | What it tells you |
+| --- | --- |
+| `file` | Whether the file is on the storage, its size and modification time. Missing when `storageChecked` is `false`: this node does not hold the directory. Ask `servingNodeUrl` instead. |
+| `scan.outcome` | `PICKED_UP`: a scan takes the file, `scan.scanners` says which scanner and `scan.recognition` what was read from the path (title, year, season, episode, artist, …). `FOLDER_NOT_SCANNED`: the scan stops at the folder in `scan.prunedAt`, usually because its name does not fit the layout in [Naming conventions](08-naming-conventions.md) (a show folder without a year, a dot-folder). `UNSUPPORTED_FILE`: no scanner of this library type takes this kind of file here. `GAME_TREE_FILE`: a file inside a PS3 or Steam game, which has no row of its own. For a folder: `FOLDER_SCANNED` or `FOLDER_NOT_SCANNED`. |
+| `rows` | What the database has for the path: the media file (with its number of streams: `0` means it was never analysed), an image, a subtitle or NFO, a photo, or a folder-form game. Missing altogether: no scan registered the file. |
+| `item` | The movie, episode, track, book, chapter, podcast episode or game the file belongs to, with one `metadata` entry per language and the number of `images` per type. An empty `metadata` list means the metadata fetch never succeeded. |
+| `deadLetters` | Failed events that mention this path or one of the ids above (at most 20, from the first 1000 in the queue). |
+
+Typical readings: `PICKED_UP` without `rows` means the file was added after the last scan, so
+run `scanLibraries`. `rows` without `item.metadata` and with `deadLetters` means the fetch
+failed; the error is in the dead letter. `file.exists: false` with `rows` means the file was
+removed or renamed and the row is a leftover.
+
+For a photo library the answer stops at the row: photos belong to their owner, and an admin gets
+no look at their content here either.

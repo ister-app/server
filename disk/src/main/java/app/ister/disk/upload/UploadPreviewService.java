@@ -180,7 +180,7 @@ public class UploadPreviewService {
         return roots;
     }
 
-    private static boolean isGameTreeFile(DirectoryEntity directory, String target) {
+    public static boolean isGameTreeFile(DirectoryEntity directory, String target) {
         return Scanners.libraryTypeOf(directory) == LibraryType.GAME
                 && new GamePathObject(directory.getPath(), target, false).getFileType() == FileType.GAME_TREE_FILE;
     }
@@ -236,14 +236,14 @@ public class UploadPreviewService {
         return new PreviewEntry(entry.relativePath(), target, entry.size(), status, reason, detail, recognition);
     }
 
-    private static String relativeTo(DirectoryEntity directory, String path) {
+    public static String relativeTo(DirectoryEntity directory, String path) {
         String root = directory.getPath();
         String prefix = root.endsWith("/") ? root : root + "/";
         return path.startsWith(prefix) ? path.substring(prefix.length()) : path;
     }
 
     /** The scan walks top-down and skips a whole subtree at the first folder it does not descend into. */
-    private static Optional<String> firstPrunedAncestor(DirectoryEntity directory, String target) {
+    public static Optional<String> firstPrunedAncestor(DirectoryEntity directory, String target) {
         List<String> ancestors = new ArrayList<>();
         for (String dir = PathStrings.parent(target);
              dir != null && PathStrings.isUnder(directory.getPath(), dir) && !dir.equals(directory.getPath());
@@ -276,7 +276,7 @@ public class UploadPreviewService {
         return batches;
     }
 
-    private static Recognition recognise(DirectoryEntity directory, LibraryType libraryType, String target) {
+    public static Recognition recognise(DirectoryEntity directory, LibraryType libraryType, String target) {
         String root = directory.getPath();
         return switch (libraryType) {
             case MUSIC -> {

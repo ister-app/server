@@ -1,0 +1,184 @@
+package app.ister.server;
+
+import app.ister.core.entity.DirectoryEntity;
+import app.ister.core.entity.ImageEntity;
+import app.ister.core.entity.MediaFileEntity;
+import app.ister.core.entity.MetadataEntity;
+import app.ister.core.entity.MovieEntity;
+import app.ister.core.enums.ImageType;
+import app.ister.core.repository.DirectoryRepository;
+import app.ister.core.repository.ImageRepository;
+import app.ister.core.repository.MediaFileRepository;
+import app.ister.core.repository.MetadataRepository;
+import app.ister.core.repository.MovieRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The admin diagnostics over real HTTP against the full application, with real rows behind them:
+ * what the unit tests cannot show is that the queries run and the answers serialize.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.ister.server.tmp-dir=${java.io.tmpdir}/ister-diag-it/tmp/",
+        "app.ister.server.cache-dir=${java.io.tmpdir}/ister-diag-it/cache/",
+        "app.ister.disk.libraries[0].name=it-diag-movies",
+        "app.ister.disk.libraries[0].type=MOVIE",
+        "app.ister.disk.directories[0].name=it-diag-disk",
+        "app.ister.disk.directories[0].path=${java.io.tmpdir}/ister-diag-it/media",
+        "app.ister.disk.directories[0].library=it-diag-movies",
+})
+@Testcontainers(disabledWithoutDocker = true)
+class AdminDiagnosticsIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:19-alpine");
+
+    @Container
+    @ServiceConnection
+    static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4-alpine");
+
+    // The JwtDecoder stub comes from GraphQlSubscriptionIntegrationTest.FakeJwtConfig: any bearer
+    // token is an admin.
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Autowired
+    private DirectoryRepository directoryRepository;
+    @Autowired
+    private MovieRepository movieRepository;
+    @Autowired
+    private MediaFileRepository mediaFileRepository;
+    @Autowired
+    private MetadataRepository metadataRepository;
+    @Autowired
+    private ImageRepository imageRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @LocalServerPort
+    private int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @Test
+    void pathDiagnosisFollowsAFileFromTheStorageToItsMetadata() throws Exception {
+        DirectoryEntity directory = directoryRepository.findByName("it-diag-disk").orElseThrow();
+        Path movieFolder = Files.createDirectories(Path.of(directory.getPath(), "Painted (2021)"));
+        Path file = movieFolder.resolve("Painted (2021).mkv");
+        Files.write(file, new byte[]{1, 2, 3, 4});
+        String stored = file.toString();
+
+        UUID[] ids = new TransactionTemplate(transactionManager).execute(_ -> {
+            MovieEntity movie = movieRepository.save(MovieEntity.builder()
+                    .libraryEntity(directory.getLibraryEntity()).name("Painted").releaseYear(2021).build());
+            MediaFileEntity mediaFile = mediaFileRepository.save(MediaFileEntity.builder()
+                    .directoryEntityId(directory.getId()).path(stored).size(4).movieEntity(movie).build());
+            metadataRepository.save(MetadataEntity.builder().movieEntity(movie).language("eng").title("Painted")
+                    .description("A film.").sourceUri("https://www.themoviedb.org/movie/1").build());
+            metadataRepository.save(MetadataEntity.builder().movieEntity(movie).language("nld").title("Geschilderd").build());
+            imageRepository.save(ImageEntity.builder().directoryEntityId(directory.getId())
+                    .path(movieFolder.resolve("cover.jpg").toString()).type(ImageType.COVER).movieEntityId(movie.getId()).build());
+            return new UUID[]{movie.getId(), mediaFile.getId()};
+        });
+
+        // by path, without naming the directory
+        JsonNode byPath = get("/admin/diagnostics/path?path=" + encode(stored));
+        assertEquals("it-diag-disk", byPath.path("directoryName").asText(), byPath.toString());
+        assertEquals("Painted (2021)/Painted (2021).mkv", byPath.path("relativePath").asText());
+        assertTrue(byPath.path("storageChecked").asBoolean());
+        assertTrue(byPath.path("file").path("exists").asBoolean());
+        assertEquals(4, byPath.path("file").path("size").asLong());
+        assertEquals("PICKED_UP", byPath.path("scan").path("outcome").asText(), byPath.toString());
+        assertEquals(2021, byPath.path("scan").path("recognition").path("year").asInt());
+        assertEquals(ids[1].toString(), byPath.path("rows").path("mediaFile").path("id").asText());
+        assertEquals(0, byPath.path("rows").path("mediaFile").path("streams").asInt(), "never analysed: no streams");
+        assertEquals("MOVIE", byPath.path("item").path("type").asText());
+        assertEquals(ids[0].toString(), byPath.path("item").path("id").asText());
+        JsonNode metadata = byPath.path("item").path("metadata");
+        assertEquals(2, metadata.size(), byPath.toString());
+        assertEquals("eng", metadata.get(0).path("language").asText());
+        assertTrue(metadata.get(0).path("description").asBoolean());
+        assertEquals("nld", metadata.get(1).path("language").asText());
+        assertFalse(metadata.get(1).path("description").asBoolean());
+        assertEquals("COVER", byPath.path("item").path("images").get(0).path("type").asText());
+        assertEquals(1, byPath.path("item").path("images").get(0).path("count").asInt());
+        assertEquals(0, byPath.path("deadLetters").size());
+
+        // by media file id: the same answer
+        JsonNode byId = get("/admin/diagnostics/path?mediaFileId=" + ids[1]);
+        assertEquals(stored, byId.path("path").asText());
+
+        // the cover is an image row of the movie; a file that is not there and that no scanner takes
+        JsonNode cover = get("/admin/diagnostics/path?directoryId=" + directory.getId() + "&path=" + encode("Painted (2021)/cover.jpg"));
+        assertEquals("MOVIE", cover.path("rows").path("image").path("ownerType").asText(), cover.toString());
+        assertFalse(cover.path("file").path("exists").asBoolean());
+        JsonNode notes = get("/admin/diagnostics/path?directoryId=" + directory.getId() + "&path=" + encode("Painted (2021)/notes.txt"));
+        assertEquals("UNSUPPORTED_FILE", notes.path("scan").path("outcome").asText());
+        assertTrue(notes.path("rows").isMissingNode());
+
+        // bad input and callers
+        assertEquals(400, status("/admin/diagnostics/path?path=" + encode("/nowhere/a.mkv"), true));
+        assertEquals(404, status("/admin/diagnostics/path?mediaFileId=" + UUID.randomUUID(), true));
+        assertEquals(401, status("/admin/diagnostics/path?path=" + encode(stored) + "&token=x", false));
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private int status(String path, boolean authenticated) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (authenticated) {
+            request.header("Authorization", "Bearer test-token");
+        }
+        return http.send(request.GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    private JsonNode get(String path) throws Exception {
+        HttpResponse<String> response = http.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        return MAPPER.readTree(response.body());
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Authorization", "Bearer test-token");
+    }
+
+    JsonNode graphql(String document) throws Exception {
+        HttpResponse<String> response = http.send(request("/graphql")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"query\":\"" + document + "\"}")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode body = MAPPER.readTree(response.body());
+        assertTrue(body.path("errors").isMissingNode() || body.path("errors").isEmpty(), response.body());
+        return body;
+    }
+}

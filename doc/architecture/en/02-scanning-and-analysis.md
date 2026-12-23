@@ -363,6 +363,26 @@ management, and converts by hand: `readRaster` performs no conversion at all, so
 arrives as YCbCr rather than RGB, and the Adobe APP14 marker decides whether four bands are CMYK or
 YCCK.
 
+## Path diagnosis
+
+`GET /admin/diagnostics/path` (`disk/.../diagnostics/`, admin bearer only) answers "why is this
+file not in the library" for one path, given as `path` (stored or relative, with an optional
+`directoryId`) or as `mediaFileId`. It lives in `disk` for the same reason as the upload: the
+scanners are there. `PathDiagnosticsService` is read-only and asks the same code a scan runs:
+
+- **the verdict** comes from `Scanners.analyzableBy` and `DirectoryPruner`, through the helpers
+  the upload preview uses (`UploadPreviewService.firstPrunedAncestor`, `recognise`), so it names
+  the folder a scan stops at or the scanners that take the file, plus what the path parser read;
+- **the storage** is looked at through `FileAccess`, and only on a node that holds it
+  (`LibraryWriteStoreResolver.canWrite`); another node answers from the database, sets
+  `storageChecked: false` and names the `servingNodeUrl`;
+- **the rows**: media file (with its stream count), image, other path file, photo asset, or the
+  one `game_entity` row of a folder-form game;
+- **the item** behind a media file with one metadata entry per language and the image count per
+  type. Not for `PHOTO` libraries: a photo is its owner's, an admin sees only that the row exists;
+- **dead letters** whose payload mentions the path or one of those ids (the first 1000 of the
+  queue are searched, see [chapter 1](01-event-system.md)).
+
 ## Related scheduled jobs
 
 `CacheCleanupScheduler` (disk) and `TmpTranscodeCleanupScheduler` (transcoder) run a daily zombie
