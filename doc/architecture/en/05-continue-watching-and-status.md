@@ -89,7 +89,14 @@ The `status/` package has since grown beyond these registries: `DevicePresenceRe
 `DeviceCommandService` track registered devices and route `deviceCommands` to them;
 `FollowerRegistry` + `FollowerStatusService` track who is listening along with a session; and
 `TranscodeActivityRegistry` feeds live transcode progress, the transcoder's capacity per node and
-the recently ended passes into `serverActivity` ([chapter 4](04-transcoding.md)). The device and
+the recently ended passes into `serverActivity` ([chapter 4](04-transcoding.md)). The node
+heartbeat's facts (`NodeFactsProvider`) also carry what `NodeRuntimeFacts` knows of the process:
+the build version, the FFmpeg major version, and the Hikari pool (active, idle, waiting, and the
+peaks since the previous facts — the pool is sampled on every heartbeat tick, because an
+exhausted pool lasts seconds and the facts are rebuilt every 30). What is per node and too large
+for the fan-out is asked of the node itself: `GET /admin/config` (`EffectiveConfigService`) lists
+every `app.ister.*` key with its resolved value and the property source that won, secrets
+masked. The device and
 listen-along mechanics are covered in [chapter 9](09-personal-library-and-devices.md).
 
 Two invariants before touching this code:

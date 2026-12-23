@@ -183,6 +183,41 @@ class AdminDiagnosticsIntegrationTest {
         }
     }
 
+    @Test
+    void aNodeShowsItsEffectiveConfigurationWithSecretsMaskedAndItsRuntimeFacts() throws Exception {
+        JsonNode config = get("/admin/config");
+        assertFalse(config.path("nodeName").asText().isBlank(), config.toString());
+        JsonNode properties = config.path("properties");
+        JsonNode cacheDir = null;
+        for (JsonNode property : properties) {
+            String name = property.path("name").asText();
+            if (name.equals("app.ister.server.cache-dir")) {
+                cacheDir = property;
+            }
+            if (name.toLowerCase().contains("api-key") || name.toLowerCase().contains("password")) {
+                String value = property.path("value").asText("");
+                assertTrue(value.isEmpty() || value.equals("******"), name + " must be masked");
+            }
+        }
+        assertTrue(cacheDir != null && cacheDir.path("value").asText().endsWith("ister-diag-it/cache/"), properties.toString());
+        assertFalse(cacheDir.path("source").asText().isBlank(), "the source that won is named");
+        assertEquals(401, status("/admin/config", false));
+
+        JsonNode jobs = graphql("{ scheduledJobRuns { name lastRunAt } }").path("data").path("scheduledJobRuns");
+        assertTrue(jobs.isArray(), jobs.toString());
+
+        // The heartbeat carries the runtime facts; it is published at startup and at least every minute.
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(90)).untilAsserted(() -> {
+            JsonNode nodes = graphql("{ serverActivitySnapshot { nodes { nodeInfo { version ffmpegMajorVersion "
+                    + "dbPool { max active idle waiting peakActive peakWaiting } } } } }")
+                    .path("data").path("serverActivitySnapshot").path("nodes");
+            assertTrue(nodes.size() > 0, "no heartbeat yet");
+            JsonNode info = nodes.get(0).path("nodeInfo");
+            assertFalse(info.path("version").asText("").isBlank(), nodes.toString());
+            assertTrue(info.path("dbPool").path("max").asInt() > 0, nodes.toString());
+        });
+    }
+
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }

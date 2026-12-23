@@ -83,6 +83,39 @@ public class NodeActivityStatusData {
         private List<HelperDiskFact> helperDisks;
         /** Job families this node hands off to helpers for its own directories. */
         private List<String> offloadJobs;
+        /** The build the node runs, e.g. {@code 6.2.0} or {@code 6.2.1-SNAPSHOT}; null from an older node. */
+        private String version;
+        /** Major version of the node's FFmpeg, -1 when it could not be told; null from an older node. */
+        private Integer ffmpegMajorVersion;
+        /** The node's database connection pool; null from an older node or before the pool exists. */
+        private DbPoolFact dbPool;
+
+        @SuppressWarnings("java:S107") // the facts before version, FFmpeg and the pool were added
+        public NodeFacts(String hostname, Instant startedAt, String javaVersion, int availableProcessors,
+                         long maxMemoryBytes, List<DirectoryFact> directories, List<HelperDiskFact> helperDisks,
+                         List<String> offloadJobs) {
+            this(hostname, startedAt, javaVersion, availableProcessors, maxMemoryBytes, directories, helperDisks,
+                    offloadJobs, null, null, null);
+        }
+    }
+
+    /**
+     * The database connection pool at the moment the facts were assembled, plus the highest
+     * values seen since the facts before these: a pool is exhausted for seconds, and a sample
+     * taken once in a while would miss it.
+     */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class DbPoolFact {
+        private int max;
+        private int active;
+        private int idle;
+        /** Threads waiting for a connection: above zero means the pool is exhausted. */
+        private int waiting;
+        private int peakActive;
+        private int peakWaiting;
     }
 
     @Data

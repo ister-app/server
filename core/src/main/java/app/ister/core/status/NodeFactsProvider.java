@@ -9,6 +9,7 @@ import app.ister.core.eventdata.NodeActivityStatusData.NodeFacts;
 import app.ister.core.repository.DirectoryRepository;
 import app.ister.core.repository.NodeRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -45,9 +46,23 @@ public class NodeFactsProvider {
     private NodeFacts cached;
     private long cachedAtMillis;
 
+    private final NodeRuntimeFacts runtimeFacts;
+
+    @Autowired
     public NodeFactsProvider(DirectoryRepository directoryRepository, NodeRepository nodeRepository,
                              HelperProperties helperProperties,
-                             @Value("${app.ister.server.name}") String nodeName) {
+                             @Value("${app.ister.server.name}") String nodeName, NodeRuntimeFacts runtimeFacts) {
+        this.directoryRepository = directoryRepository;
+        this.nodeRepository = nodeRepository;
+        this.helperProperties = helperProperties;
+        this.nodeName = nodeName;
+        this.runtimeFacts = runtimeFacts;
+    }
+
+    /** Without the runtime facts (version, FFmpeg, connection pool): for tests of the rest. */
+    public NodeFactsProvider(DirectoryRepository directoryRepository, NodeRepository nodeRepository,
+                             HelperProperties helperProperties, String nodeName) {
+        this.runtimeFacts = null;
         this.directoryRepository = directoryRepository;
         this.nodeRepository = nodeRepository;
         this.helperProperties = helperProperties;
@@ -55,6 +70,10 @@ public class NodeFactsProvider {
     }
 
     public synchronized NodeFacts facts() {
+        // Every call, also the ones answered from the cache: this is what catches a short peak.
+        if (runtimeFacts != null) {
+            runtimeFacts.samplePool();
+        }
         long now = System.currentTimeMillis();
         if (cached != null && now - cachedAtMillis < TTL_MS) {
             return cached;
@@ -85,7 +104,10 @@ public class NodeFactsProvider {
                 : helperProperties.getOffloadJobs().stream().map(HelperJob::name).sorted().toList();
         Runtime runtime = Runtime.getRuntime();
         return new NodeFacts(hostname, startedAt, System.getProperty("java.version"),
-                runtime.availableProcessors(), runtime.maxMemory(), directories, helperDisks, offloadJobs);
+                runtime.availableProcessors(), runtime.maxMemory(), directories, helperDisks, offloadJobs,
+                runtimeFacts == null ? null : runtimeFacts.version(),
+                runtimeFacts == null ? null : runtimeFacts.ffmpegMajorVersion(),
+                runtimeFacts == null ? null : runtimeFacts.takeDbPool());
     }
 
     static DirectoryFact directoryFact(DirectoryEntity directory) {

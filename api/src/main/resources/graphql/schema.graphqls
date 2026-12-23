@@ -41,6 +41,8 @@ type Query {
     them, plus the passes of every node that run for the file or ended recently.
     """
     transcodeState(mediaFileId: ID!): TranscodeState!
+    "Admin only. The cluster-wide scheduled jobs (those that run once for all nodes) with their last run, by name."
+    scheduledJobRuns: [ScheduledJobRun!]!
     """
     Name, url and OIDC discovery url of this server, readable without a token (a player needs
     them to start the login). The node list is only filled for an authenticated user; anonymous
@@ -742,6 +744,29 @@ type NodeInfo {
     helperDisks: [HelperDisk!]!
     "Job families this node hands off to helper nodes for its own directories."
     offloadJobs: [String!]!
+    "The build the node runs, e.g. 6.2.0 or 6.2.1-SNAPSHOT. Null from an older node."
+    version: String
+    "Major version of the node's FFmpeg; -1 when it could not be told. Null from an older node."
+    ffmpegMajorVersion: Int
+    "The node's database connection pool. Null from an older node."
+    dbPool: DbPool
+}
+
+"A node's database connection pool when it last reported, with the highest values since the report before."
+type DbPool {
+    max: Int!
+    active: Int!
+    idle: Int!
+    "Threads waiting for a connection: above zero means the pool is exhausted."
+    waiting: Int!
+    peakActive: Int!
+    peakWaiting: Int!
+}
+
+"When a cluster-wide scheduled job last ran, on whichever node claimed it."
+type ScheduledJobRun {
+    name: String!
+    lastRunAt: String!
 }
 
 "One directory (disk) of a node with its file-system space; the byte counts are Float because Int is 32-bit."

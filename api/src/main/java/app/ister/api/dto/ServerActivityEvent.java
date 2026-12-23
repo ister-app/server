@@ -51,7 +51,17 @@ public record ServerActivityEvent(
     /** Slow-changing facts a node reports about itself; null for events from older nodes. */
     public record NodeInfo(String hostname, String startedAt, String javaVersion, Integer availableProcessors,
                            Double maxMemoryBytes, List<NodeDirectory> directories, List<HelperDisk> helperDisks,
-                           List<String> offloadJobs) {
+                           List<String> offloadJobs, String version, Integer ffmpegMajorVersion, DbPool dbPool) {
+
+        /** The facts of a node that does not report its build, FFmpeg and connection pool. */
+        @SuppressWarnings("java:S107") // one parameter per field of the GraphQL type
+        public NodeInfo(String hostname, String startedAt, String javaVersion, Integer availableProcessors,
+                        Double maxMemoryBytes, List<NodeDirectory> directories, List<HelperDisk> helperDisks,
+                        List<String> offloadJobs) {
+            this(hostname, startedAt, javaVersion, availableProcessors, maxMemoryBytes, directories, helperDisks,
+                    offloadJobs, null, null, null);
+        }
+
         static NodeInfo from(NodeActivityStatusData.NodeFacts facts) {
             if (facts == null) {
                 return null;
@@ -63,7 +73,16 @@ public record ServerActivityEvent(
                             : facts.getDirectories().stream().map(NodeDirectory::from).toList(),
                     facts.getHelperDisks() == null ? List.of()
                             : facts.getHelperDisks().stream().map(HelperDisk::from).toList(),
-                    facts.getOffloadJobs() == null ? List.of() : facts.getOffloadJobs());
+                    facts.getOffloadJobs() == null ? List.of() : facts.getOffloadJobs(),
+                    facts.getVersion(), facts.getFfmpegMajorVersion(), DbPool.from(facts.getDbPool()));
+        }
+    }
+
+    /** A node's database connection pool, with the peaks since its previous report. */
+    public record DbPool(int max, int active, int idle, int waiting, int peakActive, int peakWaiting) {
+        static DbPool from(NodeActivityStatusData.DbPoolFact fact) {
+            return fact == null ? null : new DbPool(fact.getMax(), fact.getActive(), fact.getIdle(),
+                    fact.getWaiting(), fact.getPeakActive(), fact.getPeakWaiting());
         }
     }
 

@@ -157,3 +157,40 @@ De item-events zetten ook een update van de zoekindex voor het item in de wachtr
 zelf is asynchroon: volg het in de activiteitenweergave, en kijk in de dead letters als een item
 blijft zoals het was. Waar je de id's vindt: de pad-diagnose hierboven geeft de media-file- en
 item-id van een pad, en de id van elk item staat in de URL van zijn detailpagina in de player.
+
+## Node-gezondheid en effectieve configuratie
+
+**Wat elke node over zichzelf meldt** staat in `nodeInfo` van de activiteitensnapshot
+(`serverActivitySnapshot { nodes { nodeName nodeInfo { … } } }`), naast host, uptime en
+schijfruimte:
+
+| Veld | Wat het je vertelt |
+| --- | --- |
+| `version` | De build die de node draait. Twee nodes op verschillende versies na een deploy zie je hier. |
+| `ffmpegMajorVersion` | De FFmpeg van de node. Onder 9 (of `-1`, niet herkenbaar) start de node alleen met de versiecontrole uitgezet, en dan loopt elke transcode-pass vanaf het begin van het bestand. |
+| `dbPool` | De database-connectionpool: `active`, `idle` en `waiting` van `max` toen de node zich het laatst meldde, plus `peakActive` en `peakWaiting` sinds de melding daarvoor. Een `peakWaiting` boven nul betekent dat requests op een connectie moesten wachten: de pool was uitgeput. Verhoog `DB_POOL_SIZE`, of zoek wat de connecties vasthoudt (bijvoorbeeld veel helper-downloads tegelijk). |
+
+**Clusterbrede scheduled jobs** (die één keer voor alle nodes draaien, zoals de nachtelijke
+continue-watching-rebuild en de podcast-refresh) staan in `scheduledJobRuns { name lastRunAt }`.
+Een job die ontbreekt heeft nooit gedraaid; een job waarvan de laatste run lang geleden is, wordt
+door geen enkele node geclaimd.
+
+**De configuratie waar een node echt mee draait** is `GET /admin/config` op die node, met je
+admin-bearer-token:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" https://node-1.example/admin/config
+```
+
+Het antwoord somt elke `app.ister.*`-instelling op en de verbindingsinstellingen (database-URL,
+RabbitMQ-host, OIDC-issuer), elk met de opgeloste `value` en de `source` waar die vandaan komt:
+de naam van een YAML-bestand, `systemEnvironment` voor een omgevingsvariabele,
+`systemProperties` voor een `-D`-vlag. Zo controleer je een override: als je een variabele zet
+en de source nog steeds het YAML-bestand noemt, heeft de variabele het proces niet bereikt, of
+de naam is niet die welke de instelling leest. Wachtwoorden, secrets, tokens en keys worden als
+`******` getoond, en ook een wachtwoord binnen een URL.
+
+Eén beperking om te onthouden: in de native image liggen een paar schakelaars vast op het moment
+dat de image wordt gebouwd: alles wat bepaalt of een onderdeel überhaupt bestaat, bijvoorbeeld
+`spring.threads.virtual.enabled`. Zo'n waarde wordt getoond zoals geconfigureerd, maar hem
+tijdens het draaien wijzigen heeft geen effect.

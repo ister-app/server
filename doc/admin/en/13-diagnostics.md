@@ -153,3 +153,39 @@ The item events also queue a search-index update for the item. The work itself i
 follow it in the activity view, and look in the dead letters when an item stays as it was. Where
 to find the ids: `path` diagnosis above gives the media file and item id of a path, and every
 item's id is in the URL of its detail page in the player.
+
+## Node health and effective configuration
+
+**What every node reports about itself** is in `nodeInfo` of the activity snapshot
+(`serverActivitySnapshot { nodes { nodeName nodeInfo { … } } }`), next to host, uptime and disk
+space:
+
+| Field | What it tells you |
+| --- | --- |
+| `version` | The build the node runs. Two nodes on different versions after a deploy are visible here. |
+| `ffmpegMajorVersion` | The node's FFmpeg. Below 9 (or `-1`, not recognisable) the node only starts with the version check switched off, and then every transcode pass runs from the start of the file. |
+| `dbPool` | The database connection pool: `active`, `idle` and `waiting` of `max` when the node last reported, plus `peakActive` and `peakWaiting` since the report before. A `peakWaiting` above zero means requests had to wait for a connection: the pool was exhausted. Raise `DB_POOL_SIZE`, or look for what holds the connections (many helper downloads at once, for example). |
+
+**Cluster-wide scheduled jobs** (the ones that run once for all nodes, such as the nightly
+continue-watching rebuild and the podcast refresh) are in `scheduledJobRuns { name lastRunAt }`.
+A job that is missing has never run; one whose last run is long ago is not being claimed by any
+node.
+
+**The configuration a node really runs with** is `GET /admin/config` on that node, with your
+admin bearer token:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" https://node-1.example/admin/config
+```
+
+The answer lists every `app.ister.*` setting and the connection settings (database URL,
+RabbitMQ host, OIDC issuer), each with its resolved `value` and the `source` it comes from: the
+name of a YAML file, `systemEnvironment` for an environment variable, `systemProperties` for a
+`-D` flag. That is how you check an override: when you set a variable and the source still
+names the YAML file, the variable did not reach the process, or its name is not the one the
+setting reads. Passwords, secrets, tokens and keys are shown as `******`, and so is a password
+inside a URL.
+
+One limit to keep in mind: in the native image a few switches are fixed when the image is
+built: anything that decides whether a component exists at all, `spring.threads.virtual.enabled`
+for one. Such a value is shown as configured, but changing it at run time has no effect.

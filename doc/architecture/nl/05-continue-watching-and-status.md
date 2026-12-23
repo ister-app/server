@@ -96,7 +96,14 @@ Het `status/`-pakket is inmiddels breder dan deze registries: `DevicePresenceReg
 `DeviceCommandService` houden geregistreerde apparaten bij en routeren `deviceCommands` ernaartoe;
 `FollowerRegistry` + `FollowerStatusService` houden bij wie met een sessie meeluistert; en
 `TranscodeActivityRegistry` voedt live transcode-voortgang, de capaciteit van de transcoder per
-node en de onlangs beëindigde passes in `serverActivity` ([hoofdstuk 4](04-transcoding.md)). De mechaniek van
+node en de onlangs beëindigde passes in `serverActivity` ([hoofdstuk 4](04-transcoding.md)). De
+facts in de node-heartbeat (`NodeFactsProvider`) dragen ook wat `NodeRuntimeFacts` van het
+proces weet: de buildversie, de FFmpeg-majorversie en de Hikari-pool (actief, idle, wachtend, en
+de pieken sinds de vorige facts — de pool wordt bij elke heartbeat-tick bemonsterd, omdat een
+uitgeputte pool seconden duurt en de facts elke 30 worden herbouwd). Wat per node is en te groot
+voor de fan-out vraag je aan de node zelf: `GET /admin/config` (`EffectiveConfigService`) somt
+elke `app.ister.*`-sleutel op met de opgeloste waarde en de property-source die won, geheimen
+gemaskeerd. De mechaniek van
 apparaten en meeluisteren staat in [hoofdstuk 9](09-personal-library-and-devices.md).
 
 Twee invarianten voordat je aan deze code komt:
