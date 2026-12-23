@@ -1,5 +1,34 @@
 # Changelog
 
+## server v6.6.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.6.0` |
+| `ghcr.io/ister-app/migrations` | `6.6.0` |
+
+### Features
+
+- feat(api): report incomplete library items and what the maintenance jobs found ([`1b2c51dd`](https://github.com/ister-app/server/commit/1b2c51dd))
+- feat(core): report a node's build, ffmpeg and connection pool, and show its effective config ([`7387d7a9`](https://github.com/ister-app/server/commit/7387d7a9))
+- feat(api): publish one event again for chosen items ([`b29f4649`](https://github.com/ister-app/server/commit/b29f4649))
+- feat(transcoder): show pass progress, capacity, why a pass ended and a file's state ([`16559fd5`](https://github.com/ister-app/server/commit/16559fd5))
+- feat(disk): diagnose why a path is or is not in the library ([`79b6ab57`](https://github.com/ister-app/server/commit/79b6ab57))
+- feat(api): list dead-lettered events and replay or discard a selection ([`a8ee8171`](https://github.com/ister-app/server/commit/a8ee8171))
+
+### Fixes
+
+- fix(disk): name a scanner by its class and show a token's lifetime in the config ([`bc9e89f0`](https://github.com/ister-app/server/commit/bc9e89f0))
+- fix(transcoder): give every rendition of a group a name of its own ([`a1f98a70`](https://github.com/ister-app/server/commit/a1f98a70))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.6.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.5.0...v6.6.0
+
 ## server v6.5.0
 
 | Image | Tag |
