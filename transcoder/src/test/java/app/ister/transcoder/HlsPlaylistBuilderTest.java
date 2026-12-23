@@ -303,11 +303,30 @@ class HlsPlaylistBuilderTest {
         String result = builder.buildMasterPlaylist(mediaFile, true, true, SubtitleFormat.WEBVTT);
 
         // Same number in both groups, pointing at the same source stream.
-        assertEquals(2, countOccurrences(result, "LANGUAGE=\"eng\",NAME=\"AC3 Stereo 1\""));
-        assertEquals(2, countOccurrences(result, "LANGUAGE=\"eng\",NAME=\"AC3 Stereo 2\""));
-        assertTrue(result.contains("NAME=\"AC3 Stereo 2\",DEFAULT=NO,AUTOSELECT=YES,URI=\"stream_audio_3_copy"));
-        // Unique within its language: left alone.
-        assertTrue(result.contains("LANGUAGE=\"fre\",NAME=\"AC3 Stereo\""));
+        assertEquals(2, countOccurrences(result, "LANGUAGE=\"eng\",NAME=\"AC3 Stereo (eng) 1\""));
+        assertEquals(2, countOccurrences(result, "LANGUAGE=\"eng\",NAME=\"AC3 Stereo (eng) 2\""));
+        assertTrue(result.contains("NAME=\"AC3 Stereo (eng) 2\",DEFAULT=NO,AUTOSELECT=YES,URI=\"stream_audio_3_copy"));
+        // The only one of its language: no number, but told apart from the English ones.
+        assertTrue(result.contains("LANGUAGE=\"fre\",NAME=\"AC3 Stereo (fre)\""));
+    }
+
+    @Test
+    void renditionNamesDifferWithinAGroup() {
+        // A Blu-ray rip: every language has a "TrueHD 5.1", English also two "AC3 5.1".
+        List<MediaFileStreamEntity> streams = List.of(
+                audioStream(1, "eng", "TrueHD 5.1"),
+                audioStream(2, "eng", "AC3 5.1"),
+                audioStream(3, "eng", "AC3 5.1"),
+                audioStream(4, "fre", "TrueHD 5.1"),
+                audioStream(5, "fre", "AC3 5.1"),
+                audioStream(6, "jpn", "Stereo"),
+                audioStream(7, "eng", "AC3 5.1 (eng) 1"));
+
+        List<String> names = HlsPlaylistBuilder.renditionNames(streams);
+
+        assertEquals(List.of("TrueHD 5.1 (eng)", "AC3 5.1 (eng) 1", "AC3 5.1 (eng) 2", "TrueHD 5.1 (fre)",
+                "AC3 5.1 (fre)", "Stereo", "AC3 5.1 (eng) 1 2"), names);
+        assertEquals(names.size(), new java.util.HashSet<>(names).size());
     }
 
     @Test

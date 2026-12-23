@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -216,26 +217,47 @@ public class HlsPlaylistBuilder {
     }
 
     /**
-     * The NAME of each rendition: its title, or its language when it has none. Renditions that
-     * would share both name and language get a running number ("AC3 Stereo 1", "AC3 Stereo 2"):
-     * a DVD rip carries the main mix and the commentary as two "AC3 Stereo" English tracks, which
-     * no menu can tell apart and which hls.js matches by name + language when it re-selects a
-     * track after an audio-group switch. The number follows the list order, so it is the same in
-     * every group and across master rebuilds.
+     * The NAME of each rendition: its title, or its language when it has none. HLS wants every
+     * NAME in a group to be different, and AVPlayer refuses a master in which two are alike, so:
+     * <ul>
+     * <li>a title that tracks of several languages carry gets its language behind it
+     * ("TrueHD 5.1 (eng)", "TrueHD 5.1 (fre)"): a Blu-ray rip names the mix of every language
+     * the same;</li>
+     * <li>renditions that then still share a name get a running number ("AC3 Stereo 1",
+     * "AC3 Stereo 2"): a DVD rip carries the main mix and the commentary as two "AC3 Stereo"
+     * English tracks, which no menu can tell apart and which hls.js matches by name + language
+     * when it re-selects a track after an audio-group switch.</li>
+     * </ul>
+     * Both follow the list order, so a name is the same in every group and across master
+     * rebuilds.
      */
     static List<String> renditionNames(List<MediaFileStreamEntity> streams) {
-        List<String> keys = streams.stream()
-                .map(s -> {
-                    String lang = s.getLanguage() != null ? s.getLanguage() : "und";
-                    return (s.getTitle() != null ? s.getTitle() : lang) + "\u0000" + lang;
-                })
+        List<String> languages = streams.stream()
+                .map(s -> s.getLanguage() != null ? s.getLanguage() : "und")
                 .toList();
+        List<String> titles = new ArrayList<>(streams.size());
+        Map<String, Set<String>> languagesOfTitle = new HashMap<>();
+        for (int i = 0; i < streams.size(); i++) {
+            String title = streams.get(i).getTitle() != null ? streams.get(i).getTitle() : languages.get(i);
+            titles.add(title);
+            languagesOfTitle.computeIfAbsent(title, t -> new HashSet<>()).add(languages.get(i));
+        }
+        List<String> bases = new ArrayList<>(streams.size());
+        for (int i = 0; i < streams.size(); i++) {
+            String title = titles.get(i);
+            bases.add(languagesOfTitle.get(title).size() > 1 ? title + " (" + languages.get(i) + ")" : title);
+        }
         Map<String, Integer> seen = new HashMap<>();
+        Set<String> used = new HashSet<>();
         List<String> names = new ArrayList<>(streams.size());
-        for (String key : keys) {
-            String base = key.substring(0, key.indexOf('\u0000'));
-            int nth = seen.merge(key, 1, Integer::sum);
-            names.add(Collections.frequency(keys, key) > 1 ? base + " " + nth : base);
+        for (String base : bases) {
+            int nth = seen.merge(base, 1, Integer::sum);
+            String name = Collections.frequency(bases, base) > 1 ? base + " " + nth : base;
+            // A track may be called what another became ("AC3 Stereo 1" beside two "AC3 Stereo").
+            while (!used.add(name)) {
+                name = base + " " + (++nth);
+            }
+            names.add(name);
         }
         return names;
     }
