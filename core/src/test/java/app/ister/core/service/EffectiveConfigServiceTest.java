@@ -67,7 +67,11 @@ class EffectiveConfigServiceTest {
                 "app.ister.s3.connections[0].access-key", "AKIA",
                 "app.ister.s3.connections[0].endpoint", "https://s3.example",
                 "app.ister.photos.geocoder.url", "https://user:hunter2@maps.example/api?token=abc&lang=nl",
+                "app.ister.photos.backup-token-ttl", "90d",
                 "app.ister.server.empty", ""))).properties();
+
+        assertEquals("90d", find(properties, "app.ister.photos.backup-token-ttl").value(),
+                "how long a token lives is not a secret");
 
         assertEquals(EffectiveConfigService.MASK, find(properties, "app.ister.server.tmdb.api-key").value());
         assertEquals(EffectiveConfigService.MASK, find(properties, "app.ister.s3.connections[0].secret-key").value());

@@ -41,6 +41,9 @@ public class EffectiveConfigService {
 
     private static final Pattern SECRET_KEY = Pattern.compile(
             "password|passwd|secret|token|credential|api[-_.]?key|access[-_.]?key|private[-_.]?key");
+    /** A setting ABOUT a secret (how long a token lives) is not one: showing it is the point. */
+    private static final Pattern ABOUT_A_SECRET = Pattern.compile(
+            "[-_.](ttl|timeout|expiry|lifetime|interval|days|hours|minutes|seconds|enabled)$");
     /** {@code scheme://user:password@host} */
     private static final Pattern URL_PASSWORD = Pattern.compile("(://[^/:@\\s]+:)[^@/\\s]+(@)");
     /** {@code ?password=…} and the like inside a URL. */
@@ -108,7 +111,8 @@ public class EffectiveConfigService {
         if (value == null || value.isEmpty()) {
             return value;
         }
-        if (SECRET_KEY.matcher(name.toLowerCase(Locale.ROOT)).find()) {
+        String key = name.toLowerCase(Locale.ROOT);
+        if (SECRET_KEY.matcher(key).find() && !ABOUT_A_SECRET.matcher(key).find()) {
             return MASK;
         }
         String masked = URL_PASSWORD.matcher(value).replaceAll("$1" + MASK + "$2");

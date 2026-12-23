@@ -235,7 +235,8 @@ public class PathDiagnosticsService {
         long size = file != null && file.size() != null ? file.size()
                 : rows.mediaFile() != null ? rows.mediaFile().size() : 1;
         List<String> takenBy = scanners.analyzableBy(directory, path, true, size).stream()
-                .map(Scanner::getClass).map(Class::getSimpleName).toList();
+                // getUserClass: a scanner bean may be a CGLIB proxy, whose own name ends in $$SpringCGLIB$$0
+                .map(scanner -> org.springframework.util.ClassUtils.getUserClass(scanner).getSimpleName()).toList();
         if (!takenBy.isEmpty()) {
             return new ScanVerdict(ScanOutcome.PICKED_UP, null, takenBy,
                     UploadPreviewService.recognise(directory, libraryType, path));
