@@ -175,7 +175,7 @@ class PersonControllerTest {
         PersonEntity artist = PersonEntity.builder().name("Artist A").build();
         Page<PersonEntity> page = new PageImpl<>(List.of(artist));
         when(libraryAccessService.allowedLibraryIds(any())).thenReturn(Optional.empty());
-        when(personRepository.findAll(any(Pageable.class))).thenReturn(page);
+        when(personRepository.browseAll(any(Pageable.class))).thenReturn(page);
 
         Page<PersonEntity> result = subject.persons(
                 Optional.of(0), Optional.of(10),
@@ -183,7 +183,7 @@ class PersonControllerTest {
                 Optional.empty(), Optional.empty(), authentication);
 
         assertEquals(1, result.getContent().size());
-        verify(personRepository).findAll(any(Pageable.class));
+        verify(personRepository).browseAll(any(Pageable.class));
         verify(libraryRepository, never()).findById(any());
     }
 
@@ -194,7 +194,7 @@ class PersonControllerTest {
         PersonEntity artist = PersonEntity.builder().name("Artist A").build();
         Page<PersonEntity> page = new PageImpl<>(List.of(artist));
         when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-        when(personRepository.findByLibraryEntity(eq(library), any(Pageable.class))).thenReturn(page);
+        when(personRepository.browseByLibrary(eq(library), any(Pageable.class))).thenReturn(page);
         when(libraryAccessService.canAccess(eq(libraryId), any())).thenReturn(true);
 
         Page<PersonEntity> result = subject.persons(

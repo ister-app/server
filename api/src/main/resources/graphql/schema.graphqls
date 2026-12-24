@@ -98,6 +98,12 @@ type Query {
     cast(showId: ID, movieId: ID, episodeId: ID, page: Int, size: Int): CreditPage
     getPlayQueue(id: ID!): PlayQueue
     libraries: [Library!]
+    """
+    Persons for an overview. Of a music library only the persons that own an album are listed;
+    one who is only credited on tracks (a guest, one half of a duet) is left out and stays
+    reachable through `personById`, the track's `artists` and search. Persons of other libraries
+    are all listed.
+    """
     persons(page: Int, size: Int, sorting: SortingEnum, sortingOrder: SortingOrder, libraryId: ID, filter: MediaFilterInput): PersonPage
     personById(id: ID): Person
     """

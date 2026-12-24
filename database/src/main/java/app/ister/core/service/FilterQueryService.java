@@ -239,6 +239,15 @@ public class FilterQueryService {
     private record Context(String externalId, Instant asOf, Instant reference) {
     }
 
+    /**
+     * Same rule as {@code PersonRepository.OWNS_ALBUM_IF_MUSIC}, so the artist overview lists the
+     * same persons with and without a filter: in a music library only those who own an album.
+     */
+    private static final String ARTIST_OWNS_ALBUM_IF_MUSIC =
+            "(NOT EXISTS (SELECT 1 FROM library_entity ml WHERE ml.id = x.library_entity_id"
+                    + " AND ml.library_type = 'MUSIC')"
+                    + " OR EXISTS (SELECT 1 FROM album_entity oa WHERE oa.person_entity_id = x.id))";
+
     private String buildFromWhere(FilterKind kind, MediaFilter filter, FilterScope scope, Instant asOf,
                                   Params params) {
         Context ctx = new Context(scope.externalId(), asOf, asOf != null ? asOf : Instant.now());
@@ -252,6 +261,9 @@ public class FilterQueryService {
         if (scope.libraryId() != null) {
             sql.append(AND).append(libraryColumn(kind)).append(" = :scopeLibraryId");
             params.values.put("scopeLibraryId", scope.libraryId());
+        }
+        if (kind == FilterKind.ARTIST) {
+            sql.append(AND).append(ARTIST_OWNS_ALBUM_IF_MUSIC);
         }
         sql.append(AND).append(renderGroup(kind, filter, true, params, ctx, 1, new int[]{0}));
         if (params.needsUser) {

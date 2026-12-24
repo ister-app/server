@@ -90,7 +90,7 @@ class PersonControllerGraphQlTest {
         CreditEntity credit = CreditEntity.builder()
                 .characterName("Ally").creditType(CreditType.CAST).castOrder(0).build();
         credit.setId(UUID.randomUUID());
-        when(personRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(person)));
+        when(personRepository.browseAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(person)));
         when(creditRepository.findByPersonEntityId(eq(person.getId()), any(Sort.class))).thenReturn(List.of(credit));
         when(imageRepository.findByPersonEntityIdIn(anyCollection())).thenReturn(List.of());
 

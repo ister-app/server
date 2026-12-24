@@ -183,6 +183,27 @@ class FilterQueryServiceIntegrationTest {
     }
 
     @Test
+    void artistPageLeavesOutMusicPersonsWithoutAnAlbum() {
+        LibraryEntity music = em.persist(LibraryEntity.builder()
+                .libraryType(LibraryType.MUSIC).name("Music-f-artists").build());
+        LibraryEntity books = em.persist(LibraryEntity.builder()
+                .libraryType(LibraryType.BOOK).name("Books-f-artists").build());
+        PersonEntity owner = em.persist(PersonEntity.builder().libraryEntity(music).name("Filter Owner").build());
+        PersonEntity guest = em.persist(PersonEntity.builder().libraryEntity(music).name("Filter Guest").build());
+        PersonEntity author = em.persist(PersonEntity.builder().libraryEntity(books).name("Filter Author").build());
+        AlbumEntity album = em.persist(AlbumEntity.builder()
+                .libraryEntity(music).personEntity(owner).name("Filter Album").releaseYear(2005).build());
+        em.persist(TrackEntity.builder().albumEntity(album).personEntity(guest).number(1).discNumber(1).build());
+        em.flush();
+        MediaFilter named = all(cond(FilterField.TITLE, FilterOperator.CONTAINS, "Filter"));
+
+        assertEquals(List.of(owner.getId()), ids(subject.page(FilterKind.ARTIST, named, SortingEnum.NAME,
+                SortingOrder.ASCENDING, scope(null, music.getId()), PageRequest.of(0, 10))));
+        assertEquals(List.of(author.getId()), ids(subject.page(FilterKind.ARTIST, named, SortingEnum.NAME,
+                SortingOrder.ASCENDING, scope(null, books.getId()), PageRequest.of(0, 10))));
+    }
+
+    @Test
     void libraryScopingKeepsForeignLibrariesOut() {
         MusicFixture visible = musicFixture("c");
         MusicFixture other = musicFixture("d");

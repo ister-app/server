@@ -1121,6 +1121,47 @@ class PostgresRepositoryIntegrationTest {
                 "a book library's authors are never swept");
     }
 
+    /** The artist overview: a music library lists only the persons that own an album. */
+    @Test
+    void personBrowseLeavesOutMusicPersonsWithoutAnAlbum() {
+        LibraryEntity music = em.persist(LibraryEntity.builder().libraryType(LibraryType.MUSIC).name("Music-pbrowse").build());
+        LibraryEntity books = em.persist(LibraryEntity.builder().libraryType(LibraryType.BOOK).name("Books-pbrowse").build());
+        PersonEntity albumArtist = em.persist(PersonEntity.builder().libraryEntity(music).name("B owner-pbrowse").build());
+        PersonEntity secondOwner = em.persist(PersonEntity.builder().libraryEntity(music).name("A owner-pbrowse").build());
+        PersonEntity guest = em.persist(PersonEntity.builder().libraryEntity(music).name("Guest-pbrowse").build());
+        PersonEntity author = em.persist(PersonEntity.builder().libraryEntity(books).name("Author-pbrowse").build());
+        PersonEntity actor = em.persist(PersonEntity.builder().name("Actor-pbrowse").build());
+        AlbumEntity album = em.persist(AlbumEntity.builder().libraryEntity(music).personEntity(albumArtist)
+                .name("Album-pbrowse").releaseYear(2012).build());
+        em.persist(AlbumEntity.builder().libraryEntity(music).personEntity(albumArtist)
+                .name("Album-pbrowse-2").releaseYear(2013).build());
+        em.persist(AlbumEntity.builder().libraryEntity(music).personEntity(secondOwner)
+                .name("Album-pbrowse-3").releaseYear(2014).build());
+        TrackEntity track = em.persist(TrackEntity.builder().albumEntity(album).personEntity(guest).number(1).discNumber(1).build());
+        em.persist(TrackCreditEntity.builder().trackEntity(track).personEntity(guest)
+                .creditType(TrackCreditType.FEATURED).position(1).build());
+        em.flush();
+        Pageable byName = PageRequest.of(0, 10, Sort.by("name").ascending().and(Sort.by("id")));
+
+        Page<PersonEntity> inMusic = personRepository.browseByLibrary(music, byName);
+        assertEquals(List.of(secondOwner.getId(), albumArtist.getId()), ids(inMusic),
+                "only the album owners, sorted, each once however many albums they own");
+        assertEquals(2, inMusic.getTotalElements());
+        assertEquals(1, personRepository.browseByLibrary(music, PageRequest.of(0, 1, Sort.by("name"))).getContent().size());
+        assertEquals(2, personRepository.browseByLibrary(music, PageRequest.of(0, 1, Sort.by("name"))).getTotalElements(),
+                "the count query applies the same rule");
+
+        assertEquals(List.of(author.getId()), ids(personRepository.browseByLibrary(books, byName)),
+                "an author needs no album");
+        assertEquals(List.of(secondOwner.getId(), author.getId(), albumArtist.getId()),
+                ids(personRepository.browseByLibraryIds(List.of(music.getId(), books.getId()), byName)));
+
+        List<UUID> all = ids(personRepository.browseAll(PageRequest.of(0, 200, Sort.by("name"))));
+        assertTrue(all.containsAll(List.of(albumArtist.getId(), secondOwner.getId(), author.getId(), actor.getId())),
+                "persons without a library are kept");
+        assertFalse(all.contains(guest.getId()));
+    }
+
     /** Same shape for episodes: metadata title/air date across every show of the library. */
     @Test
     void episodeBrowseSortsOnMetadataAcrossShows() {

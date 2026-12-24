@@ -26,9 +26,31 @@ public interface PersonRepository extends JpaRepository<PersonEntity, UUID> {
 
     Optional<PersonEntity> findFirstByNameNormalizedAndLibraryEntityIsNullOrderByDateCreatedAsc(String nameNormalized);
 
-    Page<PersonEntity> findByLibraryEntity(LibraryEntity libraryEntity, Pageable pageable);
+    /**
+     * What the {@code browse*} queries leave out: a person of a music library who owns no album.
+     * Such a person is only credited on tracks (a guest, one half of a duet) and would otherwise
+     * fill the artist overview with entries that have nothing of their own to show. Persons of
+     * other libraries, and those without one, are all kept.
+     */
+    String OWNS_ALBUM_IF_MUSIC = "(l is null or l.libraryType <> app.ister.core.enums.LibraryType.MUSIC"
+            + " or exists (select a from AlbumEntity a where a.personEntity = p))";
 
-    Page<PersonEntity> findByLibraryEntityIdIn(Collection<UUID> libraryIds, Pageable pageable);
+    String BROWSE_FROM = " from PersonEntity p left join p.libraryEntity l where ";
+
+    /** The persons of one library for the overview; see {@link #OWNS_ALBUM_IF_MUSIC}. */
+    @Query(value = "select p" + BROWSE_FROM + "l = :library and " + OWNS_ALBUM_IF_MUSIC,
+            countQuery = "select count(p)" + BROWSE_FROM + "l = :library and " + OWNS_ALBUM_IF_MUSIC)
+    Page<PersonEntity> browseByLibrary(@Param("library") LibraryEntity libraryEntity, Pageable pageable);
+
+    /** The persons of several libraries for the overview; see {@link #OWNS_ALBUM_IF_MUSIC}. */
+    @Query(value = "select p" + BROWSE_FROM + "l.id in :libraryIds and " + OWNS_ALBUM_IF_MUSIC,
+            countQuery = "select count(p)" + BROWSE_FROM + "l.id in :libraryIds and " + OWNS_ALBUM_IF_MUSIC)
+    Page<PersonEntity> browseByLibraryIds(@Param("libraryIds") Collection<UUID> libraryIds, Pageable pageable);
+
+    /** Every person for the overview, library-less ones included; see {@link #OWNS_ALBUM_IF_MUSIC}. */
+    @Query(value = "select p" + BROWSE_FROM + OWNS_ALBUM_IF_MUSIC,
+            countQuery = "select count(p)" + BROWSE_FROM + OWNS_ALBUM_IF_MUSIC)
+    Page<PersonEntity> browseAll(Pageable pageable);
 
     List<PersonEntity> findByLibraryEntity_LibraryTypeAndMetadataEntitiesIsEmpty(LibraryType libraryType);
 

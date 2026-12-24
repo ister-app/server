@@ -96,12 +96,12 @@ public class PersonController {
         if (libraryId.isPresent()) {
             return libraryId.filter(id -> libraryAccessService.canAccess(id, authentication))
                     .flatMap(libraryRepository::findById)
-                    .map(lib -> personRepository.findByLibraryEntity(lib, pageable))
+                    .map(lib -> personRepository.browseByLibrary(lib, pageable))
                     .orElseGet(() -> Page.empty(pageable));
         }
         return libraryAccessService.allowedLibraryIds(authentication)
-                .map(allowed -> personRepository.findByLibraryEntityIdIn(allowed, pageable))
-                .orElseGet(() -> personRepository.findAll(pageable));
+                .map(allowed -> personRepository.browseByLibraryIds(allowed, pageable))
+                .orElseGet(() -> personRepository.browseAll(pageable));
     }
 
     @SchemaMapping(typeName = "Person", field = "albums")
