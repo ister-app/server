@@ -15,10 +15,9 @@ import app.ister.core.repository.OtherPathFileRepository;
 import app.ister.core.service.MessageSender;
 import app.ister.core.service.NodeService;
 import app.ister.core.service.ServerEventService;
-import app.ister.core.storage.ObjectRef;
-import app.ister.core.storage.ObjectStore;
 import app.ister.core.storage.ObjectStoreRegistry;
 import app.ister.core.storage.PathStrings;
+import app.ister.disk.scanner.DirectoryFileLister;
 import app.ister.disk.scanner.MusicPathObject;
 import app.ister.disk.scanner.ScanEntry;
 import app.ister.disk.scanner.enums.FileType;
@@ -27,12 +26,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.io.IOException;
-import java.util.Objects;
-import java.util.List;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static app.ister.core.utils.AfterCommitPublisher.publishAfterCommit;
 
@@ -102,7 +95,7 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
      * existing (directory, path) row and relinks the file via the sibling-tracks album lookup.
      */
     private void rescanLocalAlbumImages(DirectoryEntity dir, String albumPath) {
-        for (ScanEntry file : listAlbumFiles(dir, albumPath)) {
+        for (ScanEntry file : DirectoryFileLister.listShallow(dir, albumPath, objectStoreRegistry)) {
             if (new MusicPathObject(dir.getPath(), file.path(), false).getFileType() != FileType.IMAGE) {
                 continue;
             }
@@ -116,38 +109,6 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
                             .directoryEntityUUID(dir.getId())
                             .build(),
                     dir.getName()));
-        }
-    }
-
-    private List<ScanEntry> listAlbumFiles(DirectoryEntity dir, String albumPath) {
-        if (dir.isS3()) {
-            try {
-                ObjectStore store = objectStoreRegistry.forDirectory(dir);
-                return store.listShallow(ObjectRef.parse(albumPath).key() + "/").objects().stream()
-                        .map(o -> new ScanEntry(store.uri(o.key()), true, o.size(), o.lastModified()))
-                        .toList();
-            } catch (RuntimeException e) {
-                log.warn("Could not list album prefix {}: {}", albumPath, e.getMessage());
-                return List.of();
-            }
-        }
-        Path local = Path.of(albumPath);
-        if (!Files.isDirectory(local)) {
-            return List.of();
-        }
-        try (var files = Files.list(local)) {
-            return files.map(file -> {
-                try {
-                    return new ScanEntry(file.toString(), Files.isRegularFile(file), Files.size(file),
-                            Files.getLastModifiedTime(file).toInstant());
-                } catch (IOException e) {
-                    log.warn("Could not read {}: {}", file, e.getMessage());
-                    return null;
-                }
-            }).filter(Objects::nonNull).toList();
-        } catch (IOException e) {
-            log.warn("Could not list album directory {}: {}", albumPath, e.getMessage());
-            return List.of();
         }
     }
 }
