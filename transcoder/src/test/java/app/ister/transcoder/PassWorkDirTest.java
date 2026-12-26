@@ -211,4 +211,40 @@ class PassWorkDirTest {
         assertEquals(-1, PassWorkDir.indexOf("seg_video_fmp4_init.mp4", PassWorkDir.FMP4_PREFIX));
         assertEquals(-1, PassWorkDir.indexOf("seg_video_fmp4_00001.ts", PassWorkDir.FMP4_PREFIX));
     }
+
+    @Test
+    void theHeaderOfAnMp4FileIsWhatComesBeforeItsFirstFragment() throws IOException {
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        file.write(box("ftyp", 24));
+        file.write(box("moov", 700));
+        file.write(box("moof", 100));
+        file.write(box("mdat", 4000));
+        Path withHeader = Files.write(cacheDir.resolve("init_00000.m4s"), file.toByteArray());
+        Path fragmentOnly = Files.write(cacheDir.resolve("no-header.m4s"), box("moof", 100));
+        Path noFragment = Files.write(cacheDir.resolve("no-fragment.mp4"), box("ftyp", 24));
+
+        byte[] header = PassWorkDir.header(withHeader);
+        assertEquals(724, header.length);
+        assertEquals("ftyp", new String(header, 4, 4, java.nio.charset.StandardCharsets.US_ASCII));
+        assertEquals(0, PassWorkDir.header(fragmentOnly).length);
+        assertEquals(0, PassWorkDir.header(noFragment).length);
+    }
+
+    @Test
+    void anHvccBoxWithNothingBehindItsFixedPartHoldsNoParameterSets() {
+        assertFalse(PassWorkDir.holdsParameterSets(box("hvcC", 31)));
+        assertTrue(PassWorkDir.holdsParameterSets(box("hvcC", 120)));
+        assertFalse(PassWorkDir.holdsParameterSets(box("avcC", 120)), "no hvcC box at all");
+        assertFalse(PassWorkDir.holdsParameterSets(new byte[3]));
+    }
+
+    @Test
+    void aScratchDirectoryIsForThisProcessAlone() throws IOException {
+        Path scratch = PassWorkDir.scratchDirectory("ister-test");
+        try {
+            assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(scratch)));
+        } finally {
+            Files.delete(scratch);
+        }
+    }
 }
