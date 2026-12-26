@@ -38,6 +38,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -110,26 +111,8 @@ class AdminDiagnosticsIntegrationTest {
 
         // by path, without naming the directory
         JsonNode byPath = get("/admin/diagnostics/path?path=" + encode(stored));
-        assertEquals("it-diag-disk", byPath.path("directoryName").asText(), byPath.toString());
-        assertEquals("Painted (2021)/Painted (2021).mkv", byPath.path("relativePath").asText());
-        assertTrue(byPath.path("storageChecked").asBoolean());
-        assertTrue(byPath.path("file").path("exists").asBoolean());
-        assertEquals(4, byPath.path("file").path("size").asLong());
-        assertEquals("PICKED_UP", byPath.path("scan").path("outcome").asText(), byPath.toString());
-        assertEquals(2021, byPath.path("scan").path("recognition").path("year").asInt());
-        assertEquals(ids[1].toString(), byPath.path("rows").path("mediaFile").path("id").asText());
-        assertEquals(0, byPath.path("rows").path("mediaFile").path("streams").asInt(), "never analysed: no streams");
-        assertEquals("MOVIE", byPath.path("item").path("type").asText());
-        assertEquals(ids[0].toString(), byPath.path("item").path("id").asText());
-        JsonNode metadata = byPath.path("item").path("metadata");
-        assertEquals(2, metadata.size(), byPath.toString());
-        assertEquals("eng", metadata.get(0).path("language").asText());
-        assertTrue(metadata.get(0).path("description").asBoolean());
-        assertEquals("nld", metadata.get(1).path("language").asText());
-        assertFalse(metadata.get(1).path("description").asBoolean());
-        assertEquals("COVER", byPath.path("item").path("images").get(0).path("type").asText());
-        assertEquals(1, byPath.path("item").path("images").get(0).path("count").asInt());
-        assertEquals(0, byPath.path("deadLetters").size());
+        assertTheFileAndItsRows(byPath, ids[1]);
+        assertTheMovieAndItsMetadata(byPath, ids[0]);
 
         // by media file id: the same answer
         JsonNode byId = get("/admin/diagnostics/path?mediaFileId=" + ids[1]);
@@ -147,6 +130,32 @@ class AdminDiagnosticsIntegrationTest {
         assertEquals(400, status("/admin/diagnostics/path?path=" + encode("/nowhere/a.mkv"), true));
         assertEquals(404, status("/admin/diagnostics/path?mediaFileId=" + UUID.randomUUID(), true));
         assertEquals(401, status("/admin/diagnostics/path?path=" + encode(stored) + "&token=x", false));
+    }
+
+    private static void assertTheFileAndItsRows(JsonNode byPath, UUID mediaFileId) {
+        assertEquals("it-diag-disk", byPath.path("directoryName").asText(), byPath.toString());
+        assertEquals("Painted (2021)/Painted (2021).mkv", byPath.path("relativePath").asText());
+        assertTrue(byPath.path("storageChecked").asBoolean());
+        assertTrue(byPath.path("file").path("exists").asBoolean());
+        assertEquals(4, byPath.path("file").path("size").asLong());
+        assertEquals("PICKED_UP", byPath.path("scan").path("outcome").asText(), byPath.toString());
+        assertEquals(2021, byPath.path("scan").path("recognition").path("year").asInt());
+        assertEquals(mediaFileId.toString(), byPath.path("rows").path("mediaFile").path("id").asText());
+        assertEquals(0, byPath.path("rows").path("mediaFile").path("streams").asInt(), "never analysed: no streams");
+    }
+
+    private static void assertTheMovieAndItsMetadata(JsonNode byPath, UUID movieId) {
+        assertEquals("MOVIE", byPath.path("item").path("type").asText());
+        assertEquals(movieId.toString(), byPath.path("item").path("id").asText());
+        JsonNode metadata = byPath.path("item").path("metadata");
+        assertEquals(2, metadata.size(), byPath.toString());
+        assertEquals("eng", metadata.get(0).path("language").asText());
+        assertTrue(metadata.get(0).path("description").asBoolean());
+        assertEquals("nld", metadata.get(1).path("language").asText());
+        assertFalse(metadata.get(1).path("description").asBoolean());
+        assertEquals("COVER", byPath.path("item").path("images").get(0).path("type").asText());
+        assertEquals(1, byPath.path("item").path("images").get(0).path("count").asInt());
+        assertEquals(0, byPath.path("deadLetters").size());
     }
 
     @Test
@@ -273,7 +282,7 @@ class AdminDiagnosticsIntegrationTest {
                     run = candidate;
                 }
             }
-            assertTrue(run != null, runs.toString());
+            assertNotNull(run, runs.toString());
             assertTrue(run.path("error").isNull(), run.toString());
             assertTrue(run.path("dryRun").asBoolean());
             assertTrue(run.path("affected").asInt() >= 1, run.toString());

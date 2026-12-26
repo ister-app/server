@@ -232,8 +232,12 @@ public class PathDiagnosticsService {
             return new ScanVerdict(ScanOutcome.FOLDER_SCANNED, null, null, null);
         }
         // Without a look at the storage the size comes from the row; no scanner decides on more than "not empty".
-        long size = file != null && file.size() != null ? file.size()
-                : rows.mediaFile() != null ? rows.mediaFile().size() : 1;
+        long size;
+        if (file != null && file.size() != null) {
+            size = file.size();
+        } else {
+            size = rows.mediaFile() != null ? rows.mediaFile().size() : 1;
+        }
         List<String> takenBy = scanners.analyzableBy(directory, path, true, size).stream()
                 // getUserClass: a scanner bean may be a CGLIB proxy, whose own name ends in $$SpringCGLIB$$0
                 .map(scanner -> org.springframework.util.ClassUtils.getUserClass(scanner).getSimpleName()).toList();
@@ -248,6 +252,8 @@ public class PathDiagnosticsService {
         return new ScanVerdict(ScanOutcome.UNSUPPORTED_FILE, null, null, null);
     }
 
+    // The association names are the constants of ITEM_ASSOCIATIONS; the id is bound.
+    @SuppressWarnings("java:S2077")
     private Item item(UUID mediaFileId) {
         for (Map.Entry<String, String> association : ITEM_ASSOCIATIONS.entrySet()) {
             List<UUID> ids = entityManager.createQuery("select m." + association.getKey()
@@ -260,6 +266,8 @@ public class PathDiagnosticsService {
         return null;
     }
 
+    // As above: the association and the image owner are constants of this class.
+    @SuppressWarnings("java:S2077")
     private Item item(String association, String type, UUID id) {
         List<MetadataRow> metadata = entityManager.createQuery("select m.language, m.title, m.description, m.source, m.sourceUri"
                         + " from MetadataEntity m where m." + association + ".id = :id order by m.language", Object[].class)

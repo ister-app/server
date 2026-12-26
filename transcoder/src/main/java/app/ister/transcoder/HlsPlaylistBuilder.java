@@ -323,26 +323,27 @@ public class HlsPlaylistBuilder {
             String audioGroup = "audio-" + resolvedAq.getLabel();
             sb.append(String.format(Locale.ROOT, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d",
                     bandwidths[i], resWidths[i], resHeights[i]));
-            if (frameRate != null) {
-                sb.append(",FRAME-RATE=").append(frameRate);
-            }
-            String codecs = codecsOf(copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO, firstAudio, copied);
-            if (codecs != null) {
-                sb.append(",CODECS=\"").append(codecs).append('"');
-            }
+            appendAttribute(sb, "FRAME-RATE", frameRate, false);
+            String videoCodec = copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO;
+            appendAttribute(sb, "CODECS", codecsOf(videoCodec, firstAudio, copied), true);
             if (copyVideo) {
-                String supplemental = HlsCodecs.supplemental(video);
-                if (supplemental != null) {
-                    sb.append(",SUPPLEMENTAL-CODECS=\"").append(supplemental).append('"');
-                }
-                String range = HlsCodecs.range(video);
-                if (range != null) {
-                    sb.append(",VIDEO-RANGE=").append(range);
-                }
+                appendAttribute(sb, "SUPPLEMENTAL-CODECS", HlsCodecs.supplemental(video), true);
+                appendAttribute(sb, "VIDEO-RANGE", HlsCodecs.range(video), false);
             }
             sb.append(",AUDIO=\"").append(audioGroup).append('"').append(subtitleAttr).append("\n");
             String label = copyVideo && fmp4 ? FMP4_LABEL : videoQualities[i].getLabel();
             sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
+        }
+    }
+
+    /** One attribute of a variant, left out when there is nothing to say for it. */
+    private static void appendAttribute(StringBuilder sb, String name, String value, boolean quoted) {
+        if (value == null) return;
+        sb.append(',').append(name).append('=');
+        if (quoted) {
+            sb.append('"').append(value).append('"');
+        } else {
+            sb.append(value);
         }
     }
 

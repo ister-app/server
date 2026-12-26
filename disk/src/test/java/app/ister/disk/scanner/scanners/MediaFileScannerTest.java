@@ -260,7 +260,7 @@ class MediaFileScannerTest {
         subject.analyze(directory, EXISTING_PATH, true, 1024L);
         subject.analyze(directory, EXISTING_PATH, true, 1024L);
 
-        verify(messageSender, org.mockito.Mockito.times(1)).sendMediaFileFound(
+        verify(messageSender, times(1)).sendMediaFileFound(
                 org.mockito.ArgumentMatchers.argThat(data -> data.isVideoFormatOnly() && EXISTING_PATH.equals(data.getPath())),
                 org.mockito.ArgumentMatchers.eq("disk1"));
         verify(mediaFileRepository, never()).save(any());

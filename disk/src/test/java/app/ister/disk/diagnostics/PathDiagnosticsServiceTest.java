@@ -179,8 +179,10 @@ class PathDiagnosticsServiceTest {
     void aRelativePathMayNotClimbOutOfTheDirectory() {
         DirectoryEntity shows = directory(LibraryType.SHOW, "/media/shows");
 
-        assertThatThrownBy(() -> service.diagnose(shows.getId(), "../movies/a.mkv")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.diagnose(shows.getId(), " ")).isInstanceOf(IllegalArgumentException.class);
+        UUID id = shows.getId();
+
+        assertThatThrownBy(() -> service.diagnose(id, "../movies/a.mkv")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.diagnose(id, " ")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

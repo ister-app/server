@@ -129,7 +129,7 @@ class TranscodeStateServiceTest {
     }
 
     @Test
-    void theSharedStoreIsCountedNextToTheLocalDirectoryAndMayBeDown() throws IOException {
+    void theSharedStoreIsCountedNextToTheLocalDirectoryAndMayBeDown() {
         TmpStore shared = mock(TmpStore.class);
         when(tmpStoreProvider.shared()).thenReturn(Optional.of(shared));
         when(shared.list(mediaFileId)).thenReturn(List.of(

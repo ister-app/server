@@ -20,7 +20,6 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * What this node has of one media file's HLS output: per rendition the segments that are there
@@ -155,8 +154,8 @@ public class TranscodeStateService {
 
     private static List<String> names(Path cacheDir) {
         try (var files = Files.list(cacheDir)) {
-            return files.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).collect(Collectors.toList());
-        } catch (IOException e) {
+            return files.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList();
+        } catch (IOException _) {
             // cleaned up underneath us: the same as not being there
             return List.of();
         }

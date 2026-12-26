@@ -75,16 +75,7 @@ public class CacheCleanupService {
                 if (examples.size() < DRY_RUN_EXAMPLES) {
                     examples.add(file.toString());
                 }
-                if (dryRun) {
-                    if (deleted < DRY_RUN_EXAMPLES) {
-                        log.info("Cache cleanup [dry-run] would delete zombie {} ({} bytes)", file, size);
-                    } else {
-                        log.debug("Cache cleanup [dry-run] would delete zombie {} ({} bytes)", file, size);
-                    }
-                } else {
-                    Files.delete(file);
-                    log.debug("Cache cleanup deleted zombie {} ({} bytes)", file, size);
-                }
+                remove(file, size, dryRun, deleted < DRY_RUN_EXAMPLES);
                 deleted++;
                 bytes += size;
             } else {
@@ -92,6 +83,18 @@ public class CacheCleanupService {
             }
         }
         return new CleanupResult(deleted, bytes, kept, examples);
+    }
+
+    /** Deletes a zombie, or says that it would in a dry run: {@code named} at INFO, the rest at DEBUG. */
+    private static void remove(Path file, long size, boolean dryRun, boolean named) throws IOException {
+        if (!dryRun) {
+            Files.delete(file);
+            log.debug("Cache cleanup deleted zombie {} ({} bytes)", file, size);
+        } else if (named) {
+            log.info("Cache cleanup [dry-run] would delete zombie {} ({} bytes)", file, size);
+        } else {
+            log.debug("Cache cleanup [dry-run] would delete zombie {} ({} bytes)", file, size);
+        }
     }
 
     /**

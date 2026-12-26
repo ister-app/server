@@ -85,7 +85,7 @@ public class MediaFileFoundCheckForStreams {
                 .streamIndex(stream.getIndex())
                 // ffprobe reports "unknown" for e.g. the rtp hint tracks in an iTunes m4v; Jaffree
                 // then hands us null, and codec_name is NOT NULL in the database.
-                .codecName(stream.getCodecName() != null ? stream.getCodecName() : "unknown")
+                .codecName(stream.getCodecName() != null ? stream.getCodecName() : UNKNOWN)
                 .codecType(codecTypeToEnum(stream.getCodecType().toString()))
                 .language(stream.getTag("language"))
                 .title(stream.getTag("title"))
@@ -105,7 +105,8 @@ public class MediaFileFoundCheckForStreams {
     static final String DOVI_SIDE_DATA = "DOVI configuration record";
 
     /** What {@code pixFmt} holds when ffprobe cannot tell: the stream was looked at, see the entity. */
-    static final String UNKNOWN_PIX_FMT = "unknown";
+    private static final String UNKNOWN = "unknown";
+    static final String UNKNOWN_PIX_FMT = UNKNOWN;
 
     /**
      * Fills in what a video stream is made of (see {@link MediaFileStreamEntity#getPixFmt()}).

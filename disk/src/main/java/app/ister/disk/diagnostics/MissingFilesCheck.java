@@ -160,7 +160,7 @@ public class MissingFilesCheck {
             String name = target.directory().getName();
             log.info("Missing-files check for {}: {} of {} rows have no file{}", name, result.missing().size(),
                     result.checked(), result.error() == null ? "" : " (" + result.error() + ")");
-            maintenanceRunService.record(MaintenanceRunEntity.MISSING_FILES, name, true, result.missing().size(), 0,
+            maintenanceRunService.recordRun(MaintenanceRunEntity.MISSING_FILES, name, true, result.missing().size(), 0,
                     result.checked() - result.missing().size(), result.missing(), result.error());
             return Optional.of(result);
         } finally {

@@ -82,7 +82,7 @@ class MissingFilesCheckTest {
         assertEquals(4, result.checked());
         assertEquals(List.of("/mnt/movies/B (2021)/B.mkv", "/mnt/movies/B (2021)/B.nld.srt"), result.missing());
         assertNull(result.error());
-        verify(maintenanceRunService).record(MaintenanceRunEntity.MISSING_FILES, "movies-disk", true, 2, 0, 2,
+        verify(maintenanceRunService).recordRun(MaintenanceRunEntity.MISSING_FILES, "movies-disk", true, 2, 0, 2,
                 result.missing(), null);
         verify(fileAccess, never()).delete(any(), anyString());
     }
@@ -96,8 +96,8 @@ class MissingFilesCheckTest {
         assertTrue(result.missing().isEmpty());
         assertTrue(result.error().contains("/mnt/movies"), result.error());
         verify(fileAccess, never()).exists(any(), anyString());
-        verify(maintenanceRunService).record(eq(MaintenanceRunEntity.MISSING_FILES), eq("movies-disk"), eq(true),
-                eq(0L), eq(0L), eq(0L), eq(List.of()), eq(result.error()));
+        verify(maintenanceRunService).recordRun(MaintenanceRunEntity.MISSING_FILES, "movies-disk", true,
+                0L, 0L, 0L, List.of(), result.error());
     }
 
     @Test
@@ -144,9 +144,9 @@ class MissingFilesCheckTest {
 
         check.runScheduled();
 
-        verify(maintenanceRunService).record(eq(MaintenanceRunEntity.MISSING_FILES), eq("movies-disk"), anyBoolean(),
+        verify(maintenanceRunService).recordRun(eq(MaintenanceRunEntity.MISSING_FILES), eq("movies-disk"), anyBoolean(),
                 eq(0L), anyLong(), eq(4L), eq(List.of()), isNull());
-        verify(maintenanceRunService, never()).record(anyString(), eq("shared-bucket"), anyBoolean(), anyLong(),
+        verify(maintenanceRunService, never()).recordRun(anyString(), eq("shared-bucket"), anyBoolean(), anyLong(),
                 anyLong(), anyLong(), any(), any());
     }
 

@@ -153,7 +153,12 @@ final class HlsCodecs {
             default -> deep ? "2.4" : "1.6";
         };
         Integer level = stream.getLevel();
-        int idc = level == null || level <= 0 ? (stream.getHeight() > 1088 ? 153 : 123) : level;
+        int idc;
+        if (level != null && level > 0) {
+            idc = level;
+        } else {
+            idc = stream.getHeight() > 1088 ? 153 : 123;
+        }
         return String.format(Locale.ROOT, "hvc1.%s.L%d.B0", general, idc);
     }
 }

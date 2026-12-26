@@ -53,8 +53,14 @@ public class ConsistencyReportService {
                         String order, Function<Object[], Item> mapper) {
     }
 
+    private static final String MOVIE = "MOVIE";
+    private static final String MOVIE_ENTITY = "MovieEntity";
+    private static final String SHOW_ENTITY = "ShowEntity";
+
     private final EntityManager entityManager;
 
+    // Every piece of the queries is a constant of this class; what a caller gives is bound.
+    @SuppressWarnings("java:S2077")
     @Transactional(readOnly = true)
     public Report report(Check check, UUID libraryId, Integer limit) {
         int max = Math.clamp(limit == null ? DEFAULT_LIMIT : limit, 1, MAX_LIMIT);
@@ -82,18 +88,18 @@ public class ConsistencyReportService {
     private static List<Part> parts(Check check) {
         return switch (check) {
             case ITEMS_WITHOUT_METADATA -> List.of(
-                    named("MOVIE", "MovieEntity", noMetadata("movieEntity")),
-                    named("SHOW", "ShowEntity", noMetadata("showEntity")),
+                    named(MOVIE, MOVIE_ENTITY, noMetadata("movieEntity")),
+                    named("SHOW", SHOW_ENTITY, noMetadata("showEntity")),
                     new Part("EPISODE", "x.id, s.name, se.number, x.number",
                             "EpisodeEntity x join x.showEntity s join x.seasonEntity se",
                             noMetadata("episodeEntity"), "s.libraryEntity.id", "s.name, se.number, x.number, x.id",
                             row -> new Item("EPISODE", (UUID) row[0],
-                                    String.format("%s S%02dE%02d", row[1], (Integer) row[2], (Integer) row[3]), null)),
+                                    String.format("%s S%02dE%02d", row[1], row[2], row[3]), null)),
                     named("ALBUM", "AlbumEntity", noMetadata("albumEntity")),
                     named("BOOK", "BookEntity", noMetadata("bookEntity")));
             case ITEMS_WITHOUT_ARTWORK -> List.of(
-                    named("MOVIE", "MovieEntity", noImage("movieEntityId")),
-                    named("SHOW", "ShowEntity", noImage("showEntityId")),
+                    named(MOVIE, MOVIE_ENTITY, noImage("movieEntityId")),
+                    named("SHOW", SHOW_ENTITY, noImage("showEntityId")),
                     named("ALBUM", "AlbumEntity", noImage("albumEntityId")),
                     named("BOOK", "BookEntity", noImage("bookEntityId")));
             case MEDIA_FILES_WITHOUT_STREAMS -> List.of(
@@ -102,7 +108,7 @@ public class ConsistencyReportService {
                                     + " and not exists (select st.id from MediaFileStreamEntity st where st.mediaFileEntity = x)",
                             "x.directoryEntity.libraryEntity.id", "x.path, x.id",
                             row -> new Item("MEDIA_FILE", (UUID) row[0], fileName((String) row[1]), (String) row[1])));
-            case DUPLICATE_TMDB_IDS -> List.of(duplicates("MOVIE", "MovieEntity"), duplicates("SHOW", "ShowEntity"));
+            case DUPLICATE_TMDB_IDS -> List.of(duplicates(MOVIE, MOVIE_ENTITY), duplicates("SHOW", SHOW_ENTITY));
         };
     }
 

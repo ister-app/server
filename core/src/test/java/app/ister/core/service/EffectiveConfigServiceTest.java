@@ -81,7 +81,7 @@ class EffectiveConfigServiceTest {
         assertEquals("https://user:******@maps.example/api?token=******&lang=nl", url);
         assertFalse(url.contains("hunter2"));
         assertEquals("", find(properties, "app.ister.server.empty").value(), "an empty value is not a secret");
-        assertNull(EffectiveConfigService.mask("app.ister.x.password", null));
+        assertNull(EffectiveConfigService.masked("app.ister.x.password", null));
     }
 
     @Test

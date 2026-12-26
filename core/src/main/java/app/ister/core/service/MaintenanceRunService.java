@@ -43,7 +43,7 @@ public class MaintenanceRunService {
      * @param error    why the run failed, or null
      */
     @SuppressWarnings("java:S107") // the columns of one outcome
-    public void record(String job, String directoryName, boolean dryRun, long affected, long bytes, long kept,
+    public void recordRun(String job, String directoryName, boolean dryRun, long affected, long bytes, long kept,
                        List<String> examples, String error) {
         try {
             transaction.executeWithoutResult(_ -> {

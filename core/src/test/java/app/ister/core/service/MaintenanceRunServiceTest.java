@@ -32,7 +32,7 @@ class MaintenanceRunServiceTest {
         when(repository.findByJobAndDirectoryName("CACHE_CLEANUP", "cache")).thenReturn(Optional.empty());
         List<String> examples = IntStream.range(0, 80).mapToObj(i -> "/cache/" + i + ".jpg").toList();
 
-        service.record(MaintenanceRunEntity.CACHE_CLEANUP, "cache", true, 80, 4096, 12, examples, null);
+        service.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, "cache", true, 80, 4096, 12, examples, null);
 
         ArgumentCaptor<MaintenanceRunEntity> saved = ArgumentCaptor.forClass(MaintenanceRunEntity.class);
         verify(repository).save(saved.capture());
@@ -56,7 +56,7 @@ class MaintenanceRunServiceTest {
         existing.setError("old failure");
         when(repository.findByJobAndDirectoryName("MISSING_FILES", "movies")).thenReturn(Optional.of(existing));
 
-        service.record(MaintenanceRunEntity.MISSING_FILES, "movies", true, 0, 0, 10, List.of(), null);
+        service.recordRun(MaintenanceRunEntity.MISSING_FILES, "movies", true, 0, 0, 10, List.of(), null);
 
         ArgumentCaptor<MaintenanceRunEntity> saved = ArgumentCaptor.forClass(MaintenanceRunEntity.class);
         verify(repository).save(saved.capture());
@@ -70,6 +70,6 @@ class MaintenanceRunServiceTest {
     void aFailingDatabaseNeverFailsTheJob() {
         when(repository.findByJobAndDirectoryName(any(), any())).thenThrow(new IllegalStateException("db down"));
 
-        assertDoesNotThrow(() -> service.record(MaintenanceRunEntity.CACHE_CLEANUP, "cache", false, 1, 1, 1, null, null));
+        assertDoesNotThrow(() -> service.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, "cache", false, 1, 1, 1, null, null));
     }
 }

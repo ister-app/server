@@ -56,6 +56,11 @@ import java.util.stream.Collectors;
 public class HlsTranscodeService {
 
     private static final String FORMAT_MPEGTS = "mpegts";
+    private static final String FORMAT_SEGMENT = "segment";
+    private static final String ARG_SEGMENT_FORMAT = "-segment_format";
+    private static final String FIRST_VIDEO = "0:v:0";
+    private static final String VIDEO_RENDITION = "video_";
+    private static final String AUDIO_RENDITION = "audio_";
     private static final String ARG_SEGMENT_TIMES = "-segment_times";
     private static final String ARG_FORCE_KEY_FRAMES = "-force_key_frames";
     private static final String EXTINF = "#EXTINF:";
@@ -395,9 +400,9 @@ public class HlsTranscodeService {
         int sep = generationKey.indexOf('_');
         if (sep < 0) return false;
         String rendition = renditionOf(generationKey.substring(sep + 1));
-        return rendition.equals("video_" + VideoQuality.COPY.getLabel())
-                || rendition.equals("video_" + HlsPlaylistBuilder.FMP4_LABEL)
-                || (rendition.startsWith("audio_") && rendition.endsWith("_" + AudioQuality.COPY.getLabel()));
+        return rendition.equals(VIDEO_RENDITION + VideoQuality.COPY.getLabel())
+                || rendition.equals(VIDEO_RENDITION + HlsPlaylistBuilder.FMP4_LABEL)
+                || (rendition.startsWith(AUDIO_RENDITION) && rendition.endsWith("_" + AudioQuality.COPY.getLabel()));
     }
 
     /** {@code <rendition>@<startSegment>} to the start segment; a pass without one begins at zero. */
@@ -516,7 +521,7 @@ public class HlsTranscodeService {
         int sep = generationKey.indexOf('_');
         if (sep < 0) return null;
         String rest = renditionOf(generationKey.substring(sep + 1));
-        return rest.startsWith("video_") || rest.startsWith("audio_") ? "seg_" + rest + "_" : null;
+        return rest.startsWith(VIDEO_RENDITION) || rest.startsWith(AUDIO_RENDITION) ? "seg_" + rest + "_" : null;
     }
 
     /** A pass key without its {@code @<startSegment>} suffix: the rendition it works on. */
@@ -662,6 +667,15 @@ public class HlsTranscodeService {
         }
     }
 
+    /** Why a pass failed, in words for whoever looks at what ended. */
+    private String failureOf(String generationKey, Exception failure) {
+        if (failure instanceof PassTimingException) {
+            // The file switched to from-zero passes; the retry must not find a failure here.
+            activeGenerations.remove(generationKey);
+        }
+        return failure.getMessage() == null ? failure.toString() : failure.getMessage();
+    }
+
     private void runPass(String generationKey, String mediaFileId, boolean background, boolean pooled,
                          Runnable passStarter, CompletableFuture<Void> future) {
         if (background && preemptedFiles.contains(mediaFileId)) {
@@ -697,11 +711,7 @@ public class HlsTranscodeService {
                 reason = "interrupted to make room for other work on this file or for interactive playback";
             } else {
                 outcome = EndOutcome.FAILED;
-                reason = t.getMessage() == null ? t.toString() : t.getMessage();
-                if (t instanceof PassTimingException) {
-                    // The file switched to from-zero passes; the retry must not find a failure here.
-                    activeGenerations.remove(generationKey);
-                }
+                reason = failureOf(generationKey, t);
             }
             future.completeExceptionally(t);
         } finally {
@@ -936,9 +946,9 @@ public class HlsTranscodeService {
         HardwareAccel hw = HardwareAccel.fromString(hwaccelProperty);
 
         var output = UrlOutput.toUrl(work.outputPattern().toString())
-                .setFormat("segment")
-                .addArguments("-segment_format", fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS)
-                .addArguments("-map", "0:v:0")
+                .setFormat(FORMAT_SEGMENT)
+                .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS)
+                .addArguments("-map", FIRST_VIDEO)
                 .addArgument("-an");
 
         addVideoCodec(output, quality, hw);
@@ -1077,8 +1087,8 @@ public class HlsTranscodeService {
         // -vn guarantees an attached cover-art picture can never pull FFmpeg into a video
         // encode/mux path; only the explicitly mapped audio stream is written.
         var output = UrlOutput.toUrl(work.outputPattern().toString())
-                .setFormat("segment")
-                .addArguments("-segment_format", FORMAT_MPEGTS)
+                .setFormat(FORMAT_SEGMENT)
+                .addArguments(ARG_SEGMENT_FORMAT, FORMAT_MPEGTS)
                 .addArguments("-map", "0:" + streamIdx)
                 .addArgument("-vn");
 
@@ -1412,7 +1422,7 @@ public class HlsTranscodeService {
     static String playlistNameFor(String segmentPrefix) {
         if (!segmentPrefix.startsWith("seg_") || !segmentPrefix.endsWith("_")) return null;
         String middle = segmentPrefix.substring("seg_".length(), segmentPrefix.length() - 1);
-        if (!middle.startsWith("video_") && !middle.startsWith("audio_")) return null;
+        if (!middle.startsWith(VIDEO_RENDITION) && !middle.startsWith(AUDIO_RENDITION)) return null;
         return "stream_" + middle + EXT_M3U8;
     }
 
@@ -1814,7 +1824,7 @@ public class HlsTranscodeService {
 
         UrlOutput output = UrlOutput.toPath(outputPath)
                 .setFormat(FORMAT_MPEGTS)
-                .addArguments("-map", "0:v:0")
+                .addArguments("-map", FIRST_VIDEO)
                 .addArgument("-an");
 
         if (quality == VideoQuality.COPY) {
@@ -1859,6 +1869,21 @@ public class HlsTranscodeService {
 
     /** The header of a file's video in fragmented MP4, and the sample entry it was written with. */
     record Fmp4Head(String tag, byte[] header) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Fmp4Head(String otherTag, byte[] otherHeader)
+                    && tag.equals(otherTag) && java.util.Arrays.equals(header, otherHeader);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * tag.hashCode() + java.util.Arrays.hashCode(header);
+        }
+
+        @Override
+        public String toString() {
+            return "Fmp4Head[tag=" + tag + ", header=" + header.length + " bytes]";
+        }
     }
 
     private final ConcurrentHashMap<String, Fmp4Head> fmp4Heads = new ConcurrentHashMap<>();
@@ -1878,7 +1903,7 @@ public class HlsTranscodeService {
                 case "dvh1" -> "dvhe";
                 default -> null;
             };
-            if (inBand == null || holdsParameterSets(head.header())) {
+            if (inBand == null || PassWorkDir.holdsParameterSets(head.header())) {
                 return head;
             }
             log.debug("{} keeps its parameter sets with the pictures: fragmented MP4 as {}", inputPath, inBand);
@@ -1886,27 +1911,15 @@ public class HlsTranscodeService {
         });
     }
 
-    /** An {@code hvcC} box with nothing behind its fixed part holds no parameter sets. */
-    private static final int EMPTY_HVCC = 8 + 23;
-
-    static boolean holdsParameterSets(byte[] header) {
-        for (int i = 4; i + 4 <= header.length; i++) {
-            if (header[i] == 'h' && header[i + 1] == 'v' && header[i + 2] == 'c' && header[i + 3] == 'C') {
-                return java.nio.ByteBuffer.wrap(header, i - 4, 4).getInt() > EMPTY_HVCC;
-            }
-        }
-        return false;
-    }
-
     private byte[] writeFmp4Header(String inputPath, String tag) {
         Path workDir = null;
         try {
-            workDir = Files.createTempDirectory("ister-fmp4-head");
+            workDir = PassWorkDir.scratchDirectory("ister-fmp4-head");
             Path first = workDir.resolve("init_00000" + PassWorkDir.FMP4_SUFFIX);
             UrlOutput output = UrlOutput.toUrl(workDir.resolve("init_%05d" + PassWorkDir.FMP4_SUFFIX).toString())
-                    .setFormat("segment")
-                    .addArguments("-segment_format", FORMAT_MP4)
-                    .addArguments("-map", "0:v:0")
+                    .setFormat(FORMAT_SEGMENT)
+                    .addArguments(ARG_SEGMENT_FORMAT, FORMAT_MP4)
+                    .addArguments("-map", FIRST_VIDEO)
                     .addArgument("-an")
                     .addArguments("-c:v", "copy")
                     .addArguments("-tag:v", tag)
@@ -1920,17 +1933,11 @@ public class HlsTranscodeService {
                     .addOutput(output)
                     .setOverwriteOutput(true)
                     .setLogLevel(LogLevel.ERROR), 120, "fmp4 header");
-            try (java.nio.channels.FileChannel in = java.nio.channels.FileChannel.open(first)) {
-                long length = PassWorkDir.headerLength(in);
-                if (length <= 0 || length > 1 << 20) {
-                    throw new IllegalStateException("No MP4 header in what FFmpeg wrote for " + inputPath);
-                }
-                java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate((int) length);
-                while (header.hasRemaining() && in.read(header, header.position()) > 0) {
-                    // until the header is in
-                }
-                return header.array();
+            byte[] header = PassWorkDir.header(first);
+            if (header.length == 0) {
+                throw new IllegalStateException("No MP4 header in what FFmpeg wrote for " + inputPath);
             }
+            return header;
         } catch (IOException e) {
             throw new IllegalStateException("Could not write the MP4 header of " + inputPath, e);
         } finally {

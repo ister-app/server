@@ -79,7 +79,7 @@ public class DeadLetterService {
             }
             return found;
         });
-        return result == null ? List.of() : result;
+        return java.util.Objects.requireNonNullElseGet(result, List::of);
     }
 
     /**

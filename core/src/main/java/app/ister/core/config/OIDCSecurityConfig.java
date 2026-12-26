@@ -47,7 +47,7 @@ public class OIDCSecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
-            @Value("${app.ister.server.url}") String serverUrl) throws Exception {
+            @Value("${app.ister.server.url}") String serverUrl) {
         String pathPrefix = extractPathPrefix(serverUrl);
         http
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt

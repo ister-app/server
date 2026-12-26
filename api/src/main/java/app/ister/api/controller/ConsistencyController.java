@@ -26,7 +26,7 @@ public class ConsistencyController {
         static MaintenanceRun from(MaintenanceRunEntity run) {
             return new MaintenanceRun(run.getJob(), run.getDirectoryName(), run.getNodeName(),
                     String.valueOf(run.getRanAt()), run.isDryRun(), (int) Math.min(Integer.MAX_VALUE, run.getAffected()),
-                    run.getBytes(), (int) Math.min(Integer.MAX_VALUE, run.getKept()),
+                    (double) run.getBytes(), (int) Math.min(Integer.MAX_VALUE, run.getKept()),
                     run.getExamples() == null ? List.of() : List.of(run.getExamples().split("\n")), run.getError());
         }
     }

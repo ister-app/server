@@ -125,54 +125,18 @@ public class FfprobeService {
         Float duration = header.getFormat() == null ? null : header.getFormat().getDuration();
         if (video == null || duration == null) return null;
 
-        // mkvextract numbers the tracks as FFmpeg numbers the streams; the lookups below are
-        // what that rests on.
-        long[] cues = MatroskaCues.read(mkvextractPath, filePath, video);
-        if (cues.length < 2) return null;
-        long lastCue = cues[cues.length - 1];
-        if (MatroskaCues.longestGap(cues) > MAX_CUE_GAP_SECONDS * 1_000_000
-                || duration - lastCue / 1_000_000.0 > MAX_CUE_TAIL_SECONDS) {
-            log.debug("The cues of {} are too sparse for a grid ({} of them, the last at {} s of {} s)",
-                    filePath, cues.length, lastCue / 1_000_000.0, duration);
-            return null;
-        }
-
-        long[] lookedUp = {cues[cues.length / 4], cues[cues.length / 2], cues[cues.length * 3 / 4]};
-        StringBuilder intervals = new StringBuilder(String.format(Locale.ROOT, "%%+%.1f", CUE_HEAD_SECONDS));
-        for (long cue : lookedUp) {
-            intervals.append(String.format(Locale.ROOT, ",%.6f%%+0.1", cue / 1_000_000.0));
-        }
-        // The last interval has an end too, past the end of the file, and the probe asks for
-        // packets only: FFprobe 9.0.3 on the images returns nothing for an interval without an
-        // end when the streams are asked for with it (the same build does on a desktop).
-        intervals.append(String.format(Locale.ROOT, ",%.6f%%+%.0f", lastCue / 1_000_000.0, 2 * MAX_CUE_TAIL_SECONDS));
-        // No -select_streams, see executeSeeking.
-        FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
-                .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time,flags")
-                .setReadIntervals(intervals.toString())
-                .setInput(filePath)
-                .setLogLevel(LogLevel.ERROR), filePath);
-        TimeBase timeBase = timeBasesOf(header).get(video);
-
-        java.util.TreeSet<Long> keyframes = new java.util.TreeSet<>();
-        double lastPacketEnd = Double.NaN;
-        for (var packet : result.getPackets()) {
-            if (!video.equals(packet.getStreamIndex())) continue;
-            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
-            if (Double.isNaN(pts)) continue;
-            double end = endOf(packet, timeBase);
-            if (Double.isNaN(lastPacketEnd) || end > lastPacketEnd) lastPacketEnd = end;
-            if (packet.getFlags() != null && packet.getFlags().contains("K")) {
-                keyframes.add(Math.round(pts * 1_000_000.0));
-            }
-        }
-        if (keyframes.isEmpty() || keyframes.first() > cues[0] || !keyframes.contains(lastCue)
-                || !java.util.Arrays.stream(lookedUp).allMatch(keyframes::contains)) {
+        long[] cues = usableCues(filePath, video, duration);
+        if (cues == null) return null;
+        long[] lookedUp = {cues[cues.length / 4], cues[cues.length / 2], cues[cues.length * 3 / 4], cues[cues.length - 1]};
+        SeenVideo seen = lookUp(filePath, video, timeBasesOf(header).get(video), lookedUp);
+        if (seen.keyframes().isEmpty() || seen.keyframes().first() > cues[0]
+                || !java.util.Arrays.stream(lookedUp).allMatch(seen.keyframes()::contains)) {
             log.debug("The cues of {} are not the keyframes of its video", filePath);
             return null;
         }
 
         // Every keyframe that was seen is one a scan would have found too.
+        java.util.TreeSet<Long> keyframes = seen.keyframes();
         for (long cue : cues) keyframes.add(cue);
         List<Double> candidates = new ArrayList<>();
         double lastPts = Double.NEGATIVE_INFINITY;
@@ -185,8 +149,68 @@ public class FfprobeService {
         }
         double lastKeyframe = keyframes.last() / 1_000_000.0;
         log.debug("Took {} cut candidates from the {} cues of {} (last keyframe {}, last packet ends {})",
-                candidates.size(), cues.length, filePath, lastKeyframe, lastPacketEnd);
-        return new VideoTiming(candidates, lastKeyframe, lastPacketEnd);
+                candidates.size(), cues.length, filePath, lastKeyframe, seen.lastPacketEnd());
+        return new VideoTiming(candidates, lastKeyframe, seen.lastPacketEnd());
+    }
+
+    /**
+     * The cues of the video track when there are enough of them for a grid, or null: at least
+     * two, none further apart than {@link #MAX_CUE_GAP_SECONDS} and the last one no more than
+     * {@link #MAX_CUE_TAIL_SECONDS} before the end of the file.
+     */
+    private long[] usableCues(String filePath, int video, float duration) {
+        // mkvextract numbers the tracks as FFmpeg numbers the streams; the lookups are what
+        // that rests on.
+        long[] cues = MatroskaCues.read(mkvextractPath, filePath, video);
+        if (cues.length < 2) return null;
+        long lastCue = cues[cues.length - 1];
+        if (MatroskaCues.longestGap(cues) > MAX_CUE_GAP_SECONDS * 1_000_000
+                || duration - lastCue / 1_000_000.0 > MAX_CUE_TAIL_SECONDS) {
+            log.debug("The cues of {} are too sparse for a grid ({} of them, the last at {} s of {} s)",
+                    filePath, cues.length, lastCue / 1_000_000.0, duration);
+            return null;
+        }
+        return cues;
+    }
+
+    /** The keyframes of the video one probe came across, in microseconds, and where its last packet ends. */
+    private record SeenVideo(java.util.TreeSet<Long> keyframes, double lastPacketEnd) {
+    }
+
+    /**
+     * Reads the beginning of the file, a moment at each of {@code lookedUp} but the last, and
+     * from the last one to the end.
+     */
+    private SeenVideo lookUp(String filePath, Integer video, TimeBase timeBase, long[] lookedUp) {
+        StringBuilder intervals = new StringBuilder(String.format(Locale.ROOT, "%%+%.1f", CUE_HEAD_SECONDS));
+        for (int i = 0; i < lookedUp.length - 1; i++) {
+            intervals.append(String.format(Locale.ROOT, ",%.6f%%+0.1", lookedUp[i] / 1_000_000.0));
+        }
+        // The last interval has an end too, past the end of the file, and the probe asks for
+        // packets only: FFprobe 9.0.3 on the images returns nothing for an interval without an
+        // end when the streams are asked for with it (the same build does on a desktop).
+        intervals.append(String.format(Locale.ROOT, ",%.6f%%+%.0f",
+                lookedUp[lookedUp.length - 1] / 1_000_000.0, 2 * MAX_CUE_TAIL_SECONDS));
+        // No -select_streams, see executeSeeking.
+        FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
+                .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time,flags")
+                .setReadIntervals(intervals.toString())
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR), filePath);
+
+        java.util.TreeSet<Long> keyframes = new java.util.TreeSet<>();
+        double lastPacketEnd = Double.NaN;
+        for (var packet : result.getPackets()) {
+            double pts = video.equals(packet.getStreamIndex())
+                    ? exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase) : Double.NaN;
+            if (Double.isNaN(pts)) continue;
+            double end = endOf(packet, timeBase);
+            if (Double.isNaN(lastPacketEnd) || end > lastPacketEnd) lastPacketEnd = end;
+            if (packet.getFlags() != null && packet.getFlags().contains("K")) {
+                keyframes.add(Math.round(pts * 1_000_000.0));
+            }
+        }
+        return new SeenVideo(keyframes, lastPacketEnd);
     }
 
     /**

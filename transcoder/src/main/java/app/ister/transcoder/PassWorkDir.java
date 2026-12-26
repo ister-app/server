@@ -194,6 +194,37 @@ final class PassWorkDir {
         return stripped;
     }
 
+    /** A directory in the system's temp directory that only this process can get into. */
+    static Path scratchDirectory(String prefix) throws IOException {
+        return Files.createTempDirectory(prefix, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+    }
+
+    /** What comes before the first {@code moof} box of an MP4 file; empty when that is nothing sensible. */
+    static byte[] header(Path file) throws IOException {
+        try (FileChannel in = FileChannel.open(file)) {
+            long length = headerLength(in);
+            if (length <= 0 || length > 1 << 20) return new byte[0];
+            ByteBuffer header = ByteBuffer.allocate((int) length);
+            while (header.hasRemaining() && in.read(header, header.position()) > 0) {
+                // until the header is in
+            }
+            return header.array();
+        }
+    }
+
+    /** An {@code hvcC} box with nothing behind its fixed part holds no parameter sets. */
+    private static final int EMPTY_HVCC = 8 + 23;
+
+    static boolean holdsParameterSets(byte[] header) {
+        for (int i = 4; i + 4 <= header.length; i++) {
+            if (header[i] == 'h' && header[i + 1] == 'v' && header[i + 2] == 'c' && header[i + 3] == 'C') {
+                return ByteBuffer.wrap(header, i - 4, 4).getInt() > EMPTY_HVCC;
+            }
+        }
+        return false;
+    }
+
     /** Where the first {@code moof} box of an MP4 file begins; 0 when it has none. */
     static long headerLength(FileChannel file) throws IOException {
         ByteBuffer header = ByteBuffer.allocate(BOX_HEADER * 2);
@@ -205,14 +236,14 @@ final class PassWorkDir {
                 // until the header of the box is in, or the file ends
             }
             header.flip();
-            if (header.remaining() < BOX_HEADER) break;
+            if (header.remaining() < BOX_HEADER) return 0;
             long length = Integer.toUnsignedLong(header.getInt());
             int type = header.getInt();
             if (type == MOOF) return at;
             if (length == 1 && header.remaining() >= BOX_HEADER) {
                 length = header.getLong();
             }
-            if (length < BOX_HEADER) break;
+            if (length < BOX_HEADER) return 0;
             at += length;
         }
         return 0;

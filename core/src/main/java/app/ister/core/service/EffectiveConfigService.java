@@ -82,7 +82,7 @@ public class EffectiveConfigService {
             if (source == null) {
                 continue; // a Spring key nobody set
             }
-            properties.add(new Property(name, mask(name, resolve(name)), source));
+            properties.add(new Property(name, masked(name, resolve(name)), source));
         }
         return properties;
     }
@@ -107,7 +107,7 @@ public class EffectiveConfigService {
         return null;
     }
 
-    static String mask(String name, String value) {
+    static String masked(String name, String value) {
         if (value == null || value.isEmpty()) {
             return value;
         }

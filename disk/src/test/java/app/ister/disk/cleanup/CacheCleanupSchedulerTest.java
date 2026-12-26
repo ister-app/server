@@ -158,7 +158,7 @@ class CacheCleanupSchedulerTest {
 
         subject.run();
 
-        verify(maintenanceRunService).record(app.ister.core.entity.MaintenanceRunEntity.CACHE_CLEANUP,
+        verify(maintenanceRunService).recordRun(app.ister.core.entity.MaintenanceRunEntity.CACHE_CLEANUP,
                 cacheDir.getName(), false, 1, 1024, 2, List.of(cachePath + "/zombie.jpg"), null);
 
         @SuppressWarnings("unchecked")

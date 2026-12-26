@@ -51,7 +51,8 @@ class NodeRuntimeFactsTest {
 
     @Test
     void withoutAHikariPoolThereIsNoPoolFact() {
-        when(provider.getIfAvailable()).thenReturn(mock(DataSource.class));
+        DataSource notHikari = mock(DataSource.class);
+        when(provider.getIfAvailable()).thenReturn(notHikari);
         facts.samplePool();
         assertNull(facts.takeDbPool());
 

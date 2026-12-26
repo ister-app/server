@@ -151,11 +151,11 @@ public class CacheCleanupScheduler {
             log.info("Cache cleanup {} for {}: {} zombie files ({} MB), {} referenced kept",
                     dryRun ? "[dry-run]" : "[live]", cacheDir.getPath(),
                     res.filesDeleted(), res.bytesFreed() / (1024 * 1024), res.filesKept());
-            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+            maintenanceRunService.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
                     res.filesDeleted(), res.bytesFreed(), res.filesKept(), res.examples(), null);
         } catch (IOException e) {
             log.error("Cache cleanup failed for {}", cacheDir.getPath(), e);
-            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+            maintenanceRunService.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
                     0, 0, 0, List.of(), e.toString());
         }
     }
@@ -194,11 +194,11 @@ public class CacheCleanupScheduler {
             }
             log.info("Cache cleanup {} for {}: {} zombie objects ({} MB), {} referenced kept",
                     dryRun ? "[dry-run]" : "[live]", cacheDir.getPath(), deleted, bytes / (1024 * 1024), kept);
-            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+            maintenanceRunService.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
                     deleted, bytes, kept, examples, null);
         } catch (IOException | RuntimeException e) {
             log.error("Shared cache cleanup failed for {}", cacheDir.getPath(), e);
-            maintenanceRunService.record(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
+            maintenanceRunService.recordRun(MaintenanceRunEntity.CACHE_CLEANUP, cacheDir.getName(), dryRun,
                     deleted, bytes, kept, examples, e.toString());
         }
     }

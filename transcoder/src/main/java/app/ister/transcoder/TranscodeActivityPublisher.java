@@ -68,19 +68,7 @@ public class TranscodeActivityPublisher {
 
     @Scheduled(fixedDelay = 2000)
     public void publishIfChanged() {
-        List<TranscodePass> passes = transcodeService.runningPassesSnapshot().stream()
-                .map(pass -> {
-                    ActivitySubjects.Subject subject = subjectFor(pass.mediaFileId());
-                    return new TranscodePass(pass.mediaFileId(),
-                            subject == null ? null : subject.title(),
-                            qualityOf(pass.generationKey(), pass.mediaFileId()), pass.background(),
-                            Instant.ofEpochMilli(pass.startedAtMillis()),
-                            subject == null ? null : subject.context(),
-                            subject == null ? null : subject.contextType(),
-                            subject == null ? null : subject.contextId(),
-                            pass.startSegment(), pass.lastSegment() < 0 ? null : pass.lastSegment(), pass.segments());
-                })
-                .toList();
+        List<TranscodePass> passes = transcodeService.runningPassesSnapshot().stream().map(this::running).toList();
         List<EndedPass> ended = transcodeService.recentlyEndedSnapshot().stream().map(this::ended).toList();
         HlsTranscodeService.Capacity load = transcodeService.capacity();
         Capacity capacity = new Capacity(load.fileSlots(), load.fileSlotsInUse(), load.passThreads(), load.passesWaiting());
@@ -91,22 +79,38 @@ public class TranscodeActivityPublisher {
         boolean sameShape = shape.equals(lastShape);
         boolean unchanged = sameShape && passes.equals(lastPasses);
         boolean idle = passes.isEmpty() && capacity.getPassesWaiting() == 0;
-        if (unchanged && idle && nowMillis - lastPublishedAtMillis < IDLE_KEEPALIVE_MS) {
-            // Idle, and the empty transition (if any) was already published. An idle node still
-            // says now and then that it is there and has room: a node that started later never
-            // saw the transition, and the registry forgets a node that stays silent.
-            return;
-        }
-        if (unchanged && !idle && nowMillis - lastPublishedAtMillis < KEEPALIVE_MS) {
-            return;
-        }
-        if (sameShape && !unchanged && nowMillis - lastPublishedAtMillis < PROGRESS_MS) {
+        if (nowMillis - lastPublishedAtMillis < silenceFor(sameShape, unchanged, idle)) {
             return;
         }
         messageSender.sendStatus(new TranscodeActivityStatusData(nodeName, Instant.now(), passes, capacity, ended));
         lastPasses = passes;
         lastShape = shape;
         lastPublishedAtMillis = nowMillis;
+    }
+
+    /**
+     * How long after the last one nothing needs to be published, in milliseconds. A change in
+     * which passes run is published at once, progress alone at a slower beat. Idle, with the
+     * empty transition (if any) already published, a node still says now and then that it is
+     * there and has room: a node that started later never saw the transition, and the registry
+     * forgets a node that stays silent.
+     */
+    private static long silenceFor(boolean sameShape, boolean unchanged, boolean idle) {
+        if (!sameShape) return 0;
+        if (!unchanged) return PROGRESS_MS;
+        return idle ? IDLE_KEEPALIVE_MS : KEEPALIVE_MS;
+    }
+
+    private TranscodePass running(HlsTranscodeService.RunningPassView pass) {
+        ActivitySubjects.Subject subject = subjectFor(pass.mediaFileId());
+        return new TranscodePass(pass.mediaFileId(),
+                subject == null ? null : subject.title(),
+                qualityOf(pass.generationKey(), pass.mediaFileId()), pass.background(),
+                Instant.ofEpochMilli(pass.startedAtMillis()),
+                subject == null ? null : subject.context(),
+                subject == null ? null : subject.contextType(),
+                subject == null ? null : subject.contextId(),
+                pass.startSegment(), pass.lastSegment() < 0 ? null : pass.lastSegment(), pass.segments());
     }
 
     /** A pass without its progress. */

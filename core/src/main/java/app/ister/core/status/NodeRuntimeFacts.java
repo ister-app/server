@@ -76,7 +76,7 @@ public class NodeRuntimeFacts {
     private HikariPoolMXBean pool() {
         try {
             return dataSource.getIfAvailable() instanceof HikariDataSource hikari ? hikari.getHikariPoolMXBean() : null;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             return null;
         }
     }

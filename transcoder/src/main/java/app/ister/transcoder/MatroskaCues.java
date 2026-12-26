@@ -38,6 +38,11 @@ final class MatroskaCues {
     private MatroskaCues() {
     }
 
+    /** The file mkvextract writes into is for this process alone. */
+    private static final java.nio.file.attribute.FileAttribute<java.util.Set<java.nio.file.attribute.PosixFilePermission>> OWNER_ONLY =
+            java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+
     /** Whether {@code path} is a file on this machine that begins as a Matroska file does. */
     static boolean isLocalMatroska(String path) {
         if (path == null || path.contains("://")) return false;
@@ -58,7 +63,7 @@ final class MatroskaCues {
         if (mkvextractPath == null || mkvextractPath.isBlank()) return new long[0];
         Path out = null;
         try {
-            out = Files.createTempFile("ister-cues-", ".txt");
+            out = Files.createTempFile("ister-cues-", ".txt", OWNER_ONLY);
             Process process = new ProcessBuilder(mkvextractPath, filePath, "cues", track + ":" + out)
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)

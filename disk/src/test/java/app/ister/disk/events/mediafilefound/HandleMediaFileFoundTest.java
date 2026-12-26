@@ -179,9 +179,9 @@ class HandleMediaFileFoundTest {
         assertEquals(8, stored.getDvProfile());
         assertEquals(3840, stored.getCropWidth(), "what the analysis found earlier stands");
         verify(mediaFileStreamRepositoryMock).saveAll(List.of(stored));
-        verify(mediaFileStreamRepositoryMock, org.mockito.Mockito.never()).deleteAllByMediaFileEntityId(any());
-        verify(mediaFileRepositoryMock, org.mockito.Mockito.never()).save(any());
-        org.mockito.Mockito.verifyNoInteractions(mediaFileFoundCreateBackgroundMock, messageSenderMock);
+        verify(mediaFileStreamRepositoryMock, never()).deleteAllByMediaFileEntityId(any());
+        verify(mediaFileRepositoryMock, never()).save(any());
+        verifyNoInteractions(mediaFileFoundCreateBackgroundMock, messageSenderMock);
     }
 
     /**
