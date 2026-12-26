@@ -81,6 +81,6 @@ public class QueueDepthPoller {
         if (info == null) {
             return null;
         }
-        return new QueueStat(queueName, (int) info.getMessageCount(), (int) info.getConsumerCount());
+        return new QueueStat(queueName, (int) info.getMessageCount(), info.getConsumerCount());
     }
 }

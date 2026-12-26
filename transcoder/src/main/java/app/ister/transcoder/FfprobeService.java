@@ -126,7 +126,7 @@ public class FfprobeService {
         if (video == null || duration == null) return null;
 
         long[] cues = usableCues(filePath, video, duration);
-        if (cues == null) return null;
+        if (cues.length == 0) return null;
         long[] lookedUp = {cues[cues.length / 4], cues[cues.length / 2], cues[cues.length * 3 / 4], cues[cues.length - 1]};
         SeenVideo seen = lookUp(filePath, video, timeBasesOf(header).get(video), lookedUp);
         if (seen.keyframes().isEmpty() || seen.keyframes().first() > cues[0]
@@ -154,7 +154,7 @@ public class FfprobeService {
     }
 
     /**
-     * The cues of the video track when there are enough of them for a grid, or null: at least
+     * The cues of the video track when there are enough of them for a grid, or none: at least
      * two, none further apart than {@link #MAX_CUE_GAP_SECONDS} and the last one no more than
      * {@link #MAX_CUE_TAIL_SECONDS} before the end of the file.
      */
@@ -162,13 +162,13 @@ public class FfprobeService {
         // mkvextract numbers the tracks as FFmpeg numbers the streams; the lookups are what
         // that rests on.
         long[] cues = MatroskaCues.read(mkvextractPath, filePath, video);
-        if (cues.length < 2) return null;
+        if (cues.length < 2) return new long[0];
         long lastCue = cues[cues.length - 1];
         if (MatroskaCues.longestGap(cues) > MAX_CUE_GAP_SECONDS * 1_000_000
                 || duration - lastCue / 1_000_000.0 > MAX_CUE_TAIL_SECONDS) {
             log.debug("The cues of {} are too sparse for a grid ({} of them, the last at {} s of {} s)",
                     filePath, cues.length, lastCue / 1_000_000.0, duration);
-            return null;
+            return new long[0];
         }
         return cues;
     }
