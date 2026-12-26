@@ -26,6 +26,7 @@ public class HlsController {
     // else ("mime type is not rfc8216 compliant"); hls.js and AVPlayer accept both.
     private static final String M3U8_CONTENT_TYPE = "application/vnd.apple.mpegurl";
     private static final String TS_CONTENT_TYPE = "video/MP2T";
+    private static final String FMP4_CONTENT_TYPE = "video/iso.segment";
     private static final String VTT_CONTENT_TYPE = "text/vtt;charset=utf-8";
     private static final String CACHE_CONTROL_2H = "public, max-age=7200";
 
@@ -40,6 +41,10 @@ public class HlsController {
      * @param convertAudio give the stream-copy (direct) variant AAC audio instead of the audio as
      *                  it is in the file, for a player that shows the video untouched but cannot
      *                  decode the sound of the file (default: false)
+     * @param fmp4      give the stream-copy (direct) video in fragmented MP4 instead of MPEG-TS,
+     *                  where the video can be held that way: what Dolby Vision needs, and HEVC on
+     *                  the players of Apple. Sound and re-encoded variants stay MPEG-TS
+     *                  (default: false)
      * @param token     stream token for authentication (appended to all URIs in the playlist)
      */
     @GetMapping("/hls/{mediaFileId}/master.m3u8")
@@ -50,9 +55,10 @@ public class HlsController {
             @RequestParam(defaultValue = "WEBVTT") SubtitleFormat subtitleFormat,
             @RequestParam(defaultValue = "false") boolean copyAudio,
             @RequestParam(defaultValue = "false") boolean convertAudio,
+            @RequestParam(defaultValue = "false") boolean fmp4,
             @RequestParam(required = false) String token) throws IOException {
         String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio,
-                convertAudio);
+                convertAudio, fmp4);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
@@ -103,6 +109,27 @@ public class HlsController {
                 .header(HttpHeaders.CONTENT_TYPE, TS_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
                 .body(new FileSystemResource(filePath));
+    }
+
+    /** A segment of the copied video in fragmented MP4; a file resource for the reason given above. */
+    @GetMapping("/hls/{mediaFileId}/{segmentFilename:seg_video_.+\\.m4s}")
+    public ResponseEntity<Resource> getFmp4Segment(
+            @PathVariable UUID mediaFileId,
+            @PathVariable String segmentFilename) throws IOException {
+        Path filePath = hlsService.getVideoSegment(mediaFileId, SafeFilename.require(segmentFilename));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, FMP4_CONTENT_TYPE)
+                .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
+                .body(new FileSystemResource(filePath));
+    }
+
+    /** The initialization segment the playlist of the copied video in fragmented MP4 names in its {@code EXT-X-MAP}. */
+    @GetMapping("/hls/{mediaFileId}/" + HlsPlaylistBuilder.FMP4_INIT)
+    public ResponseEntity<Resource> getFmp4Init(@PathVariable UUID mediaFileId) throws IOException {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "video/mp4")
+                .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
+                .body(new FileSystemResource(hlsService.getFmp4Init(mediaFileId)));
     }
 
     @GetMapping("/hls/{mediaFileId}/{segmentFilename:.+\\.vtt}")

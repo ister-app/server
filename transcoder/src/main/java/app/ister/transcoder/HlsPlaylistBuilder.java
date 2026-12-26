@@ -48,14 +48,22 @@ public class HlsPlaylistBuilder {
      * Same idea for the master playlist: a cached master written before a
      * generation bump is regenerated on the next request. Bump it whenever the
      * master's content changes for an unchanged request (generation 2 dropped
-     * the SRT subtitle renditions).
+     * the SRT subtitle renditions, generation 4 names the codecs a variant really holds).
      */
-    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:3";
+    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:4";
     private static final String PREFIX_STREAM_SUB = "stream_sub_";
     private static final String PREFIX_STREAM_AUDIO = "stream_audio_";
     private static final String TAG_M3U = "#EXTM3U\n";
     private static final String TAG_VERSION = "#EXT-X-VERSION:6\n";
     private static final String PREFIX_STREAM_VIDEO = "stream_video_";
+    /**
+     * The label of the copied video in fragmented MP4: {@code stream_video_fmp4.m3u8},
+     * {@code seg_video_fmp4_NNNNN.m4s}. It is the copy quality in another container, not a
+     * quality of its own.
+     */
+    static final String FMP4_LABEL = "fmp4";
+    /** The initialization segment of the copied video in fragmented MP4, the {@code EXT-X-MAP} of its playlist. */
+    static final String FMP4_INIT = "seg_video_fmp4_init.mp4";
 
     // Picture-based subtitles never get a rendition in the master playlist: they
     // cannot become WebVTT/SRT. The player fetches PGS/VobSub as sprite sheets
@@ -118,14 +126,25 @@ public class HlsPlaylistBuilder {
      */
     public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
                                       SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio) {
+        return buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, false);
+    }
+
+    /**
+     * @param fmp4 give the stream-copy (direct) video variant in fragmented MP4 instead of MPEG-TS,
+     *             where the video can be held that way (see {@link HlsCodecs#fmp4Tag}). For a
+     *             player that needs what MPEG-TS has no agreed place for, like Dolby Vision, or
+     *             that takes HEVC in no other form, like the players of Apple. The sound and the
+     *             re-encoded variants stay MPEG-TS.
+     */
+    public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
+                                      SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
+                                      boolean fmp4) {
         List<MediaFileStreamEntity> streams = mediaFile.getMediaFileStreamEntity();
 
         MediaFileStreamEntity videoStream = streams.stream()
                 .filter(HlsPlaylistBuilder::isRealVideoStream)
                 .findFirst()
                 .orElse(null);
-        int srcWidth = videoStream != null ? videoStream.getWidth() : 1920;
-        int srcHeight = videoStream != null ? videoStream.getHeight() : 1080;
 
         List<MediaFileStreamEntity> audioStreams = streams.stream()
                 .filter(s -> s.getCodecType() == StreamCodecType.AUDIO)
@@ -175,7 +194,9 @@ public class HlsPlaylistBuilder {
         appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, keepAudio, aacForCopy, includeVideo, srcWidth, srcHeight, advertisedSubtitles);
+            appendVideoVariants(sb, keepAudio, aacForCopy, includeVideo, videoStream,
+                    audioStreams.isEmpty() ? null : audioStreams.getFirst(),
+                    fmp4 && HlsCodecs.fmp4Tag(videoStream) != null, advertisedSubtitles);
         } else if (!audioStreams.isEmpty()) {
             appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
         }
@@ -280,27 +301,63 @@ public class HlsPlaylistBuilder {
         }
     }
 
+    @SuppressWarnings("java:S107") // one variant list, described once
     private void appendVideoVariants(StringBuilder sb, boolean keepAudio,
-                                      boolean aacForCopy, boolean[] includeVideo, int srcWidth, int srcHeight,
+                                      boolean aacForCopy, boolean[] includeVideo, MediaFileStreamEntity video,
+                                      MediaFileStreamEntity firstAudio, boolean fmp4,
                                       List<MediaFileStreamEntity> subtitleStreams) {
         VideoQuality[] videoQualities = VideoQuality.values();
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
-        int[] resWidths = {srcWidth, 1280, 854};
-        int[] resHeights = {srcHeight, 720, 480};
+        int[] resWidths = {video.getWidth(), 1280, 854};
+        int[] resHeights = {video.getHeight(), 720, 480};
         String subtitleAttr = subtitleStreams.isEmpty() ? "" : ",SUBTITLES=\"subs\"";
+        String frameRate = HlsCodecs.frameRate(video);
         sb.append("\n");
         for (int i = 0; i < videoQualities.length; i++) {
             if (!includeVideo[i]) continue;
             // Index 0 is the copy variant; 720p and 480p share one AAC group (192k), which the
             // copy variant joins when its audio is to be converted.
-            boolean copied = i == 0 ? !aacForCopy : keepAudio;
+            boolean copyVideo = i == 0;
+            boolean copied = copyVideo ? !aacForCopy : keepAudio;
             AudioQuality resolvedAq = copied ? AudioQuality.COPY : AudioQuality.Q192K;
             String audioGroup = "audio-" + resolvedAq.getLabel();
-            sb.append(String.format(
-                    "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"%s\"%s%n",
-                    bandwidths[i], resWidths[i], resHeights[i], audioGroup, subtitleAttr));
-            sb.append(PREFIX_STREAM_VIDEO).append(videoQualities[i].getLabel()).append(EXT_M3U8).append("\n");
+            sb.append(String.format(Locale.ROOT, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d",
+                    bandwidths[i], resWidths[i], resHeights[i]));
+            if (frameRate != null) {
+                sb.append(",FRAME-RATE=").append(frameRate);
+            }
+            String codecs = codecsOf(copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO, firstAudio, copied);
+            if (codecs != null) {
+                sb.append(",CODECS=\"").append(codecs).append('"');
+            }
+            if (copyVideo) {
+                String supplemental = HlsCodecs.supplemental(video);
+                if (supplemental != null) {
+                    sb.append(",SUPPLEMENTAL-CODECS=\"").append(supplemental).append('"');
+                }
+                String range = HlsCodecs.range(video);
+                if (range != null) {
+                    sb.append(",VIDEO-RANGE=").append(range);
+                }
+            }
+            sb.append(",AUDIO=\"").append(audioGroup).append('"').append(subtitleAttr).append("\n");
+            String label = copyVideo && fmp4 ? FMP4_LABEL : videoQualities[i].getLabel();
+            sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
         }
+    }
+
+    /**
+     * The {@code CODECS} of a variant: its video and the sound a player starts with, the first
+     * audio stream. The other audio streams of the group are not named. A file commonly holds a
+     * lossless track beside one every device plays, and a player drops a variant as a whole on
+     * the first codec it does not know — the picture as it is would be lost to a track nobody
+     * chose. Null when either of the two has no known name.
+     */
+    private static String codecsOf(String video, MediaFileStreamEntity firstAudio, boolean asItIs) {
+        if (video == null) return null;
+        if (firstAudio == null) return video;
+        String audio = HlsCodecs.audio(firstAudio, asItIs);
+        return audio == null ? null : video + "," + audio;
     }
 
     private void appendAudioOnlyVariants(StringBuilder sb, List<MediaFileStreamEntity> audioStreams,
@@ -334,7 +391,7 @@ public class HlsPlaylistBuilder {
     static StreamRole roleOf(String streamFilename) {
         if (streamFilename.startsWith(PREFIX_STREAM_VIDEO)) {
             String quality = streamFilename.replace(PREFIX_STREAM_VIDEO, "").replace(EXT_M3U8, "");
-            return quality.equals(VideoQuality.COPY.getLabel())
+            return quality.equals(VideoQuality.COPY.getLabel()) || quality.equals(FMP4_LABEL)
                     ? StreamRole.videoCopy()
                     : StreamRole.videoEncode();
         }
@@ -357,6 +414,9 @@ public class HlsPlaylistBuilder {
         double totalDuration = endTime;
         if (streamFilename.startsWith(PREFIX_STREAM_VIDEO)) {
             String quality = streamFilename.replace(PREFIX_STREAM_VIDEO, "").replace(EXT_M3U8, "");
+            if (quality.equals(FMP4_LABEL)) {
+                return buildFmp4VideoPlaylist(keyframes, totalDuration);
+            }
             return buildVodPlaylist(keyframes, totalDuration,
                     (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", quality, idx));
         }
@@ -385,7 +445,18 @@ public class HlsPlaylistBuilder {
         throw new IllegalArgumentException("Unknown stream filename: " + streamFilename);
     }
 
+    /** The playlist of the copied video in fragmented MP4: every segment needs {@link #FMP4_INIT} before it. */
+    String buildFmp4VideoPlaylist(List<Double> keyframes, double totalDuration) {
+        return buildVodPlaylist(keyframes, totalDuration,
+                (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.m4s", FMP4_LABEL, idx),
+                "#EXT-X-MAP:URI=\"" + FMP4_INIT + "\"\n");
+    }
+
     String buildVodPlaylist(List<Double> keyframes, double totalDuration, SegmentNamer namer) {
+        return buildVodPlaylist(keyframes, totalDuration, namer, "");
+    }
+
+    private String buildVodPlaylist(List<Double> keyframes, double totalDuration, SegmentNamer namer, String map) {
         if (keyframes.isEmpty()) {
             throw new IllegalStateException("No keyframes found");
         }
@@ -412,6 +483,7 @@ public class HlsPlaylistBuilder {
         sb.append("#EXT-X-TARGETDURATION:").append(targetDuration).append("\n");
         sb.append("#EXT-X-MEDIA-SEQUENCE:0\n");
         sb.append("#EXT-X-PLAYLIST-TYPE:VOD\n");
+        sb.append(map);
         sb.append("\n");
 
         for (int i = 0; i < numSegs; i++) {

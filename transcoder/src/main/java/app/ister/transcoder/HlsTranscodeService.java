@@ -92,7 +92,7 @@ public class HlsTranscodeService {
      * DTS-HD Master Audio included; with {@code truehd} that covers the lossless tracks of a
      * Blu-ray, which a player passes on to a receiver only when they arrive untouched.
      */
-    private static final Set<String> MPEGTS_NATIVE_AUDIO_CODECS = Set.of("aac", "mp3", "ac3", "eac3", "dts", "truehd");
+    static final Set<String> MPEGTS_NATIVE_AUDIO_CODECS = Set.of("aac", "mp3", "ac3", "eac3", "dts", "truehd");
 
     /** Marker file written after a pass finished successfully: {@code done_<segmentPrefix>}. */
     static final String DONE_MARKER_PREFIX = "done_";
@@ -844,11 +844,45 @@ public class HlsTranscodeService {
      */
     public void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, boolean background,
                                PassRange range) {
+        startVideoPass(inputPath, cacheDir, quality, null, background, range);
+    }
+
+    /**
+     * Starts a pass that copies the video into fragmented MP4 ({@code seg_video_fmp4_NNNNN.m4s}).
+     * It follows the very grid and timeline of the MPEG-TS copy, the 1.4 seconds the MPEG-TS
+     * muxer adds included, so that it plays beside the audio renditions, which stay MPEG-TS.
+     *
+     * @param tag the sample entry of the video, see {@link HlsCodecs#fmp4Tag}
+     */
+    public void startFmp4VideoPass(String inputPath, Path cacheDir, String tag, boolean background, PassRange range) {
+        startVideoPass(inputPath, cacheDir, VideoQuality.COPY, tag, background, range);
+    }
+
+    /**
+     * The options of the MP4 muxer inside the segment muxer. Every segment is one fragment that
+     * says where on the timeline it lies ({@code frag_discont}: without it each file starts at
+     * zero again), no edit list moves the pictures (it would shift every segment after the first
+     * by the reorder delay), and {@code strict=unofficial} lets the Dolby Vision configuration
+     * through.
+     */
+    private static final String FMP4_OPTIONS =
+            "movflags=+frag_keyframe+empty_moov+default_base_moof+frag_discont:use_editlist=0:strict=unofficial";
+    private static final String FORMAT_MP4 = "mp4";
+
+    private void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, String fmp4Tag,
+                                boolean background, PassRange range) {
         createCacheDir(cacheDir);
         boolean copy = quality == VideoQuality.COPY;
+        boolean fmp4 = fmp4Tag != null;
         SegmentGrid grid = gridFor(inputPath, copy ? StreamRole.videoCopy() : StreamRole.videoEncode());
-        String segmentPrefix = SEG_VIDEO_PREFIX + quality.getLabel() + "_";
+        String label = fmp4 ? HlsPlaylistBuilder.FMP4_LABEL : quality.getLabel();
+        String segmentPrefix = SEG_VIDEO_PREFIX + label + "_";
         boolean seekable = isSeekable(inputPath, cacheDir);
+        if (fmp4 && !seekable) {
+            // The timeline of such a file is whatever FFmpeg makes of it in a pass from zero;
+            // only MPEG-TS, written by that same pass as the sound, is sure to match it.
+            throw new IllegalStateException("No fragmented MP4 for a file that cannot be entered halfway: " + inputPath);
+        }
         int start = passStart(cacheDir, segmentPrefix, grid, range, seekable);
         if (start < 0) {
             finishRendition(cacheDir, segmentPrefix, false, -1);
@@ -860,17 +894,20 @@ public class HlsTranscodeService {
         PassWorkDir work = openWorkDir(cacheDir, segmentPrefix, recipe, start, range);
 
         log.debug("Starting video pass: quality={} segments={} from={} hwaccel={}",
-                quality.getLabel(), grid.segmentCount(), start, hwaccelProperty);
+                label, grid.segmentCount(), start, hwaccelProperty);
 
         HardwareAccel hw = HardwareAccel.fromString(hwaccelProperty);
 
         var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat("segment")
-                .addArguments("-segment_format", FORMAT_MPEGTS)
+                .addArguments("-segment_format", fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS)
                 .addArguments("-map", "0:v:0")
                 .addArgument("-an");
 
         addVideoCodec(output, quality, hw);
+        if (fmp4) {
+            output.addArguments("-tag:v", fmp4Head(inputPath, fmp4Tag).tag());
+        }
 
         UrlInput input = buildInput(inputPath);
         // By default the mpegts muxer writes video PES packets with length 0
@@ -879,7 +916,9 @@ public class HlsTranscodeService {
         // boundary — a decode hiccup every few seconds. Explicit PES lengths let the
         // demuxer see the packet end cleanly. (Packets over 64k fall back to
         // unbounded, but boundary-final packets are small delta frames in practice.)
-        if (recipe != null) {
+        if (fmp4) {
+            applyRecipe(input, output, recipe, FMP4_OPTIONS, SeekRecipe.MPEGTS_OFFSET);
+        } else if (recipe != null) {
             applyRecipe(input, output, recipe, VIDEO_PES_LENGTH_OPTION);
         } else {
             output.addArguments(ARG_SEGMENT_FORMAT_OPTIONS, VIDEO_PES_LENGTH_OPTION);
@@ -891,7 +930,7 @@ public class HlsTranscodeService {
                         .addOutput(output)
                         .setOverwriteOutput(true)
                         .setLogLevel(LogLevel.ERROR),
-                inputPath, "video pass " + quality.getLabel() + (start > 0 ? " from segment " + start : ""),
+                inputPath, "video pass " + label + (start > 0 ? " from segment " + start : ""),
                 cacheDir, segmentPrefix, work, recipe, start, background);
     }
 
@@ -1111,6 +1150,16 @@ public class HlsTranscodeService {
     }
 
     private static void applyRecipe(UrlInput input, UrlOutput output, SeekRecipe recipe, String formatOptions) {
+        applyRecipe(input, output, recipe, formatOptions, 0);
+    }
+
+    /**
+     * @param delay what the muxer inside the segment muxer does not add to the timestamps by
+     *              itself while the renditions beside it have it: 1.4 seconds for MP4, see
+     *              {@link SeekRecipe#MPEGTS_OFFSET}
+     */
+    private static void applyRecipe(UrlInput input, UrlOutput output, SeekRecipe recipe, String formatOptions,
+                                    double delay) {
         if (recipe.seeks()) {
             input.addArguments("-ss", SeekRecipe.format(recipe.seekTo()));
         }
@@ -1135,8 +1184,9 @@ public class HlsTranscodeService {
             output.addArguments(ARG_SEGMENT_TIMES, SeekRecipe.format(recipe.segmentTimes()));
         }
         output.addArguments(ARG_SEGMENT_TIME_DELTA, SeekRecipe.format(SeekRecipe.CUT_TOLERANCE));
-        if (!Double.isNaN(recipe.initialOffset())) {
-            output.addArguments("-initial_offset", SeekRecipe.format(recipe.initialOffset()));
+        double offset = (Double.isNaN(recipe.initialOffset()) ? 0 : recipe.initialOffset()) + delay;
+        if (!Double.isNaN(recipe.initialOffset()) || delay != 0) {
+            output.addArguments("-initial_offset", SeekRecipe.format(offset));
         }
         if (recipe.startNumber() != 0) {
             output.addArguments("-segment_start_number", String.valueOf(recipe.startNumber()));
@@ -1549,9 +1599,16 @@ public class HlsTranscodeService {
             SeekRecipe recipe = run.recipe();
             if (work.firstPromoted() != recipe.firstValidIndex()) return;
             Path first = PassWorkDir.segmentPath(run.cacheDir(), run.segmentPrefix(), recipe.firstValidIndex());
+            String readable = first.toString();
+            if (PassWorkDir.FMP4_PREFIX.equals(run.segmentPrefix())) {
+                // A segment of fragmented MP4 says nothing without the header before it.
+                Path init = run.cacheDir().resolve(HlsPlaylistBuilder.FMP4_INIT);
+                if (!Files.exists(init)) return;
+                readable = "concat:" + init + "|" + first;
+            }
             double actual;
             try {
-                actual = ffprobeService.firstPacketOf(first.toString());
+                actual = ffprobeService.firstPacketOf(readable);
             } catch (RuntimeException e) {
                 log.debug("Could not check the timing of {}: {}", first, e.toString());
                 return;
@@ -1626,7 +1683,8 @@ public class HlsTranscodeService {
         try (var files = Files.list(cacheDir)) {
             for (Path p : files.toList()) {
                 String name = p.getFileName().toString();
-                if (!Files.isDirectory(p) && nameMatches.test(name) && (name.endsWith(".ts") || name.startsWith(DONE_MARKER_PREFIX))) {
+                if (!Files.isDirectory(p) && nameMatches.test(name) && (PassWorkDir.isSegment(name)
+                        || name.equals(HlsPlaylistBuilder.FMP4_INIT) || name.startsWith(DONE_MARKER_PREFIX))) {
                     Files.deleteIfExists(p);
                 }
             }
@@ -1746,6 +1804,101 @@ public class HlsTranscodeService {
                 .setOverwriteOutput(true)
                 .setLogLevel(LogLevel.ERROR),
                 Math.max(60, segmentTimeoutMs / 1000), "video segment " + outputPath.getFileName());
+    }
+
+    /**
+     * Writes the initialization segment of the copied video in fragmented MP4: the header the
+     * muxer of {@link #startFmp4VideoPass} puts before a segment, made the same way from the
+     * first picture of the file. It does not wait for a pass, so a player that asks for it
+     * before its first segment does not set one going at the wrong place.
+     */
+    void generateFmp4Init(String inputPath, Path outputPath, String tag) {
+        try {
+            Files.write(outputPath, fmp4Head(inputPath, tag).header());
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not write the MP4 header of " + inputPath, e);
+        }
+    }
+
+    /** The header of a file's video in fragmented MP4, and the sample entry it was written with. */
+    record Fmp4Head(String tag, byte[] header) {
+    }
+
+    private final ConcurrentHashMap<String, Fmp4Head> fmp4Heads = new ConcurrentHashMap<>();
+
+    /**
+     * The header for the wanted sample entry — or for the one beside it. {@code hvc1} and
+     * {@code dvh1} promise that the parameter sets of the video are in the header, and FFmpeg
+     * writes an empty one when the file does not hold them apart from the pictures (a remux of
+     * a stream, where they only travel with every keyframe). Such a file gets {@code hev1} or
+     * {@code dvhe}, which make no such promise; the pass has to use the same.
+     */
+    Fmp4Head fmp4Head(String inputPath, String tag) {
+        return fmp4Heads.computeIfAbsent(inputPath + "|" + tag, _ -> {
+            Fmp4Head head = new Fmp4Head(tag, writeFmp4Header(inputPath, tag));
+            String inBand = switch (tag) {
+                case "hvc1" -> "hev1";
+                case "dvh1" -> "dvhe";
+                default -> null;
+            };
+            if (inBand == null || holdsParameterSets(head.header())) {
+                return head;
+            }
+            log.debug("{} keeps its parameter sets with the pictures: fragmented MP4 as {}", inputPath, inBand);
+            return new Fmp4Head(inBand, writeFmp4Header(inputPath, inBand));
+        });
+    }
+
+    /** An {@code hvcC} box with nothing behind its fixed part holds no parameter sets. */
+    private static final int EMPTY_HVCC = 8 + 23;
+
+    static boolean holdsParameterSets(byte[] header) {
+        for (int i = 4; i + 4 <= header.length; i++) {
+            if (header[i] == 'h' && header[i + 1] == 'v' && header[i + 2] == 'c' && header[i + 3] == 'C') {
+                return java.nio.ByteBuffer.wrap(header, i - 4, 4).getInt() > EMPTY_HVCC;
+            }
+        }
+        return false;
+    }
+
+    private byte[] writeFmp4Header(String inputPath, String tag) {
+        Path workDir = null;
+        try {
+            workDir = Files.createTempDirectory("ister-fmp4-head");
+            Path first = workDir.resolve("init_00000" + PassWorkDir.FMP4_SUFFIX);
+            UrlOutput output = UrlOutput.toUrl(workDir.resolve("init_%05d" + PassWorkDir.FMP4_SUFFIX).toString())
+                    .setFormat("segment")
+                    .addArguments("-segment_format", FORMAT_MP4)
+                    .addArguments("-map", "0:v:0")
+                    .addArgument("-an")
+                    .addArguments("-c:v", "copy")
+                    .addArguments("-tag:v", tag)
+                    .addArguments("-frames:v", "1")
+                    .addArguments("-avoid_negative_ts", "disabled")
+                    .addArguments(ARG_SEGMENT_FORMAT_OPTIONS, FMP4_OPTIONS + ":avoid_negative_ts=disabled")
+                    .addArguments("-segment_time", "1000000")
+                    .addArguments("-initial_offset", SeekRecipe.format(SeekRecipe.MPEGTS_OFFSET));
+            executeWithTimeout(jaffree.getFFMPEG()
+                    .addInput(MediaFileInputResolver.ffmpegInput(inputPath))
+                    .addOutput(output)
+                    .setOverwriteOutput(true)
+                    .setLogLevel(LogLevel.ERROR), 120, "fmp4 header");
+            try (java.nio.channels.FileChannel in = java.nio.channels.FileChannel.open(first)) {
+                long length = PassWorkDir.headerLength(in);
+                if (length <= 0 || length > 1 << 20) {
+                    throw new IllegalStateException("No MP4 header in what FFmpeg wrote for " + inputPath);
+                }
+                java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate((int) length);
+                while (header.hasRemaining() && in.read(header, header.position()) > 0) {
+                    // until the header is in
+                }
+                return header.array();
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not write the MP4 header of " + inputPath, e);
+        } finally {
+            if (workDir != null) PassWorkDir.deleteRecursively(workDir);
+        }
     }
 
     void generateAudioSegment(String inputPath, Path outputPath, double start, double duration, int audioIdx, AudioQuality quality, String sourceCodecName) {

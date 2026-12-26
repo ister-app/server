@@ -3,6 +3,9 @@ package app.ister.transcoder;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -37,6 +40,20 @@ final class PassWorkDir {
     static final String DIR_PREFIX = ".pass-";
 
     private static final String SEGMENT_SUFFIX = ".ts";
+    /** A segment of fragmented MP4; only the copied video of {@link #FMP4_PREFIX} is written that way. */
+    static final String FMP4_SUFFIX = ".m4s";
+    static final String FMP4_PREFIX = "seg_video_" + HlsPlaylistBuilder.FMP4_LABEL + "_";
+    private static final int BOX_HEADER = 8;
+
+    /** What the segments of a rendition end in. */
+    static String suffixOf(String segmentPrefix) {
+        return FMP4_PREFIX.equals(segmentPrefix) ? FMP4_SUFFIX : SEGMENT_SUFFIX;
+    }
+
+    /** Whether a file in a cache directory is a segment, of either kind. */
+    static boolean isSegment(String fileName) {
+        return fileName.endsWith(SEGMENT_SUFFIX) || fileName.endsWith(FMP4_SUFFIX);
+    }
 
     private final Path cacheDir;
     private final Path workDir;
@@ -71,7 +88,7 @@ final class PassWorkDir {
 
     /** The {@code %05d} pattern FFmpeg writes to. */
     Path outputPattern() {
-        return workDir.resolve(segmentPrefix + "%05d" + SEGMENT_SUFFIX);
+        return workDir.resolve(segmentPrefix + "%05d" + suffixOf(segmentPrefix));
     }
 
     Path dir() {
@@ -79,7 +96,7 @@ final class PassWorkDir {
     }
 
     static Path segmentPath(Path cacheDir, String segmentPrefix, int index) {
-        return cacheDir.resolve(String.format("%s%05d%s", segmentPrefix, index, SEGMENT_SUFFIX));
+        return cacheDir.resolve(String.format("%s%05d%s", segmentPrefix, index, suffixOf(segmentPrefix)));
     }
 
     /** True once FFmpeg has written anything at all — a pass that has not is stalled, not slow. */
@@ -143,7 +160,8 @@ final class PassWorkDir {
             if (Files.exists(target)) {
                 Files.deleteIfExists(source);
             } else {
-                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(FMP4_SUFFIX.equals(suffixOf(segmentPrefix)) ? withoutHeader(source) : source,
+                        target, StandardCopyOption.ATOMIC_MOVE);
             }
         } catch (FileAlreadyExistsException _) {
             Files.deleteIfExists(source);
@@ -152,6 +170,55 @@ final class PassWorkDir {
         if (firstPromoted < 0) firstPromoted = index;
         highestPromoted = Math.max(highestPromoted, index);
     }
+
+    /**
+     * FFmpeg's segment muxer writes every fragmented-MP4 segment as a file of its own, header
+     * ({@code ftyp} and {@code moov}) included. A player gets that header once, as the
+     * initialization segment, and the segments have to be what follows it: this leaves the
+     * boxes from the first {@code moof} on.
+     *
+     * @return a file in the work directory holding the segment without its header
+     */
+    private Path withoutHeader(Path source) throws IOException {
+        Path stripped = source.resolveSibling(source.getFileName() + ".body");
+        try (FileChannel in = FileChannel.open(source, StandardOpenOption.READ);
+             FileChannel out = FileChannel.open(stripped, StandardOpenOption.CREATE,
+                     StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            long from = headerLength(in);
+            long size = in.size();
+            while (from < size) {
+                from += in.transferTo(from, size - from, out);
+            }
+        }
+        Files.deleteIfExists(source);
+        return stripped;
+    }
+
+    /** Where the first {@code moof} box of an MP4 file begins; 0 when it has none. */
+    static long headerLength(FileChannel file) throws IOException {
+        ByteBuffer header = ByteBuffer.allocate(BOX_HEADER * 2);
+        long at = 0;
+        long size = file.size();
+        while (at + BOX_HEADER <= size) {
+            header.clear();
+            while (header.hasRemaining() && file.read(header, at + header.position()) > 0) {
+                // until the header of the box is in, or the file ends
+            }
+            header.flip();
+            if (header.remaining() < BOX_HEADER) break;
+            long length = Integer.toUnsignedLong(header.getInt());
+            int type = header.getInt();
+            if (type == MOOF) return at;
+            if (length == 1 && header.remaining() >= BOX_HEADER) {
+                length = header.getLong();
+            }
+            if (length < BOX_HEADER) break;
+            at += length;
+        }
+        return 0;
+    }
+
+    private static final int MOOF = 0x6d6f6f66;
 
     private TreeMap<Integer, Path> list() throws IOException {
         TreeMap<Integer, Path> written = new TreeMap<>();
@@ -166,12 +233,13 @@ final class PassWorkDir {
         return written;
     }
 
-    /** The index in {@code <prefix>NNNNN.ts}, or -1 when the name is not one of the prefix's segments. */
+    /** The index in {@code <prefix>NNNNN.ts} (or {@code .m4s}), or -1 when the name is not one of the prefix's segments. */
     static int indexOf(String fileName, String segmentPrefix) {
-        if (!fileName.startsWith(segmentPrefix) || !fileName.endsWith(SEGMENT_SUFFIX)) return -1;
+        String suffix = suffixOf(segmentPrefix);
+        if (!fileName.startsWith(segmentPrefix) || !fileName.endsWith(suffix)) return -1;
         try {
             return Integer.parseInt(fileName.substring(segmentPrefix.length(),
-                    fileName.length() - SEGMENT_SUFFIX.length()));
+                    fileName.length() - suffix.length()));
         } catch (NumberFormatException _) {
             return -1;
         }

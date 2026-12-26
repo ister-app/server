@@ -216,11 +216,16 @@ public class SegmentUploadCoordinator {
         }
     }
 
+    /** A segment, or the initialization segment the fragmented-MP4 ones need. */
+    private static boolean isShipped(String name) {
+        return PassWorkDir.isSegment(name) || name.equals(HlsPlaylistBuilder.FMP4_INIT);
+    }
+
     private boolean scanAndUploadBatch(Path cacheDirPath, String prefix, UploadTarget target,
                                         UUID mediaFileId, Shipped uploaded) {
         try (Stream<Path> files = Files.list(cacheDirPath)) {
             files.filter(p -> p.getFileName().toString().startsWith(prefix)
-                           && p.getFileName().toString().endsWith(".ts")
+                           && isShipped(p.getFileName().toString())
                            && !uploaded.done().contains(p.getFileName().toString()))
                  .forEach(p -> tryUploadSegment(target, mediaFileId, p, uploaded));
             Thread.sleep(500);
@@ -259,7 +264,7 @@ public class SegmentUploadCoordinator {
         try (Stream<Path> files = Files.list(cacheDir)) {
             List<String> all = files
                     .filter(p -> p.getFileName().toString().startsWith(prefix)
-                              && p.getFileName().toString().endsWith(".ts"))
+                              && isShipped(p.getFileName().toString()))
                     .map(p -> p.getFileName().toString())
                     .toList();
             return !all.isEmpty() && uploaded.done().containsAll(all);

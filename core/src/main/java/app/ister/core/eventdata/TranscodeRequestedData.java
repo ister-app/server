@@ -35,6 +35,11 @@ public class TranscodeRequestedData extends MessageData {
      * file. Null (older producers) = no.
      */
     private Boolean convertAudio;
+    /**
+     * Give the stream-copy (direct) video variant in fragmented MP4 instead of MPEG-TS, where the
+     * video can be held that way. Null (a message from an older node) counts as false.
+     */
+    private Boolean fmp4;
     private Boolean preTranscode;
     /** Keep the HLS cache for this media file at least until this moment (epoch millis). */
     private Long keepUntilEpochMillis;

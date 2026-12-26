@@ -96,6 +96,50 @@ raced ahead. Video passes also set `omit_video_pes_length=0`: without explicit P
 final PES packet of every segment is unbounded, and a client reading segments back to back flags
 it corrupt on each boundary — a decode hiccup every few seconds.
 
+### What the master playlist says a variant holds
+
+A player decides from the master playlist whether it can play a variant, before it asks for a
+segment. The copy variant therefore names what the analysis stored for the file
+(`HlsCodecs`, [chapter 2](02-scanning-and-analysis.md#video-format)): `CODECS` with the video as
+it is (`avc1.640029`, `hvc1.2.4.L153.B0`, `mp4v.61` for the MPEG-2 of a DVD rip) and the sound a
+player starts with, `FRAME-RATE`, `VIDEO-RANGE` (`SDR`, `PQ`, `HLG`), and `SUPPLEMENTAL-CODECS`
+for the Dolby Vision that lies over a picture every player can show (profile 8). The 720p and
+480p variants name H.264 and AAC, which is what they are encoded as. A player that cannot decode
+the file passes the copy variant over for those, where it used to try it and fail: until master
+generation 4 every variant was called `avc1.640028,mp4a.40.2`.
+
+Three limits are deliberate. Only the first audio stream is named: a file commonly holds a
+lossless track beside one every device plays, and a player drops a variant as a whole on the
+first codec it does not know. A codec without an agreed name leaves `CODECS` out, so the player
+finds out from the stream. And a file analyzed before the format was stored names its codec with
+the usual profile, without range and frame rate, until the scan has read them.
+
+### The copied video in fragmented MP4
+
+MPEG-TS has no agreed place for what Dolby Vision tells with each picture, and the players of
+Apple take HEVC in fragmented MP4 only. With `fmp4=true` on `master.m3u8` the copy variant
+points at `stream_video_fmp4.m3u8`: the same video, on the same grid, as
+`seg_video_fmp4_NNNNN.m4s` behind one initialization segment (`seg_video_fmp4_init.mp4`, the
+`EXT-X-MAP` of the playlist). The sound and the re-encoded variants stay MPEG-TS. It is given
+for H.264 and HEVC in a file that can be entered halfway; any other file answers with the
+MPEG-TS copy, as does a server that does not know the parameter.
+
+- **One timeline.** The MPEG-TS muxer delays every timestamp by 1.4 seconds; the MP4 pass adds
+  the same (`-initial_offset`), writes no edit list and lets each fragment say where it lies
+  (`frag_discont`), so a picture sits at the very moment it has in MPEG-TS and plays beside the
+  MPEG-TS audio renditions. `HlsFmp4PassFfmpegTest` holds the two against each other.
+- **Segments without a header.** FFmpeg's segment muxer writes every segment as a file of its
+  own, `ftyp` and `moov` included. `PassWorkDir` delivers a segment from its first `moof` on, so
+  a pass from halfway writes byte for byte what a pass from zero writes.
+- **The header does not wait for a pass.** A player asks for the initialization segment before
+  its first segment; it is made on the spot from the first picture of the file, so it never sets
+  a pass going at the wrong place.
+- **`hvc1`, unless the file cannot.** `hvc1` (and `dvh1` for Dolby Vision profile 5) promise the
+  parameter sets in the header. A file that keeps them with its pictures only — a remux of a
+  stream — gets `hev1` (`dvhe`), for header and pass alike.
+
+Scheduled pre-transcoding does not produce this rendition; it is written when a player asks.
+
 ## The grid stops where the stream stops
 
 The cut grid comes from the video keyframes, but each stream ends somewhere else. The segment muxer

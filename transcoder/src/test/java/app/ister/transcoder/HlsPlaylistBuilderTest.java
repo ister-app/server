@@ -539,6 +539,165 @@ class HlsPlaylistBuilderTest {
         assertTrue(result.contains("stream_audio_0_"), "audio-only variants expected");
     }
 
+    private MediaFileStreamEntity video(String codec, String profile, Integer level, String pixFmt, String transfer) {
+        MediaFileStreamEntity stream = MediaFileStreamEntity.builder()
+                .streamIndex(0)
+                .codecType(StreamCodecType.VIDEO)
+                .codecName(codec)
+                .width(3840).height(2160)
+                .path("")
+                .build();
+        stream.setProfile(profile);
+        stream.setLevel(level);
+        stream.setPixFmt(pixFmt);
+        stream.setColorTransfer(transfer);
+        stream.setFrameRate(24000.0 / 1001);
+        return stream;
+    }
+
+    private MediaFileStreamEntity audio(String codec) {
+        return MediaFileStreamEntity.builder()
+                .streamIndex(1)
+                .codecType(StreamCodecType.AUDIO)
+                .codecName(codec)
+                .width(0).height(0)
+                .language("eng")
+                .title("English")
+                .path("")
+                .build();
+    }
+
+    private static String variantOf(String master, String playlist) {
+        String[] lines = master.split("\n");
+        for (int i = 1; i < lines.length; i++) {
+            if (lines[i].equals(playlist)) return lines[i - 1];
+        }
+        throw new AssertionError(playlist + " not in\n" + master);
+    }
+
+    @Test
+    void theCopyVariantNamesWhatTheFileHolds() {
+        String master = builder.buildMasterPlaylist(
+                mediaFile(video("h264", "High", 41, "yuv420p", "bt709"), audio("eac3")), true, true, SubtitleFormat.WEBVTT);
+
+        String copy = variantOf(master, "stream_video_copy.m3u8");
+        assertTrue(copy.contains("CODECS=\"avc1.640029,ec-3\""), copy);
+        assertTrue(copy.contains("FRAME-RATE=23.976"), copy);
+        assertTrue(copy.contains("VIDEO-RANGE=SDR"), copy);
+        String encoded = variantOf(master, "stream_video_720p.m3u8");
+        assertTrue(encoded.contains("CODECS=\"avc1.640028,mp4a.40.2\""), encoded);
+        assertFalse(encoded.contains("VIDEO-RANGE"), encoded);
+    }
+
+    @Test
+    void aDvdRipIsNotCalledH264() {
+        String master = builder.buildMasterPlaylist(
+                mediaFile(video("mpeg2video", "Main", 8, "yuv420p", null), audio("ac3")), true, true, SubtitleFormat.WEBVTT);
+
+        String copy = variantOf(master, "stream_video_copy.m3u8");
+        assertTrue(copy.contains("CODECS=\"mp4v.61,ac-3\""), copy);
+        assertFalse(copy.contains("avc1"), copy);
+        assertTrue(variantOf(master, "stream_video_480p.m3u8").contains("avc1.640028,mp4a.40.2"));
+    }
+
+    @Test
+    void aCodecWithoutANameLeavesTheCodecsOut() {
+        String master = builder.buildMasterPlaylist(
+                mediaFile(video("theora", null, null, "yuv420p", null), audio("aac")), true, false, SubtitleFormat.WEBVTT);
+
+        assertFalse(variantOf(master, "stream_video_copy.m3u8").contains("CODECS"), master);
+    }
+
+    @Test
+    void soundThatMpegTsCannotCarryIsNamedAsTheAacItBecomes() {
+        String master = builder.buildMasterPlaylist(
+                mediaFile(video("h264", "Main", 31, "yuv420p", null), audio("flac")), true, false, SubtitleFormat.WEBVTT);
+
+        assertTrue(variantOf(master, "stream_video_copy.m3u8").contains("CODECS=\"avc1.4D001F,mp4a.40.2\""), master);
+    }
+
+    @Test
+    void convertedSoundOfTheCopyVariantIsNamedAac() {
+        String master = builder.buildMasterPlaylist(
+                mediaFile(video("h264", "High", 40, "yuv420p", null), audio("dts")), true, false, SubtitleFormat.WEBVTT,
+                false, true);
+
+        assertTrue(variantOf(master, "stream_video_copy.m3u8").contains("CODECS=\"avc1.640028,mp4a.40.2\""), master);
+    }
+
+    @Test
+    void hdrAndDolbyVisionAreTold() {
+        MediaFileStreamEntity hevc = video("hevc", "Main 10", 153, "yuv420p10le", "smpte2084");
+        hevc.setDvProfile(8);
+        hevc.setDvLevel(6);
+        hevc.setDvCompatibility(1);
+        String copy = variantOf(builder.buildMasterPlaylist(mediaFile(hevc, audio("truehd")), true, false,
+                SubtitleFormat.WEBVTT), "stream_video_copy.m3u8");
+
+        assertTrue(copy.contains("CODECS=\"hvc1.2.4.L153.B0,mlpa\""), copy);
+        assertTrue(copy.contains("SUPPLEMENTAL-CODECS=\"dvh1.08.06/db1p\""), copy);
+        assertTrue(copy.contains("VIDEO-RANGE=PQ"), copy);
+    }
+
+    @Test
+    void dolbyVisionWithoutAPictureForOtherPlayersIsTheCodecItself() {
+        MediaFileStreamEntity hevc = video("hevc", "Main 10", 150, "yuv420p10le", "unknown");
+        hevc.setDvProfile(5);
+        hevc.setDvLevel(6);
+        hevc.setDvCompatibility(0);
+        String copy = variantOf(builder.buildMasterPlaylist(mediaFile(hevc, audio("eac3")), true, false,
+                SubtitleFormat.WEBVTT), "stream_video_copy.m3u8");
+
+        assertTrue(copy.contains("CODECS=\"dvh1.05.06,ec-3\""), copy);
+        assertFalse(copy.contains("SUPPLEMENTAL-CODECS"), copy);
+        assertTrue(copy.contains("VIDEO-RANGE=PQ"), copy);
+    }
+
+    @Test
+    void aFileAnalysedBeforeTheFormatWasStoredKeepsWhatCanBeSaid() {
+        String copy = variantOf(builder.buildMasterPlaylist(
+                mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English")), true, false,
+                SubtitleFormat.WEBVTT), "stream_video_copy.m3u8");
+
+        assertTrue(copy.contains("CODECS=\"avc1.640028,mp4a.40.2\""), copy);
+        assertFalse(copy.contains("VIDEO-RANGE"), copy);
+        assertFalse(copy.contains("FRAME-RATE"), copy);
+    }
+
+    @Test
+    void fragmentedMp4IsGivenForTheCopiedVideoOnly() {
+        MediaFileEntity file = mediaFile(video("hevc", "Main 10", 153, "yuv420p10le", "smpte2084"), audio("eac3"));
+
+        String master = builder.buildMasterPlaylist(file, true, true, SubtitleFormat.WEBVTT, false, false, true);
+
+        assertTrue(master.contains("stream_video_fmp4.m3u8"), master);
+        assertFalse(master.contains("stream_video_copy.m3u8"), master);
+        assertTrue(master.contains("stream_video_720p.m3u8"), master);
+        assertTrue(variantOf(master, "stream_video_fmp4.m3u8").contains("CODECS=\"hvc1.2.4.L153.B0,ec-3\""), master);
+    }
+
+    @Test
+    void fragmentedMp4IsNotGivenForAVideoItCannotHold() {
+        MediaFileEntity file = mediaFile(video("mpeg2video", "Main", 8, "yuv420p", null), audio("ac3"));
+
+        String master = builder.buildMasterPlaylist(file, true, false, SubtitleFormat.WEBVTT, false, false, true);
+
+        assertTrue(master.contains("stream_video_copy.m3u8"), master);
+        assertFalse(master.contains("fmp4"), master);
+    }
+
+    @Test
+    void thePlaylistOfFragmentedMp4NamesItsHeaderAndItsSegments() {
+        String playlist = builder.buildStreamPlaylist("stream_video_fmp4.m3u8", List.of(0.0, 4.0), 9.5);
+
+        assertTrue(playlist.contains("#EXT-X-MAP:URI=\"seg_video_fmp4_init.mp4\""), playlist);
+        assertTrue(playlist.contains("seg_video_fmp4_00000.m4s\n"), playlist);
+        assertTrue(playlist.contains("seg_video_fmp4_00001.m4s\n"), playlist);
+        assertFalse(playlist.contains(".ts"), playlist);
+        assertTrue(playlist.indexOf("#EXT-X-MAP") < playlist.indexOf("#EXTINF"), playlist);
+        assertEquals(StreamRole.videoCopy(), HlsPlaylistBuilder.roleOf("stream_video_fmp4.m3u8"));
+    }
+
     private MediaFileEntity mediaFile(MediaFileStreamEntity... streams) {
         return MediaFileEntity.builder()
                 .path("/test/video.mkv")

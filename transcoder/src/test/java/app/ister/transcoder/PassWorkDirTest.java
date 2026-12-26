@@ -182,4 +182,33 @@ class PassWorkDirTest {
         assertEquals(-1, PassWorkDir.indexOf("seg_video_720p_00042.ts.tmp", PREFIX));
         assertEquals(-1, PassWorkDir.indexOf("seg_video_720p_abc.ts", PREFIX));
     }
+
+    private static byte[] box(String type, int length) {
+        byte[] box = new byte[length];
+        java.nio.ByteBuffer.wrap(box).putInt(length).put(type.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        return box;
+    }
+
+    @Test
+    void aSegmentOfFragmentedMp4IsDeliveredWithoutItsHeader() throws IOException {
+        PassWorkDir work = new PassWorkDir(cacheDir, PassWorkDir.FMP4_PREFIX, 0, Integer.MAX_VALUE, true, _ -> false);
+        java.io.ByteArrayOutputStream file = new java.io.ByteArrayOutputStream();
+        file.write(box("ftyp", 24));
+        file.write(box("moov", 700));
+        file.write(box("moof", 100));
+        file.write(box("mdat", 4000));
+        Files.write(work.dir().resolve("seg_video_fmp4_00000.m4s"), file.toByteArray());
+        Files.write(work.dir().resolve("seg_video_fmp4_00001.m4s"), file.toByteArray());
+
+        work.promoteAll();
+
+        Path delivered = PassWorkDir.segmentPath(cacheDir, PassWorkDir.FMP4_PREFIX, 0);
+        assertEquals("seg_video_fmp4_00000.m4s", delivered.getFileName().toString());
+        byte[] body = Files.readAllBytes(delivered);
+        assertEquals(4100, body.length);
+        assertEquals("moof", new String(body, 4, 4, java.nio.charset.StandardCharsets.US_ASCII));
+        assertEquals(1, PassWorkDir.indexOf("seg_video_fmp4_00001.m4s", PassWorkDir.FMP4_PREFIX));
+        assertEquals(-1, PassWorkDir.indexOf("seg_video_fmp4_init.mp4", PassWorkDir.FMP4_PREFIX));
+        assertEquals(-1, PassWorkDir.indexOf("seg_video_fmp4_00001.ts", PassWorkDir.FMP4_PREFIX));
+    }
 }

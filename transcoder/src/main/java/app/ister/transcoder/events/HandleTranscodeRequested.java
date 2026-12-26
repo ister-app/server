@@ -46,7 +46,7 @@ public class HandleTranscodeRequested implements Handle<TranscodeRequestedData> 
             boolean playlistsReady = hlsService.generateAllPlaylists(data.getMediaFileId(), data.getDirect(),
                     data.getTranscode(), data.getSubtitleFormat(),
                     data.getRequestingNodeUrl(), Boolean.TRUE.equals(data.getCopyAudio()),
-                    Boolean.TRUE.equals(data.getConvertAudio()));
+                    Boolean.TRUE.equals(data.getConvertAudio()), Boolean.TRUE.equals(data.getFmp4()));
             if (data.getKeepUntilEpochMillis() != null) {
                 transcodeService.extendKeepUntil(data.getMediaFileId(), data.getKeepUntilEpochMillis());
             }

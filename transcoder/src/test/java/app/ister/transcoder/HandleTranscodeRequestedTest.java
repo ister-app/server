@@ -45,14 +45,14 @@ class HandleTranscodeRequestedTest {
 
     @BeforeEach
     void playlistsAreGenerated() throws IOException {
-        lenient().when(hlsService.generateAllPlaylists(any(), anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean()))
+        lenient().when(hlsService.generateAllPlaylists(any(), anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean()))
                 .thenReturn(true);
     }
 
     @Test
     void aDuplicateOfARunningRequestStartsNoPasses() throws IOException {
         UUID id = UUID.randomUUID();
-        when(hlsService.generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false)).thenReturn(false);
+        when(hlsService.generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false, false)).thenReturn(false);
 
         handler.handle(TranscodeRequestedData.builder()
                 .eventType(EventType.TRANSCODE_REQUESTED)
@@ -93,7 +93,7 @@ class HandleTranscodeRequestedTest {
                 .preTranscode(false)
                 .build();
         handler.listener(data);
-        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false, false);
+        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false, false, false);
     }
 
     @Test
@@ -108,7 +108,7 @@ class HandleTranscodeRequestedTest {
                 .convertAudio(true)
                 .build();
         handler.listener(data);
-        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.SRT, null, false, true);
+        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.SRT, null, false, true, false);
     }
 
     @Test
@@ -123,7 +123,7 @@ class HandleTranscodeRequestedTest {
                 .copyAudio(true)
                 .build();
         handler.listener(data);
-        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.SRT, null, true, false);
+        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.SRT, null, true, false, false);
     }
 
     @Test
@@ -139,7 +139,7 @@ class HandleTranscodeRequestedTest {
                 .build();
 
         assertDoesNotThrow(() -> handler.handle(data));
-        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false, false);
+        verify(hlsService).generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, null, false, false, false);
     }
 
     @Test
@@ -154,7 +154,7 @@ class HandleTranscodeRequestedTest {
                 .preTranscode(false)
                 .build();
 
-        doThrow(new IOException("ffprobe failure")).when(hlsService).generateAllPlaylists(any(), anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean());
+        doThrow(new IOException("ffprobe failure")).when(hlsService).generateAllPlaylists(any(), anyBoolean(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean());
 
         assertThrows(EventHandlingException.class, () -> handler.handle(data));
     }
@@ -175,7 +175,7 @@ class HandleTranscodeRequestedTest {
 
         handler.handle(data);
 
-        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false);
+        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false, false);
         verify(hlsService).startAllPasses(id, false, true, PassFilter.preTranscode(null, null), null);
     }
 
@@ -219,7 +219,7 @@ class HandleTranscodeRequestedTest {
 
         handler.handle(data);
 
-        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false);
+        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false, false);
         verify(hlsService, never()).startAllPasses(any(), anyBoolean(), anyBoolean());
     }
 
@@ -273,7 +273,7 @@ class HandleTranscodeRequestedTest {
 
         handler.handle(data);
 
-        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false);
+        verify(hlsService).generateAllPlaylists(id, false, true, SubtitleFormat.WEBVTT, null, false, false, false);
         verify(hlsService, never()).startAllPasses(any(), anyBoolean(), anyBoolean());
     }
 }

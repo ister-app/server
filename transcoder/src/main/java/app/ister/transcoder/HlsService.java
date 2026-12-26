@@ -230,8 +230,17 @@ public class HlsService {
      */
     public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                     boolean copyAudio, boolean convertAudio) throws IOException {
+        return getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio, false);
+    }
+
+    /**
+     * @param fmp4 see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean, boolean, boolean)}
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                    boolean copyAudio, boolean convertAudio, boolean fmp4) throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio));
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4));
 
         sharedTmp.syncFromShared(mediaFileId, cacheFile);
         if (Files.exists(cacheFile)) {
@@ -265,6 +274,7 @@ public class HlsService {
                 .subtitleFormat(subtitleFormat)
                 .copyAudio(copyAudio)
                 .convertAudio(convertAudio)
+                .fmp4(fmp4)
                 .requestingNodeUrl(uploads.ownUrl())
                 .build();
         messageSender.sendTranscodeRequested(request, directoryName);
@@ -317,9 +327,23 @@ public class HlsService {
     public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                         String requestingNodeUrl, boolean copyAudio, boolean convertAudio)
             throws IOException {
+        return generateAllPlaylists(mediaFileId, direct, transcode, subtitleFormat, requestingNodeUrl, copyAudio,
+                convertAudio, false);
+    }
+
+    /**
+     * @param fmp4 see {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean, boolean, boolean)}
+     * @return false when nothing was generated because another thread is generating this very
+     *         master playlist: the playlists are then not there yet when this returns
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                        String requestingNodeUrl, boolean copyAudio, boolean convertAudio,
+                                        boolean fmp4)
+            throws IOException {
         uploads.rememberUploadTarget(mediaFileId, requestingNodeUrl);
         Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio));
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4));
 
         // Duplicate TRANSCODE_REQUESTED events are common (poll-timeout re-sends,
         // scan-time pre-generation); keep that path DB-free.
@@ -332,15 +356,17 @@ public class HlsService {
             return false;
         }
         try {
-            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio);
+            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4);
             return true;
         } finally {
             mastersInGeneration.remove(cacheFile);
         }
     }
 
+    @SuppressWarnings("java:S107") // one request, described once
     private void generatePlaylists(UUID mediaFileId, Path cacheFile, boolean direct, boolean transcode,
-                                   SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio)
+                                   SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
+                                   boolean fmp4)
             throws IOException {
 
         MediaFileEntity mediaFile = readOnlyTransaction.execute(status -> {
@@ -357,13 +383,22 @@ public class HlsService {
         });
 
         Files.createDirectories(cacheFile.getParent());
+        // Fragmented MP4 only for a file whose passes sit on the timeline of the file itself:
+        // that is what the video in MP4 and the sound in MPEG-TS have in common.
+        boolean fmp4Video = fmp4 && direct && fmp4TagOf(mediaFile) != null
+                && transcodeService.mayStartHalfway(resolveInputPath(mediaFile), cacheFile.getParent(), false);
         String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat,
-                copyAudio, convertAudio);
+                copyAudio, convertAudio, fmp4Video);
         if (!masterContent.contains(EXT_X_MEDIA) && !masterContent.contains(EXT_X_STREAM_INF)) {
             log.warn("Master playlist for {} has no stream entries (streams not yet analyzed?), skipping cache write", mediaFileId);
             return;
         }
         preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio);
+        if (fmp4Video) {
+            String filePath = resolveInputPath(mediaFile);
+            writeStreamPlaylistIfAbsent(mediaFileId, filePath, FMP4_PLAYLIST,
+                    transcodeService.gridFor(filePath, StreamRole.videoCopy()));
+        }
         // Write master playlist last so that getMasterPlaylist's poll only fires after all stream playlists exist
         Files.writeString(cacheFile, masterContent);
         writeAllMasterVariantsForAudioOnly(mediaFile, mediaFileId);
@@ -415,7 +450,14 @@ public class HlsService {
         String passKey = HlsTranscodeService.passKeyFor(
                 HlsTranscodeService.renditionOf(data.getPassKey()), range.start());
 
-        if (video) {
+        if (video && HlsPlaylistBuilder.FMP4_LABEL.equals(data.getQualityLabel())) {
+            String tag = fmp4TagOf(mediaFile);
+            if (tag == null) {
+                throw new IllegalStateException("No fragmented MP4 for the video of " + data.getMediaFileId());
+            }
+            segmentPrefix = PassWorkDir.FMP4_PREFIX;
+            passStarter = () -> transcodeService.startFmp4VideoPass(mediaFilePath, cacheDirPath, tag, background, range);
+        } else if (video) {
             VideoQuality vq = VideoQuality.fromLabel(data.getQualityLabel());
             segmentPrefix = SEG_VIDEO_PREFIX + data.getQualityLabel() + "_";
             passStarter = () -> transcodeService.startVideoPass(mediaFilePath, cacheDirPath, vq, background, range);
@@ -706,11 +748,34 @@ public class HlsService {
      */
     public Path getVideoSegment(UUID mediaFileId, String segmentFilename) throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(segmentFilename);
-        String[] parts = segmentFilename.replace(".ts", "").split("_");
+        String[] parts = segmentFilename.replace(".ts", "").replace(PassWorkDir.FMP4_SUFFIX, "").split("_");
         String qualityLabel = parts[2];
         String segmentPrefix = SEG_VIDEO_PREFIX + qualityLabel + "_";
         return segmentOrWait(mediaFileId, cacheFile, mediaFileId + "_video_" + qualityLabel, segmentPrefix,
                 segmentIndex(parts), PASS_CATEGORY_VIDEO, qualityLabel, null);
+    }
+
+    /**
+     * Returns the path to the initialization segment of the copied video in fragmented MP4. It is
+     * made on the spot when it is not there: a player asks for it before any segment, and it
+     * must not have to wait for a pass that begins where the player does not want to be.
+     */
+    public Path getFmp4Init(UUID mediaFileId) throws IOException {
+        Path cacheFile = cacheDir(mediaFileId).resolve(HlsPlaylistBuilder.FMP4_INIT);
+        sharedTmp.syncFromShared(mediaFileId, cacheFile);
+        if (Files.exists(cacheFile)) {
+            Files.setLastModifiedTime(cacheFile, FileTime.fromMillis(System.currentTimeMillis()));
+            return cacheFile;
+        }
+        CopyAudioContext ctx = readOnlyTransaction.execute(status -> {
+            MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
+            return new CopyAudioContext(resolveInputPath(mediaFile), fmp4TagOf(mediaFile));
+        });
+        if (ctx.codecName() == null) {
+            throw new SegmentUnavailableException("No fragmented MP4 for the video of " + mediaFileId);
+        }
+        return getCachedOrGenerateBinary(cacheFile,
+                out -> transcodeService.generateFmp4Init(ctx.filePath(), out, ctx.codecName()));
     }
 
     /**
@@ -1289,6 +1354,28 @@ public class HlsService {
         }
     }
 
+    /** The playlist of the copied video in fragmented MP4. */
+    private static final String FMP4_PLAYLIST = STREAM_VIDEO_PREFIX + HlsPlaylistBuilder.FMP4_LABEL + EXT_M3U8;
+
+    /** The sample entry the video of a file gets in fragmented MP4, or null when it cannot be served that way. */
+    private static String fmp4TagOf(MediaFileEntity mediaFile) {
+        return mediaFile.getMediaFileStreamEntity().stream()
+                .filter(HlsPlaylistBuilder::isRealVideoStream)
+                .findFirst()
+                .map(HlsCodecs::fmp4Tag)
+                .orElse(null);
+    }
+
+    private void writeStreamPlaylistIfAbsent(UUID mediaFileId, String filePath, String filename, SegmentGrid grid)
+            throws IOException {
+        Path cacheFile = cacheDir(mediaFileId).resolve(filename);
+        if (!isCurrentPlaylist(cacheFile)) {
+            String content = seekTagged(filePath, cacheFile,
+                    playlistBuilder.buildStreamPlaylist(filename, grid.starts(), grid.end()));
+            publishStreamPlaylist(mediaFileId, cacheFile, content);
+        }
+    }
+
     private void writeStreamPlaylistIfAbsent(UUID mediaFileId, String filePath, String filename, SegmentGrid grid,
                                               HlsPlaylistBuilder.SegmentNamer namer) throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(filename);
@@ -1480,9 +1567,14 @@ public class HlsService {
      */
     private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                               boolean copyAudio, boolean convertAudio) {
-        return String.format(Locale.ROOT, "master_d%d_t%d_s%s%s%s" + EXT_M3U8,
+        return masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, false);
+    }
+
+    private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                              boolean copyAudio, boolean convertAudio, boolean fmp4) {
+        return String.format(Locale.ROOT, "master_d%d_t%d_s%s%s%s%s" + EXT_M3U8,
                 direct ? 1 : 0, transcode ? 1 : 0, subtitleFormat.name(), copyAudio ? "_acopy" : "",
-                convertAudio ? "_aconv" : "");
+                convertAudio ? "_aconv" : "", fmp4 ? "_fmp4" : "");
     }
 
     /**

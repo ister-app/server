@@ -105,6 +105,55 @@ Videopasses zetten bovendien `omit_video_pes_length=0`: zonder expliciete PES-le
 laatste PES-pakket van elk segment onbegrensd, en een client die segmenten achter elkaar leest
 markeert dat op elke grens als corrupt — een decodeerhapering om de paar seconden.
 
+### Wat de master-playlist over een variant zegt
+
+Een speler beslist aan de hand van de master-playlist of hij een variant kan afspelen, nog voor
+hij een segment opvraagt. De copy-variant noemt daarom wat de analyse over het bestand heeft
+opgeslagen (`HlsCodecs`, [hoofdstuk 2](02-scanning-and-analysis.md#videoformaat)): `CODECS` met
+de video zoals hij is (`avc1.640029`, `hvc1.2.4.L153.B0`, `mp4v.61` voor de MPEG-2 van een
+dvd-rip) en het geluid waarmee een speler begint, `FRAME-RATE`, `VIDEO-RANGE` (`SDR`, `PQ`,
+`HLG`), en `SUPPLEMENTAL-CODECS` voor de Dolby Vision die over een beeld ligt dat elke speler kan
+tonen (profiel 8). De 720p- en 480p-varianten noemen H.264 en AAC, want daarin worden ze
+gecodeerd. Een speler die het bestand niet kan decoderen slaat de copy-variant over en neemt die,
+waar hij hem voorheen probeerde en faalde: tot master-generatie 4 heette elke variant
+`avc1.640028,mp4a.40.2`.
+
+Drie beperkingen zijn bewust. Alleen de eerste audiostream wordt genoemd: een bestand heeft vaak
+een lossless track naast een track die elk apparaat afspeelt, en een speler laat een variant in
+zijn geheel vallen bij de eerste codec die hij niet kent. Een codec zonder afgesproken naam laat
+`CODECS` weg, zodat de speler het uit de stream opmaakt. En een bestand dat is geanalyseerd
+voordat het formaat werd opgeslagen noemt zijn codec met het gebruikelijke profiel, zonder bereik
+en beeldfrequentie, tot de scan die heeft gelezen.
+
+### De gekopieerde video in gefragmenteerde MP4
+
+MPEG-TS heeft geen afgesproken plek voor wat Dolby Vision bij elk beeld vertelt, en de spelers
+van Apple nemen HEVC alleen in gefragmenteerde MP4. Met `fmp4=true` op `master.m3u8` verwijst de
+copy-variant naar `stream_video_fmp4.m3u8`: dezelfde video, op hetzelfde raster, als
+`seg_video_fmp4_NNNNN.m4s` achter één initialisatiesegment (`seg_video_fmp4_init.mp4`, de
+`EXT-X-MAP` van de playlist). Het geluid en de opnieuw gecodeerde varianten blijven MPEG-TS. Het
+wordt gegeven voor H.264 en HEVC in een bestand waar je halverwege in kunt; elk ander bestand
+antwoordt met de MPEG-TS-copy, net als een server die de parameter niet kent.
+
+- **Eén tijdlijn.** De MPEG-TS-muxer vertraagt elke timestamp met 1,4 seconde; de MP4-pass telt
+  hetzelfde erbij (`-initial_offset`), schrijft geen edit list en laat elk fragment zeggen waar
+  het ligt (`frag_discont`), zodat een beeld op precies het moment staat dat het in MPEG-TS
+  heeft en naast de MPEG-TS-audiorenditions speelt. `HlsFmp4PassFfmpegTest` houdt de twee tegen
+  elkaar.
+- **Segmenten zonder header.** De segment-muxer van FFmpeg schrijft elk segment als een eigen
+  bestand, met `ftyp` en `moov` erbij. `PassWorkDir` levert een segment af vanaf zijn eerste
+  `moof`, zodat een pass vanaf halverwege byte voor byte schrijft wat een pass vanaf nul
+  schrijft.
+- **De header wacht niet op een pass.** Een speler vraagt het initialisatiesegment vóór zijn
+  eerste segment; het wordt ter plekke gemaakt uit het eerste beeld van het bestand, en zet dus
+  nooit een pass op de verkeerde plek in gang.
+- **`hvc1`, tenzij het bestand dat niet kan.** `hvc1` (en `dvh1` voor Dolby Vision-profiel 5)
+  beloven de parametersets in de header. Een bestand dat ze alleen bij zijn beelden bewaart —
+  een remux van een stream — krijgt `hev1` (`dvhe`), voor header en pass gelijk.
+
+Geplande pre-transcoding maakt deze rendition niet; hij wordt geschreven als een speler erom
+vraagt.
+
 ## Het grid stopt waar de stream stopt
 
 Het knipraster komt uit de video-keyframes, maar elke stream eindigt ergens anders. De segment-muxer
