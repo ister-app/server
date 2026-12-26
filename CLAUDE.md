@@ -402,4 +402,7 @@ centralized in `worker/.../http/MetadataRestClients`.
 - SonarCloud + Jacoco run in CI (`./gradlew build check jacocoTestReport sonar`); there is no separate linter
   or formatter. SonarCloud reads the **aggregated** report of the root `jacocoTestReport`
   (`build/reports/jacoco/test/jacocoTestReport.xml`: all modules' tests over all modules' classes), so
-  the server module's integration tests count for the modules they exercise
+  the server module's integration tests count for the modules they exercise. The build job on Ubuntu
+  cannot run the tests that need FFmpeg 9, so the `transcoder-ffmpeg` job (Fedora) uploads its
+  `test.exec` and the build job, which runs after it, puts it in `build/jacoco-extra/` for the
+  same report

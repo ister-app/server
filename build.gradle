@@ -133,7 +133,10 @@ subprojects {
 // stay for a local look at a single module.
 tasks.named('jacocoTestReport') {
 	dependsOn subprojects.collect { it.tasks.named('test') }
-	executionData.setFrom(files(subprojects.collect { it.layout.buildDirectory.file('jacoco/test.exec') }).filter { it.exists() })
+	// build/jacoco-extra: execution data of a test run elsewhere on the same sources. CI puts the
+	// transcoder tests on the image's FFmpeg there, which run what Ubuntu's FFmpeg is too old for.
+	executionData.setFrom(files(subprojects.collect { it.layout.buildDirectory.file('jacoco/test.exec') }).filter { it.exists() },
+			fileTree(dir: layout.buildDirectory.dir('jacoco-extra'), include: '**/*.exec'))
 	sourceDirectories.setFrom(files(subprojects.collect { it.sourceSets.main.allSource.srcDirs }))
 	classDirectories.setFrom(files(subprojects.collect { sub ->
 		sub.sourceSets.main.output.classesDirs.collect { fileTree(dir: it, exclude: coverageClassExcludes) }

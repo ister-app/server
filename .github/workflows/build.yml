@@ -45,7 +45,10 @@ jobs:
     name: Build and analyze
     # The two commits release.yml pushes are version bookkeeping; they were already built green
     # as the commit they were cut from.
-    if: ${{ github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    # After the transcoder tests on the image's FFmpeg, for what they cover (see the download
+    # below), but whatever their outcome: a red job there must not keep the analysis from running.
+    needs: transcoder-ffmpeg
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'chore(release):')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +64,7 @@ jobs:
       - name: Install ffmpeg and the photo tools on Ubuntu
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libvips-tools libheif-plugin-libde265 libimage-exiftool-perl
+          sudo apt-get install -y ffmpeg mkvtoolnix libvips-tools libheif-plugin-libde265 libimage-exiftool-perl
           ffmpeg -version && vipsthumbnail --version && exiftool -ver
       - name: Cache SonarCloud packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -75,6 +78,15 @@ jobs:
           path: ~/.gradle/caches
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle') }}
           restore-keys: ${{ runner.os }}-gradle
+      # Ubuntu's FFmpeg is too old for the passes that begin halfway a file, so the tests of
+      # those skip here and their code would read as uncovered. The job on the image's FFmpeg
+      # ran them: its execution data goes into the aggregated report (root build.gradle).
+      - name: Fetch the coverage of the transcoder tests on the image's FFmpeg
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: transcoder-ffmpeg-coverage
+          path: build/jacoco-extra
       - name: Build and analyze
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
@@ -119,3 +131,9 @@ jobs:
         env:
           ISTER_REQUIRE_SEEK_TESTS: "true"
         run: ./gradlew :transcoder:test --info
+      - name: Keep the coverage for the analysis
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: transcoder-ffmpeg-coverage
+          path: transcoder/build/jacoco/test.exec
+          retention-days: 1
