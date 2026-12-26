@@ -39,6 +39,22 @@ public class FfprobeService {
     @Value("${app.ister.transcoder.hls.seek-probe-timeout-ms:30000}")
     private long seekProbeTimeoutMs = 30_000;
 
+    /** mkvextract reads the Cues of a Matroska file; without it every file gets the packet scan. */
+    @Value("${app.ister.server.mkvextract:/usr/bin/mkvextract}")
+    private String mkvextractPath = "/usr/bin/mkvextract";
+
+    /**
+     * Cues further apart than this make segments nobody wants to wait for or seek in: such a
+     * file gets the packet scan, which finds every keyframe.
+     */
+    static final double MAX_CUE_GAP_SECONDS = 15.0;
+
+    /** Cues that end this long before the file does are not an index of all of it. */
+    static final double MAX_CUE_TAIL_SECONDS = 60.0;
+
+    /** How much of the beginning of a file is read to find its first keyframe. */
+    private static final double CUE_HEAD_SECONDS = 2.0;
+
     /**
      * What one scan of the video packets tells us: the cut grid, and where the
      * stream really ends.
@@ -66,11 +82,116 @@ public class FfprobeService {
     }
 
     /**
+     * The cut grid of a file and the two end timestamps a segment pass can reach: from the
+     * file's own index when it has one that holds up ({@link #cueVideoTiming}), else from a
+     * scan of every video packet ({@link #scanVideoTiming}).
+     * <p>
+     * The two need not give the same grid for a file, so whoever plays a part in one rendition
+     * must go by the same answer: it is stored with the media file ({@link KeyframeGridStore}).
+     */
+    public VideoTiming getVideoTiming(String filePath) {
+        VideoTiming fromCues = null;
+        try {
+            fromCues = cueVideoTiming(filePath);
+        } catch (RuntimeException e) {
+            log.debug("The cues of {} gave no grid: {}", filePath, e.toString());
+        }
+        return fromCues != null ? fromCues : scanVideoTiming(filePath);
+    }
+
+    /**
+     * The grid of a Matroska file from its Cues, or null when it has to be scanned.
+     * <p>
+     * The Cues name keyframes of the video, not necessarily all of them, so a grid cut on them
+     * is as good as one cut on every keyframe: a segment begins on a keyframe either way. That
+     * they <i>are</i> keyframes of the first video stream, as FFmpeg numbers and times it, is
+     * checked on the file itself: the last cue and three in between are looked up, in the same
+     * probe that reads the beginning (for the first keyframe, which need not be a cue) and the
+     * end (for the last keyframe and the last packet, which a cue does not tell). Whatever does
+     * not hold up — no cues, cues far apart or ending early, a cue that is no keyframe — means
+     * the scan.
+     */
+    VideoTiming cueVideoTiming(String filePath) {
+        if (!MatroskaCues.isLocalMatroska(filePath)) return null;
+        FFprobeResult header = jaffree.getFFPROBE()
+                .setShowEntries("stream=index,codec_type,time_base:format=duration")
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        Integer video = header.getStreams() == null ? null : header.getStreams().stream()
+                .filter(stream -> stream.getCodecType() == StreamType.VIDEO && stream.getIndex() != null)
+                .map(com.github.kokorin.jaffree.ffprobe.Stream::getIndex)
+                .findFirst().orElse(null);
+        Float duration = header.getFormat() == null ? null : header.getFormat().getDuration();
+        if (video == null || duration == null) return null;
+
+        // mkvextract numbers the tracks as FFmpeg numbers the streams; the lookups below are
+        // what that rests on.
+        long[] cues = MatroskaCues.read(mkvextractPath, filePath, video);
+        if (cues.length < 2) return null;
+        long lastCue = cues[cues.length - 1];
+        if (MatroskaCues.longestGap(cues) > MAX_CUE_GAP_SECONDS * 1_000_000
+                || duration - lastCue / 1_000_000.0 > MAX_CUE_TAIL_SECONDS) {
+            log.debug("The cues of {} are too sparse for a grid ({} of them, the last at {} s of {} s)",
+                    filePath, cues.length, lastCue / 1_000_000.0, duration);
+            return null;
+        }
+
+        long[] lookedUp = {cues[cues.length / 4], cues[cues.length / 2], cues[cues.length * 3 / 4]};
+        StringBuilder intervals = new StringBuilder(String.format(Locale.ROOT, "%%+%.1f", CUE_HEAD_SECONDS));
+        for (long cue : lookedUp) {
+            intervals.append(String.format(Locale.ROOT, ",%.6f%%+0.1", cue / 1_000_000.0));
+        }
+        intervals.append(String.format(Locale.ROOT, ",%.6f%%", lastCue / 1_000_000.0));
+        // No -select_streams, see executeSeeking.
+        FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
+                .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time,flags:stream=index,time_base")
+                .setReadIntervals(intervals.toString())
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR), filePath);
+        TimeBase timeBase = timeBasesOf(result).get(video);
+
+        java.util.TreeSet<Long> keyframes = new java.util.TreeSet<>();
+        double lastPacketEnd = Double.NaN;
+        for (var packet : result.getPackets()) {
+            if (!video.equals(packet.getStreamIndex())) continue;
+            double pts = exactSeconds(packet.getPts(), packet.getPtsTime(), timeBase);
+            if (Double.isNaN(pts)) continue;
+            double end = endOf(packet, timeBase);
+            if (Double.isNaN(lastPacketEnd) || end > lastPacketEnd) lastPacketEnd = end;
+            if (packet.getFlags() != null && packet.getFlags().contains("K")) {
+                keyframes.add(Math.round(pts * 1_000_000.0));
+            }
+        }
+        if (keyframes.isEmpty() || keyframes.first() > cues[0] || !keyframes.contains(lastCue)
+                || !java.util.Arrays.stream(lookedUp).allMatch(keyframes::contains)) {
+            log.debug("The cues of {} are not the keyframes of its video", filePath);
+            return null;
+        }
+
+        // Every keyframe that was seen is one a scan would have found too.
+        for (long cue : cues) keyframes.add(cue);
+        List<Double> candidates = new ArrayList<>();
+        double lastPts = Double.NEGATIVE_INFINITY;
+        for (long keyframe : keyframes) {
+            double pts = keyframe / 1_000_000.0;
+            if (candidates.isEmpty() || pts - lastPts >= 2.0) {
+                candidates.add(pts);
+                lastPts = pts;
+            }
+        }
+        double lastKeyframe = keyframes.last() / 1_000_000.0;
+        log.debug("Took {} cut candidates from the {} cues of {} (last keyframe {}, last packet ends {})",
+                candidates.size(), cues.length, filePath, lastKeyframe, lastPacketEnd);
+        return new VideoTiming(candidates, lastKeyframe, lastPacketEnd);
+    }
+
+    /**
      * Scans the video packets once and reports both the cut grid and the two end
      * timestamps a segment pass can reach. One scan, three answers — the packets
      * were being read anyway.
      */
-    public VideoTiming getVideoTiming(String filePath) {
+    public VideoTiming scanVideoTiming(String filePath) {
         // Only the three fields the scan uses: a two-hour film has ~170k video packets, and
         // every extra field is parsed and held for each of them. The stream entry carries the
         // time base, so timestamps can be taken from the integer pts instead of the rounded

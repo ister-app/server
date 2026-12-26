@@ -192,6 +192,15 @@ public class HlsTranscodeService {
     /** Bounded thread pool for background FFmpeg passes (one pass per quality level). Initialised in {@link #init()}. */
     ExecutorService transcodeExecutor;
 
+    /**
+     * Runs the interactive passes that copy a stream instead of encoding it. They cost next to
+     * no CPU, so they are not what {@code max-concurrent-passes} is there to hold back, and the
+     * copied video a viewer is waiting for must never queue behind the encodes of renditions a
+     * player merely looked at. Their number is bounded by the file slots: a file has a handful
+     * of renditions. Initialised in {@link #init()}.
+     */
+    ExecutorService copyExecutor;
+
     /** Limits the number of media files being transcoded simultaneously. Initialised in {@link #init()}. */
     Semaphore concurrentFileSlots;
 
@@ -250,6 +259,8 @@ public class HlsTranscodeService {
         final String generationKey;
         final String mediaFileId;
         final boolean background;
+        /** Whether it holds a thread of the bounded pool; a copy pass for a viewer does not. */
+        final boolean pooled;
         final long startedAtMillis;
         private Thread thread;
         /** What the pass delivered so far; written by its own thread, read by the status publisher. */
@@ -271,10 +282,11 @@ public class HlsTranscodeService {
             notedReason = reason;
         }
 
-        RunningPass(String generationKey, String mediaFileId, boolean background, long startedAtMillis) {
+        RunningPass(String generationKey, String mediaFileId, boolean background, boolean pooled, long startedAtMillis) {
             this.generationKey = generationKey;
             this.mediaFileId = mediaFileId;
             this.background = background;
+            this.pooled = pooled;
             this.startedAtMillis = startedAtMillis;
         }
 
@@ -366,7 +378,26 @@ public class HlsTranscodeService {
         int asked = (int) activeGenerations.values().stream().filter(future -> !future.isDone()).count();
         return new Capacity(maxConcurrentFiles,
                 concurrentFileSlots == null ? 0 : Math.max(0, maxConcurrentFiles - concurrentFileSlots.availablePermits()),
-                maxConcurrentPasses, running, Math.max(0, asked - running));
+                maxConcurrentPasses, pooledPassesRunning(), Math.max(0, asked - running));
+    }
+
+    /** The running passes that hold a thread of the bounded pool. */
+    private int pooledPassesRunning() {
+        return (int) runningPasses.values().stream().filter(pass -> pass.pooled).count();
+    }
+
+    /**
+     * Whether the pass copies its stream: the video as it is (in MPEG-TS or fragmented MP4) or
+     * an audio track as it is. The rare audio track MPEG-TS cannot carry is encoded to AAC
+     * under the same name, which is light work as well.
+     */
+    static boolean copiesItsStream(String generationKey) {
+        int sep = generationKey.indexOf('_');
+        if (sep < 0) return false;
+        String rendition = renditionOf(generationKey.substring(sep + 1));
+        return rendition.equals("video_" + VideoQuality.COPY.getLabel())
+                || rendition.equals("video_" + HlsPlaylistBuilder.FMP4_LABEL)
+                || (rendition.startsWith("audio_") && rendition.endsWith("_" + AudioQuality.COPY.getLabel()));
     }
 
     /** {@code <rendition>@<startSegment>} to the start segment; a pass without one begins at zero. */
@@ -396,6 +427,7 @@ public class HlsTranscodeService {
     void init() {
         concurrentFileSlots = new Semaphore(maxConcurrentFiles);
         transcodeExecutor = Executors.newFixedThreadPool(maxConcurrentPasses);
+        copyExecutor = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().name("hls-copy-", 0).factory());
         backgroundFileBudget = new Semaphore(Math.min(maxBackgroundFiles, maxConcurrentFiles));
         backgroundPassBudget = new Semaphore(Math.min(maxBackgroundPasses, maxConcurrentPasses));
         discardLeftoverWorkDirs();
@@ -611,21 +643,26 @@ public class HlsTranscodeService {
             future.completeExceptionally(e);
             return;
         }
-        preemptBackgroundPassForThreadIfNeeded();
+        if (!copiesItsStream(generationKey)) {
+            preemptBackgroundPassForThreadIfNeeded();
+        }
         submitPass(generationKey, mediaFileId, false, passStarter, future);
     }
 
     private void submitPass(String generationKey, String mediaFileId, boolean background,
                             Runnable passStarter, CompletableFuture<Void> future) {
+        // Background copies stay in the bounded pool: they are held back by its budget.
+        boolean pooled = background || !copiesItsStream(generationKey);
         try {
-            transcodeExecutor.submit(() -> runPass(generationKey, mediaFileId, background, passStarter, future));
+            (pooled ? transcodeExecutor : copyExecutor)
+                    .submit(() -> runPass(generationKey, mediaFileId, background, pooled, passStarter, future));
         } catch (RuntimeException e) { // executor shut down
             releaseTranscodeSlotIfDone(mediaFileId);
             future.completeExceptionally(e);
         }
     }
 
-    private void runPass(String generationKey, String mediaFileId, boolean background,
+    private void runPass(String generationKey, String mediaFileId, boolean background, boolean pooled,
                          Runnable passStarter, CompletableFuture<Void> future) {
         if (background && preemptedFiles.contains(mediaFileId)) {
             // Queued pass of a file that was preempted while this task waited for a thread:
@@ -637,7 +674,7 @@ public class HlsTranscodeService {
             dropBackgroundPass(generationKey, mediaFileId, future, "background pass budget exhausted");
             return;
         }
-        RunningPass runningPass = new RunningPass(generationKey, mediaFileId, background, System.currentTimeMillis());
+        RunningPass runningPass = new RunningPass(generationKey, mediaFileId, background, pooled, System.currentTimeMillis());
         runningPass.setThread(Thread.currentThread());
         runningPasses.put(generationKey, runningPass);
         currentPass.set(runningPass);
@@ -758,7 +795,7 @@ public class HlsTranscodeService {
      * background pass so the interactive pass that is about to be submitted gets its thread.
      */
     private void preemptBackgroundPassForThreadIfNeeded() {
-        if (runningPasses.size() < maxConcurrentPasses) {
+        if (pooledPassesRunning() < maxConcurrentPasses) {
             return;
         }
         runningPasses.values().stream()
@@ -1975,11 +2012,24 @@ public class HlsTranscodeService {
                 return stored.get();
             }
         }
-        FfprobeService.VideoTiming timing = ffprobeService.getVideoTiming(filePath);
+        // A file whose playlists are already out was given its grid by a scan of its packets
+        // (or by a row that is gone since): what its index gives need not be that grid, and a
+        // pass must cut where the playlist says.
+        FfprobeService.VideoTiming timing = source != null && hasStreamPlaylist(source.mediaFileId())
+                ? ffprobeService.scanVideoTiming(filePath)
+                : ffprobeService.getVideoTiming(filePath);
         if (source != null && store != null) {
             store.save(source.mediaFileId(), source.fileSize(), timing);
         }
         return timing;
+    }
+
+    private boolean hasStreamPlaylist(UUID mediaFileId) {
+        try (var files = Files.newDirectoryStream(Path.of(tmpDir, mediaFileId.toString()), "stream_*.m3u8")) {
+            return files.iterator().hasNext();
+        } catch (IOException | RuntimeException _) {
+            return false;
+        }
     }
 
     /** Which media file an input path is, so its keyframe scan can be kept across restarts. */

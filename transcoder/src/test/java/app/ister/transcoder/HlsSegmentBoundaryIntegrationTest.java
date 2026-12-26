@@ -46,6 +46,7 @@ class HlsSegmentBoundaryIntegrationTest {
 
     @AfterEach
     void tearDown() throws InterruptedException {
+        FfmpegTestMedia.stopCopyPasses(service);
         service.transcodeExecutor.shutdown();
         if (!service.transcodeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
             service.transcodeExecutor.shutdownNow();

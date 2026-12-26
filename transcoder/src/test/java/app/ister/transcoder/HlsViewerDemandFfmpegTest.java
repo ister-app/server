@@ -116,6 +116,7 @@ class HlsViewerDemandFfmpegTest {
     @AfterEach
     void tearDown() throws InterruptedException {
         if (transcodeService == null) return;
+        FfmpegTestMedia.stopCopyPasses(transcodeService);
         transcodeService.transcodeExecutor.shutdown();
         if (!transcodeService.transcodeExecutor.awaitTermination(20, TimeUnit.SECONDS)) {
             transcodeService.transcodeExecutor.shutdownNow();
@@ -166,6 +167,7 @@ class HlsViewerDemandFfmpegTest {
 
         // The viewer starts at the beginning and stays there.
         assertTrue(Files.size(hlsService.getVideoSegment(id, video(0))) > 0);
+        assertTrue(Files.size(hlsService.getVideoSegment(id, video(1))) > 0);
         awaitNoPassRunning();
 
         int reached = highestSegment();
@@ -195,6 +197,35 @@ class HlsViewerDemandFfmpegTest {
         await().atMost(30, TimeUnit.SECONDS).until(() -> Files.exists(cacheDir.resolve(video(reached + 1))));
         awaitNoPassRunning();
         assertTrue(highestSegment() < segmentCount - 1, "the second pass is held back like the first");
+    }
+
+    @Test
+    void aRenditionAPlayerOnlyLookedAtIsNotTranscodedFurther() throws IOException {
+        // The lead it would otherwise get is the whole file.
+        limits(3600, 0);
+
+        // mpv opens the first segment of every rendition of the master, and plays another one.
+        assertTrue(Files.size(hlsService.getVideoSegment(id, video(0))) > 0);
+        awaitNoPassRunning();
+
+        assertEquals("only one segment of it was asked for", transcodeService.recentlyEndedSnapshot().getFirst().reason());
+        assertEquals(HlsTranscodeService.EndOutcome.STOPPED, transcodeService.recentlyEndedSnapshot().getFirst().outcome());
+        int reached = highestSegment();
+        assertTrue(demand.startOf(cacheDir, VIDEO, reached) >= ViewerDemand.PROBE_LEAD_SECONDS,
+                "half a minute is there for a player that does go on with it");
+        assertTrue(reached < segmentCount - 1, "the pass ran to the end of the file (" + segmentCount + " segments)");
+        assertFalse(transcodeService.hasDoneMarker(cacheDir, VIDEO));
+
+        // The player does go on with it after all: what is missing is started for them.
+        ReflectionTestUtils.setField(hlsService, "nextLookAhead", new java.util.concurrent.ConcurrentHashMap<String, Long>());
+        await().atMost(60, TimeUnit.SECONDS).pollInterval(1, TimeUnit.SECONDS).until(() -> {
+            ReflectionTestUtils.setField(hlsService, "nextLookAhead", new java.util.concurrent.ConcurrentHashMap<String, Long>());
+            hlsService.getVideoSegment(id, video(1));
+            return requested.size() == 2;
+        });
+        assertEquals(Integer.valueOf(reached + 1), requested.get(1).getStartSegment());
+        limits(60, 0);
+        awaitNoPassRunning();
     }
 
     @Test

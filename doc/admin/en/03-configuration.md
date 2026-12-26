@@ -95,7 +95,7 @@ architecture guide, [Transcoding](../../architecture/en/04-transcoding.md).
 
 | Property | Default | Notes |
 | --- | --- | --- |
-| `app.ister.transcoder.hls.max-concurrent-passes` | `4` | FFmpeg passes running at once (thread pool size) |
+| `app.ister.transcoder.hls.max-concurrent-passes` | `4` | FFmpeg passes running at once (thread pool size); a stream that is copied for a viewer does not count |
 | `app.ister.transcoder.hls.max-background-files` | `1` | files a background pre-transcode may hold, kept below the interactive budget |
 | `app.ister.transcoder.hls.max-background-passes` | `2` | passes a background pre-transcode may hold |
 | `BACKGROUND_NICE` (`app.ister.server.background-nice`) | `10` | `nice` value for background ffmpeg/ffprobe — background passes **and** analysis (probing, crop and intro detection, subtitle extraction) — so playback and uploads win the CPU; `0` = off |

@@ -96,7 +96,7 @@ mechaniek erachter staat in de architectuurgids, [Transcoding](../../architectur
 
 | Property | Standaard | Opmerkingen |
 | --- | --- | --- |
-| `app.ister.transcoder.hls.max-concurrent-passes` | `4` | gelijktijdig lopende FFmpeg-passes (threadpoolgrootte) |
+| `app.ister.transcoder.hls.max-concurrent-passes` | `4` | gelijktijdig lopende FFmpeg-passes (threadpoolgrootte); een stream die voor een kijker wordt gekopieerd telt niet mee |
 | `app.ister.transcoder.hls.max-background-files` | `1` | bestanden die een achtergrond-pre-transcode mag vasthouden, onder het interactieve budget |
 | `app.ister.transcoder.hls.max-background-passes` | `2` | passes die een achtergrond-pre-transcode mag vasthouden |
 | `BACKGROUND_NICE` (`app.ister.server.background-nice`) | `10` | `nice`-waarde voor achtergrond-ffmpeg/ffprobe — achtergrondpasses **en** analyse (probing, crop- en introdetectie, ondertitelextractie) — zodat afspelen en uploads de CPU winnen; `0` = uit |

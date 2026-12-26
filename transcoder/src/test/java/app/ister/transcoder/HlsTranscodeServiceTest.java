@@ -80,6 +80,7 @@ class HlsTranscodeServiceTest {
     void tearDown() throws InterruptedException {
         // Pass threads must not outlive the test: a lingering pass writes segments/done markers
         // into the @TempDir while JUnit deletes it, failing the cleanup of this or a later test.
+        FfmpegTestMedia.stopCopyPasses(service);
         service.transcodeExecutor.shutdown();
         if (!service.transcodeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
             service.transcodeExecutor.shutdownNow();
@@ -614,6 +615,45 @@ class HlsTranscodeServiceTest {
 
         release.countDown();
         await().atMost(Duration.ofSeconds(5)).until(() -> service.capacity().fileSlotsInUse() == 0);
+    }
+
+    @Test
+    void aCopyPassDoesNotWaitForAThreadOfTheEncodes() throws Exception {
+        // A player looked at every rendition of the file: the four pool threads are encoding.
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch encoding = new CountDownLatch(4);
+        for (String rendition : List.of("video_720p", "video_480p", "audio_1_192k", "audio_2_192k")) {
+            service.ensurePassStarted("file-a_" + rendition, () -> {
+                encoding.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+        assertTrue(encoding.await(5, TimeUnit.SECONDS));
+
+        CountDownLatch copied = new CountDownLatch(3);
+        service.ensurePassStarted("file-a_video_copy", copied::countDown);
+        service.ensurePassStarted("file-a_video_fmp4@12", copied::countDown);
+        service.ensurePassStarted("file-a_audio_1_copy", copied::countDown);
+        assertTrue(copied.await(5, TimeUnit.SECONDS), "the copies ran while every pool thread was taken");
+        assertEquals(4, service.capacity().passesRunning());
+
+        release.countDown();
+        await().atMost(Duration.ofSeconds(5)).until(() -> service.capacity().fileSlotsInUse() == 0);
+    }
+
+    @Test
+    void whichPassesCopyTheirStream() {
+        assertTrue(HlsTranscodeService.copiesItsStream("id_video_copy"));
+        assertTrue(HlsTranscodeService.copiesItsStream("id_video_copy@40"));
+        assertTrue(HlsTranscodeService.copiesItsStream("id_video_fmp4"));
+        assertTrue(HlsTranscodeService.copiesItsStream("id_audio_3_copy@7"));
+        assertFalse(HlsTranscodeService.copiesItsStream("id_video_720p"));
+        assertFalse(HlsTranscodeService.copiesItsStream("id_audio_3_192k"));
+        assertFalse(HlsTranscodeService.copiesItsStream("nothing"));
     }
 
     @Test
@@ -1354,6 +1394,26 @@ class HlsTranscodeServiceTest {
         assertEquals(List.of(0.0, 4.0, 8.0), service.getCachedKeyframes("/test/known.mkv"));
 
         verify(ffprobeService, never()).getVideoTiming("/test/known.mkv");
+    }
+
+    @Test
+    void aFileWhosePlaylistsAreOutKeepsTheGridOfThePacketScan() throws IOException {
+        // Its playlists were written from a scan of every packet and the row is gone: what the
+        // file's own index gives may cut elsewhere, and a pass must cut where they say.
+        KeyframeGridStore store = mock(KeyframeGridStore.class);
+        service.setKeyframeGridStore(store);
+        UUID id = UUID.randomUUID();
+        Files.createDirectories(tempDir.resolve(id.toString()));
+        Files.writeString(tempDir.resolve(id.toString()).resolve("stream_video_copy.m3u8"), "#EXTM3U\n");
+        FfprobeService.VideoTiming scanned = timing(List.of(0.0, 5.0));
+        when(store.load(id, 77L)).thenReturn(Optional.empty());
+        when(ffprobeService.scanVideoTiming("/test/out.mkv")).thenReturn(scanned);
+        service.registerSource("/test/out.mkv", id, 77L);
+
+        assertEquals(List.of(0.0, 5.0), service.getCachedKeyframes("/test/out.mkv"));
+
+        verify(ffprobeService, never()).getVideoTiming("/test/out.mkv");
+        verify(store).save(id, 77L, scanned);
     }
 
     @Test

@@ -19,7 +19,7 @@ geproduceerd als erom gevraagd wordt: een `.ts`-verzoek voor een segment dat nie
 bijna is (zie de verzoekkant, verderop).
 
 Een wachtende kijker stuurt zijn `TRANSCODE_REQUESTED` na de helft van de timeout opnieuw. Zolang
-aan het eerste nog gewerkt wordt (de eerste keyframescan van een groot bestand duurt minuten), wordt
+aan het eerste nog gewerkt wordt (de eerste keyframescan van een groot bestand zonder bruikbare index duurt minuten), wordt
 zo'n duplicaat direct weggegooid in plaats van op een tweede listener-thread te wachten: de consumers
 van de transcode-queues worden door alle bestanden gedeeld, dus wachtende duplicaten zouden elke
 andere afspeelstart ophouden. Een stream-playlist wordt neergezet onder een lock per bestand die
@@ -193,8 +193,22 @@ Het zichtbare gevolg: bij zo'n bestand kan de playlist een fractie van een secon
 seconde of zo, eerder eindigen dan de containerduur zegt. Er gaat geen beeld of geluid verloren — het
 laatste segment draagt het — alleen de geadverteerde duur is nu de eerlijke.
 
-De scan achter het grid — de tijdstempel van elk videopakket — duurt minuten voor een film op een
-netwerkmount en wordt daarom bewaard: `media_file_keyframe_grid` (V56) bevat hem per mediabestand,
+Een scan van elk videopakket duurt zo lang als het lezen van het bestand: minuten voor een film op
+een netwerkmount, negen voor een van 74 GB. Voor een **Matroska-bestand op lokale opslag** komt het
+grid daarom eerst uit de eigen index van het bestand (`FfprobeService.cueVideoTiming`):
+`mkvextract` leest de **Cues** van het videospoor in een fractie van een seconde, en één FFprobe
+met een handvol leesintervallen vult aan wat de Cues niet zeggen — het eerste keyframe, het laatste
+keyframe en het einde van het laatste pakket — en zoekt de laatste cue en drie ertussenin op om te
+controleren dat het keyframes zijn van de eerste videostream zoals FFmpeg die timet. De Cues hoeven
+niet elk keyframe te noemen, dus zo'n grid kan op andere plaatsen knippen dan een pakketscan zou
+doen; een segment begint hoe dan ook op een keyframe. Alles wat niet klopt betekent de pakketscan
+zoals voorheen: geen `mkvextract` (`app.ister.server.mkvextract`), een andere container, een
+remote- of S3-invoer, geen Cues, Cues die meer dan 15 s uit elkaar liggen of meer dan 60 s voor het
+einde van het bestand ophouden, een cue die geen keyframe is. Omdat de twee kunnen verschillen,
+houdt een bestand waarvan de streamplaylists al zonder opgeslagen grid in de tmp-map staan de
+pakketscan.
+
+Het antwoord wordt in beide gevallen bewaard: `media_file_keyframe_grid` (V56) bevat hem per mediabestand,
 gekoppeld aan de bestandsgrootte, en `KeyframeGridStore` leest hem terug voordat FFprobe wordt
 gevraagd. Het is een cache: een onbereikbare database of een rij van een vervangen bestand betekent
 "scannen". Playlists van een oudere generatie (`#EXT-X-ISTER-GRID`) worden opnieuw gegenereerd, en
@@ -209,6 +223,12 @@ tijdstempels meer, en een rendition mag de twee tijdlijnen niet mengen.
 voor de volledige duur van het bestand. Pre-transcoding concurreert om dezelfde pool, dus het is
 makkelijk om interactieve playback uit te hongeren — vandaar dat achtergrondwerk gethrottled en
 preëmptabel is (zie hieronder).
+
+Een interactieve pass die zijn stream **kopieert** (`video_copy`, `video_fmp4`, `audio_<n>_copy`)
+neemt geen thread van die pool: hij draait op `copyExecutor`, die alleen door de bestandsslots
+begrensd is. Een kopie kost vrijwel geen CPU, en de gekopieerde video waar een kijker op wacht mag
+niet achter de encodes staan van renditions die een player alleen maar opende. Kopieën in de
+achtergrond blijven in de begrensde pool, waar hun budget ze tegenhoudt.
 
 ### De verzoekkant: wachten zonder iets vast te houden
 
@@ -261,6 +281,15 @@ geeft elke zulke pass drie redenen om te stoppen, elk met een eigen instelling o
 | `max-lead-seconds` | 600 | hij zo ver (in mediatijd) voorloopt op de verste kijker |
 | `idle-stop-seconds` | 30 | er zo lang geen teken van een kijker is geweest |
 | `pause-stop-seconds` | 600 | zijn kijker zo lang op pauze staat (waarna `idle-stop-seconds` gaat lopen) |
+
+Er is een vierde, zonder instelling: een rendition waarvan **één segment is opgevraagd en geen
+ander** is bekeken, niet afgespeeld, en zijn pass stopt 30 s media voorbij dat segment
+(`ViewerDemand.PROBE_LEAD_SECONDS`), wie het bestand ook kijkt. De HLS-demuxer van FFmpeg, en dus
+mpv, opent het eerste segment van *elke* rendition die een master-playlist noemt voordat hij er een
+afspeelt; die passes liepen elk `max-lead-seconds` door en lieten de rendition die wél wordt
+afgespeeld op een thread wachten. Een player die toch met de rendition verdergaat heeft een halve
+minuut om af te spelen terwijl het vooruitkijken (hieronder) het volgende stuk start. Het staat uit
+wanneer `max-lead-seconds` 0 is, omdat er dan niets vooruitkijkt.
 
 Met de waarde 0 staat die reden uit. Twee dingen tellen als teken van een kijker: een
 **afspeelsessie** die het mediabestand open heeft (de `updatePlayQueue`-heartbeats, via de

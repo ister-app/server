@@ -121,6 +121,7 @@ class HlsServiceTest {
     void tearDown() throws InterruptedException {
         // Pass threads must not outlive the test: a lingering pass writes segments/done markers
         // into the @TempDir while JUnit deletes it, failing the cleanup of this or a later test.
+        FfmpegTestMedia.stopCopyPasses(transcodeService);
         transcodeService.transcodeExecutor.shutdown();
         if (!transcodeService.transcodeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
             transcodeService.transcodeExecutor.shutdownNow();

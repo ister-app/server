@@ -59,6 +59,7 @@ class HlsFmp4PassFfmpegTest {
     @AfterEach
     void tearDown() throws InterruptedException {
         if (service == null) return;
+        FfmpegTestMedia.stopCopyPasses(service);
         service.transcodeExecutor.shutdown();
         if (!service.transcodeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
             service.transcodeExecutor.shutdownNow();

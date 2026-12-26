@@ -115,6 +115,7 @@ class HlsRangePlaybackFfmpegTest {
     @AfterEach
     void tearDown() throws InterruptedException {
         if (transcodeService == null) return;
+        FfmpegTestMedia.stopCopyPasses(transcodeService);
         transcodeService.transcodeExecutor.shutdown();
         if (!transcodeService.transcodeExecutor.awaitTermination(20, TimeUnit.SECONDS)) {
             transcodeService.transcodeExecutor.shutdownNow();

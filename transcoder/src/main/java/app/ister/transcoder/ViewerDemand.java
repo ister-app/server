@@ -28,8 +28,14 @@ import java.util.function.LongSupplier;
  *       its heartbeats stopped), and nobody asked this node for a segment of it either, for
  *       {@code idle-stop-seconds};</li>
  *   <li>its viewer paused for longer than {@code pause-stop-seconds};</li>
- *   <li>it is more than {@code max-lead-seconds} ahead of the furthest viewer.</li>
+ *   <li>it is more than {@code max-lead-seconds} ahead of the furthest viewer;</li>
+ *   <li>its rendition was only looked at: one segment of it was asked for and nothing since,
+ *       and the pass is {@link #PROBE_LEAD_SECONDS} past that segment.</li>
  * </ul>
+ * The last one is for a player that opens every rendition a master playlist names before it
+ * plays one of them, as FFmpeg's HLS demuxer (mpv) does: without it each of those passes ran on
+ * for {@code max-lead-seconds} of media and kept the rendition that <i>is</i> played waiting for
+ * a thread.
  * Stopping is always safe to undo: what was written stays, and the request side
  * ({@code HlsService.segmentOrWait}) starts a pass at the first missing segment, in time
  * through {@link #lookAheadSeconds()} or else when a viewer asks for it.
@@ -55,6 +61,13 @@ public class ViewerDemand {
     /** A pass asks at most this often; the answer changes on the scale of seconds. */
     private static final long CHECK_INTERVAL_MS = 1_000;
 
+    /**
+     * How far past the one segment that was asked for a pass goes on, in seconds of media, while
+     * nothing else of its rendition is asked for. Enough for a player that does go on with the
+     * rendition to have something to play while the next pass starts.
+     */
+    static final double PROBE_LEAD_SECONDS = 30;
+
     private final PlaybackSessionRegistry sessions;
     private final LongSupplier clock;
 
@@ -70,7 +83,11 @@ public class ViewerDemand {
     @Value("${app.ister.transcoder.hls.pause-stop-seconds:600}")
     private long pauseStopSeconds = 600;
 
-    private record Request(double positionSeconds, long at) {
+    /**
+     * @param several whether more than one segment of the rendition was asked for, in the
+     *                stretch of requests this one belongs to
+     */
+    private record Request(int index, double positionSeconds, long at, boolean several) {
     }
 
     /** A playlist's segment starts, and the modification time they were read at. */
@@ -109,7 +126,12 @@ public class ViewerDemand {
         if (startsCache.size() > MAX_REMEMBERED) {
             startsCache.clear();
         }
-        lastRequests.put(key(cacheDir, segmentPrefix), new Request(startOf(cacheDir, segmentPrefix, index), now));
+        double position = startOf(cacheDir, segmentPrefix, index);
+        lastRequests.compute(key(cacheDir, segmentPrefix), (_, last) -> {
+            boolean several = last != null && now - last.at() <= REQUEST_MEMORY_MS
+                    && (last.several() || last.index() != index);
+            return new Request(index, position, now, several);
+        });
     }
 
     /**
@@ -196,6 +218,8 @@ public class ViewerDemand {
             if (request != null && request.at() < startedAt - REQUEST_MEMORY_MS) request = null;
             sawViewer |= !viewers.isEmpty() || request != null;
             if (!sawViewer) return null;
+            String lookedAtOnly = lookedAtOnly(writingIndex, request);
+            if (lookedAtOnly != null) return lookedAtOnly;
 
             // Where the furthest viewer is: NaN when nobody watches, infinite when somebody
             // does but this node cannot tell where.
@@ -212,6 +236,20 @@ public class ViewerDemand {
                         ? "nobody is watching it any more" : null;
             }
             return tooFarAhead(writingIndex, furthest);
+        }
+
+        /**
+         * A rendition of which one segment was asked for and no other is one a player looked
+         * at, not one it plays: whoever watches the file does not keep its pass going.
+         */
+        private String lookedAtOnly(int writingIndex, Request request) {
+            // Without a limit on the lead nothing looks ahead either, and the player that does
+            // go on with the rendition would have to wait for every next stretch.
+            if (maxLeadSeconds <= 0) return null;
+            if (request == null || request.several() || Double.isNaN(request.positionSeconds())) return null;
+            double writing = startOf(cacheDir, segmentPrefix, writingIndex);
+            return !Double.isNaN(writing) && writing > request.positionSeconds() + PROBE_LEAD_SECONDS
+                    ? "only one segment of it was asked for" : null;
         }
 
         /** The position of the furthest session that still counts as watching, or NaN without one. */

@@ -52,6 +52,18 @@ final class FfmpegTestMedia {
         return jaffree;
     }
 
+    /**
+     * Ends the passes that copy a stream, which run outside {@code transcodeExecutor}: like
+     * those, they must not outlive a test and write into a directory JUnit is deleting.
+     */
+    static void stopCopyPasses(HlsTranscodeService service) throws InterruptedException {
+        if (service.copyExecutor == null) return;
+        service.copyExecutor.shutdown();
+        if (!service.copyExecutor.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS)) {
+            service.copyExecutor.shutdownNow();
+        }
+    }
+
     /** A transcode service on the real FFmpeg, with {@code tmpDir} as its tmp root. */
     static HlsTranscodeService service(Jaffree jaffree, Path tmpDir) {
         // BackgroundFfmpeg not initialised: no nice wrapper, every pass runs the real ffmpeg

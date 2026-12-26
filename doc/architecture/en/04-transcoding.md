@@ -18,7 +18,7 @@ request for a segment that does not exist sends `TRANSCODE_PASS_REQUESTED` — f
 at that segment, unless a running pass is about to get there (see the request side, below).
 
 A waiting viewer re-sends its `TRANSCODE_REQUESTED` after half the timeout. While the first one is
-still being worked on (the first keyframe scan of a big file takes minutes), such a duplicate is
+still being worked on (the first keyframe scan of a big file without a usable index takes minutes), such a duplicate is
 dropped at once instead of waiting on a second listener thread: the consumers of the transcode
 queues are shared by all files, so duplicates that wait would stall every other playback start. A
 stream playlist is put in place under a per-file lock that looks again whether it is current, so two
@@ -178,8 +178,20 @@ The visible consequence: for such a file the playlist can end a fraction of a se
 second or so, before the container duration says. No media is lost — the final segment carries it —
 only the advertised duration is now the honest one.
 
-The scan behind the grid — the timestamp of every video packet — takes minutes for a film on a
-network mount, so it is kept: `media_file_keyframe_grid` (V56) holds it per media file, tied to the
+A scan of every video packet takes as long as reading the file: minutes for a film on a network
+mount, nine of them for a 74 GB one. So for a **Matroska file on local storage** the grid comes
+from the file's own index first (`FfprobeService.cueVideoTiming`): `mkvextract` reads the **Cues**
+of the video track in a fraction of a second, and one FFprobe with a handful of read intervals adds
+what the Cues do not tell — the first keyframe, the last keyframe and the end of the last packet —
+and looks up the last cue and three in between to check that they are keyframes of the first video
+stream as FFmpeg times it. The Cues need not name every keyframe, so such a grid can cut in other
+places than a packet scan would; a segment begins on a keyframe either way. Whatever does not hold
+up means the packet scan as before: no `mkvextract` (`app.ister.server.mkvextract`), another
+container, a remote or S3 input, no Cues, Cues more than 15 s apart or ending more than 60 s before
+the file does, a cue that is no keyframe. Because the two can differ, a file whose stream playlists
+are already in the tmp dir without a stored grid keeps the packet scan.
+
+Either way the answer is kept: `media_file_keyframe_grid` (V56) holds it per media file, tied to the
 file's size, and `KeyframeGridStore` reads it back before FFprobe is asked. It is a cache: an
 unreachable database or a row of a replaced file means "scan". Playlists written by an older
 generation (`#EXT-X-ISTER-GRID`) are regenerated, and the segments written for them are removed
@@ -192,6 +204,12 @@ first — generation 3 stopped shifting timestamps, and a rendition must not mix
 semaphore (`max-concurrent-files`, default 2). A pass holds a thread for the entire file duration.
 Pre-transcoding competes for the same pool, so it is easy to starve interactive playback — which is
 why background work is throttled and preemptible (below).
+
+An interactive pass that **copies** its stream (`video_copy`, `video_fmp4`, `audio_<n>_copy`) does
+not take a thread of that pool: it runs on `copyExecutor`, which is unbounded but for the file
+slots. A copy costs next to no CPU, and the copied video a viewer waits for must not queue behind
+the encodes of renditions a player merely opened. Background copies stay in the bounded pool, where
+their budget holds them back.
 
 ### The request side: waiting without holding anything
 
@@ -240,6 +258,15 @@ pass three reasons to stop, each with its own setting under `app.ister.transcode
 | `max-lead-seconds` | 600 | it is this far (in media time) ahead of the furthest viewer |
 | `idle-stop-seconds` | 30 | there has been no sign of a viewer for this long |
 | `pause-stop-seconds` | 600 | its viewer has been paused for this long (after which `idle-stop-seconds` runs) |
+
+There is a fourth, without a setting: a rendition of which **one segment was asked for and no
+other** was looked at, not played, and its pass stops 30 s of media past that segment
+(`ViewerDemand.PROBE_LEAD_SECONDS`), whoever watches the file. FFmpeg's HLS demuxer, and so mpv,
+opens the first segment of *every* rendition a master playlist names before it plays one of them;
+those passes used to run on for `max-lead-seconds` each and kept the rendition that is played
+waiting for a thread. A player that does go on with the rendition has half a minute to play while
+the look-ahead (below) starts the next stretch. It is off when `max-lead-seconds` is 0, because
+then nothing looks ahead.
 
 A value of 0 switches that reason off. Two things count as a sign of a viewer: a **playback
 session** that has the media file open (the `updatePlayQueue` heartbeats, known on every node
