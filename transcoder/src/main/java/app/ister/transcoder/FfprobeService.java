@@ -142,14 +142,17 @@ public class FfprobeService {
         for (long cue : lookedUp) {
             intervals.append(String.format(Locale.ROOT, ",%.6f%%+0.1", cue / 1_000_000.0));
         }
-        intervals.append(String.format(Locale.ROOT, ",%.6f%%", lastCue / 1_000_000.0));
+        // The last interval has an end too, past the end of the file, and the probe asks for
+        // packets only: FFprobe 9.0.3 on the images returns nothing for an interval without an
+        // end when the streams are asked for with it (the same build does on a desktop).
+        intervals.append(String.format(Locale.ROOT, ",%.6f%%+%.0f", lastCue / 1_000_000.0, 2 * MAX_CUE_TAIL_SECONDS));
         // No -select_streams, see executeSeeking.
         FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
-                .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time,flags:stream=index,time_base")
+                .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time,flags")
                 .setReadIntervals(intervals.toString())
                 .setInput(filePath)
                 .setLogLevel(LogLevel.ERROR), filePath);
-        TimeBase timeBase = timeBasesOf(result).get(video);
+        TimeBase timeBase = timeBasesOf(header).get(video);
 
         java.util.TreeSet<Long> keyframes = new java.util.TreeSet<>();
         double lastPacketEnd = Double.NaN;
