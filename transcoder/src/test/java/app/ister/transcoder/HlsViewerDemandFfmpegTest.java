@@ -167,7 +167,7 @@ class HlsViewerDemandFfmpegTest {
 
         // The viewer starts at the beginning and stays there.
         assertTrue(Files.size(hlsService.getVideoSegment(id, video(0))) > 0);
-        assertTrue(Files.size(hlsService.getVideoSegment(id, video(1))) > 0);
+        assertTrue(Files.size(hlsService.getVideoSegment(id, video(2))) > 0);
         awaitNoPassRunning();
 
         int reached = highestSegment();
@@ -204,11 +204,13 @@ class HlsViewerDemandFfmpegTest {
         // The lead it would otherwise get is the whole file.
         limits(3600, 0);
 
-        // mpv opens the first segment of every rendition of the master, and plays another one.
+        // mpv reads the first segment of every rendition of the master and asks for the second
+        // ahead of time, and plays another one.
         assertTrue(Files.size(hlsService.getVideoSegment(id, video(0))) > 0);
+        assertTrue(Files.size(hlsService.getVideoSegment(id, video(1))) > 0);
         awaitNoPassRunning();
 
-        assertEquals("only one segment of it was asked for", transcodeService.recentlyEndedSnapshot().getFirst().reason());
+        assertEquals("only opened, not played", transcodeService.recentlyEndedSnapshot().getFirst().reason());
         assertEquals(HlsTranscodeService.EndOutcome.STOPPED, transcodeService.recentlyEndedSnapshot().getFirst().outcome());
         int reached = highestSegment();
         assertTrue(demand.startOf(cacheDir, VIDEO, reached) >= ViewerDemand.PROBE_LEAD_SECONDS,
@@ -220,7 +222,7 @@ class HlsViewerDemandFfmpegTest {
         ReflectionTestUtils.setField(hlsService, "nextLookAhead", new java.util.concurrent.ConcurrentHashMap<String, Long>());
         await().atMost(60, TimeUnit.SECONDS).pollInterval(1, TimeUnit.SECONDS).until(() -> {
             ReflectionTestUtils.setField(hlsService, "nextLookAhead", new java.util.concurrent.ConcurrentHashMap<String, Long>());
-            hlsService.getVideoSegment(id, video(1));
+            hlsService.getVideoSegment(id, video(2));
             return requested.size() == 2;
         });
         assertEquals(Integer.valueOf(reached + 1), requested.get(1).getStartSegment());

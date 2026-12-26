@@ -282,11 +282,11 @@ geeft elke zulke pass drie redenen om te stoppen, elk met een eigen instelling o
 | `idle-stop-seconds` | 30 | er zo lang geen teken van een kijker is geweest |
 | `pause-stop-seconds` | 600 | zijn kijker zo lang op pauze staat (waarna `idle-stop-seconds` gaat lopen) |
 
-Er is een vierde, zonder instelling: een rendition waarvan **één segment is opgevraagd en geen
-ander** is bekeken, niet afgespeeld, en zijn pass stopt 30 s media voorbij dat segment
-(`ViewerDemand.PROBE_LEAD_SECONDS`), wie het bestand ook kijkt. De HLS-demuxer van FFmpeg, en dus
-mpv, opent het eerste segment van *elke* rendition die een master-playlist noemt voordat hij er een
-afspeelt; die passes liepen elk `max-lead-seconds` door en lieten de rendition die wél wordt
+Er is een vierde, zonder instelling: een rendition waarvan **niet meer dan twee segmenten naast
+elkaar zijn opgevraagd** is alleen geopend, niet afgespeeld, en zijn pass stopt 30 s media
+daarvoorbij (`ViewerDemand.PROBE_LEAD_SECONDS`), wie het bestand ook kijkt. De HLS-demuxer van
+FFmpeg, en dus mpv, leest het eerste segment van *elke* rendition die een master-playlist noemt, en
+vraagt het tweede alvast op, voordat hij er een afspeelt; die passes liepen elk `max-lead-seconds` door en lieten de rendition die wél wordt
 afgespeeld op een thread wachten. Een player die toch met de rendition verdergaat heeft een halve
 minuut om af te spelen terwijl het vooruitkijken (hieronder) het volgende stuk start. Het staat uit
 wanneer `max-lead-seconds` 0 is, omdat er dan niets vooruitkijkt.

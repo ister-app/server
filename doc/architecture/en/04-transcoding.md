@@ -259,11 +259,11 @@ pass three reasons to stop, each with its own setting under `app.ister.transcode
 | `idle-stop-seconds` | 30 | there has been no sign of a viewer for this long |
 | `pause-stop-seconds` | 600 | its viewer has been paused for this long (after which `idle-stop-seconds` runs) |
 
-There is a fourth, without a setting: a rendition of which **one segment was asked for and no
-other** was looked at, not played, and its pass stops 30 s of media past that segment
-(`ViewerDemand.PROBE_LEAD_SECONDS`), whoever watches the file. FFmpeg's HLS demuxer, and so mpv,
-opens the first segment of *every* rendition a master playlist names before it plays one of them;
-those passes used to run on for `max-lead-seconds` each and kept the rendition that is played
+There is a fourth, without a setting: a rendition of which **no more than two segments next to
+each other were asked for** was only opened, not played, and its pass stops 30 s of media past
+them (`ViewerDemand.PROBE_LEAD_SECONDS`), whoever watches the file. FFmpeg's HLS demuxer, and so
+mpv, reads the first segment of *every* rendition a master playlist names, and already asks for
+the second, before it plays one of them; those passes used to run on for `max-lead-seconds` each and kept the rendition that is played
 waiting for a thread. A player that does go on with the rendition has half a minute to play while
 the look-ahead (below) starts the next stretch. It is off when `max-lead-seconds` is 0, because
 then nothing looks ahead.

@@ -29,11 +29,12 @@ import java.util.function.LongSupplier;
  *       {@code idle-stop-seconds};</li>
  *   <li>its viewer paused for longer than {@code pause-stop-seconds};</li>
  *   <li>it is more than {@code max-lead-seconds} ahead of the furthest viewer;</li>
- *   <li>its rendition was only looked at: one segment of it was asked for and nothing since,
- *       and the pass is {@link #PROBE_LEAD_SECONDS} past that segment.</li>
+ *   <li>its rendition was only looked at: no more than {@link #OPENING_SEGMENTS} segments next
+ *       to each other were asked for, and the pass is {@link #PROBE_LEAD_SECONDS} past them.</li>
  * </ul>
  * The last one is for a player that opens every rendition a master playlist names before it
- * plays one of them, as FFmpeg's HLS demuxer (mpv) does: without it each of those passes ran on
+ * plays one of them, as FFmpeg's HLS demuxer (mpv) does, which reads the first segment and
+ * already asks for the second: without it each of those passes ran on
  * for {@code max-lead-seconds} of media and kept the rendition that <i>is</i> played waiting for
  * a thread.
  * Stopping is always safe to undo: what was written stays, and the request side
@@ -68,6 +69,12 @@ public class ViewerDemand {
      */
     static final double PROBE_LEAD_SECONDS = 30;
 
+    /**
+     * How many segments next to each other a player asks for when it only opens a rendition:
+     * FFmpeg's HLS demuxer reads the first and opens the one after it ahead of time.
+     */
+    static final int OPENING_SEGMENTS = 2;
+
     private final PlaybackSessionRegistry sessions;
     private final LongSupplier clock;
 
@@ -84,10 +91,11 @@ public class ViewerDemand {
     private long pauseStopSeconds = 600;
 
     /**
-     * @param several whether more than one segment of the rendition was asked for, in the
-     *                stretch of requests this one belongs to
+     * @param first   the segment the stretch of requests this one belongs to began with
+     * @param several whether that stretch went beyond the {@link #OPENING_SEGMENTS} a player
+     *                asks for to open the rendition
      */
-    private record Request(int index, double positionSeconds, long at, boolean several) {
+    private record Request(int index, double positionSeconds, long at, int first, boolean several) {
     }
 
     /** A playlist's segment starts, and the modification time they were read at. */
@@ -128,9 +136,11 @@ public class ViewerDemand {
         }
         double position = startOf(cacheDir, segmentPrefix, index);
         lastRequests.compute(key(cacheDir, segmentPrefix), (_, last) -> {
-            boolean several = last != null && now - last.at() <= REQUEST_MEMORY_MS
-                    && (last.several() || last.index() != index);
-            return new Request(index, position, now, several);
+            if (last == null || now - last.at() > REQUEST_MEMORY_MS) {
+                return new Request(index, position, now, index, false);
+            }
+            boolean several = last.several() || Math.abs(index - last.first()) >= OPENING_SEGMENTS;
+            return new Request(index, position, now, last.first(), several);
         });
     }
 
@@ -239,8 +249,8 @@ public class ViewerDemand {
         }
 
         /**
-         * A rendition of which one segment was asked for and no other is one a player looked
-         * at, not one it plays: whoever watches the file does not keep its pass going.
+         * A rendition of which only the segments a player opens it with were asked for is one
+         * a player looked at, not one it plays: whoever watches the file does not keep its pass going.
          */
         private String lookedAtOnly(int writingIndex, Request request) {
             // Without a limit on the lead nothing looks ahead either, and the player that does
@@ -249,7 +259,7 @@ public class ViewerDemand {
             if (request == null || request.several() || Double.isNaN(request.positionSeconds())) return null;
             double writing = startOf(cacheDir, segmentPrefix, writingIndex);
             return !Double.isNaN(writing) && writing > request.positionSeconds() + PROBE_LEAD_SECONDS
-                    ? "only one segment of it was asked for" : null;
+                    ? "only opened, not played" : null;
         }
 
         /** The position of the furthest session that still counts as watching, or NaN without one. */

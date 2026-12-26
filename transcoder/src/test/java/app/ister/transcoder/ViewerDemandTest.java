@@ -108,7 +108,7 @@ class ViewerDemandTest {
     @Test
     void aSegmentRequestCountsAsAViewerPosition() {
         // A player that sends no heartbeats: all this node knows is what it asks for.
-        demand.requested(cacheDir, PREFIX, 49);
+        demand.requested(cacheDir, PREFIX, 48);
         demand.requested(cacheDir, PREFIX, 50);
         ViewerDemand.Watch watch = demand.watch(cacheDir, PREFIX);
         assertNull(watch.reasonToStop(150), "300 s requested, 900 s being written");
@@ -119,7 +119,7 @@ class ViewerDemandTest {
     @Test
     void aPassStopsHalfAMinuteAfterItsViewerLeft() {
         watching(60);
-        demand.requested(cacheDir, PREFIX, 11);
+        demand.requested(cacheDir, PREFIX, 10);
         demand.requested(cacheDir, PREFIX, 12);
         ViewerDemand.Watch watch = demand.watch(cacheDir, PREFIX);
         assertNull(watch.reasonToStop(20));
@@ -173,13 +173,15 @@ class ViewerDemandTest {
 
     @Test
     void aRenditionThatWasOnlyLookedAtStopsHalfAMinuteOfMediaOn() {
-        // mpv opens the first segment of every rendition of the master and plays one of them.
+        // mpv reads the first segment of every rendition of the master and asks for the second
+        // ahead of time, and plays one of them.
         watching(0);
         demand.requested(cacheDir, PREFIX, 0);
+        demand.requested(cacheDir, PREFIX, 1);
         ViewerDemand.Watch watch = demand.watch(cacheDir, PREFIX);
-        assertNull(watch.reasonToStop(5), "30 s on: what a player needs to go on with it");
+        assertNull(watch.reasonToStop(6), "30 s on: what a player needs to go on with it");
         seconds(2);
-        assertEquals("only one segment of it was asked for", watch.reasonToStop(6));
+        assertEquals("only opened, not played", watch.reasonToStop(7));
     }
 
     @Test
@@ -189,10 +191,12 @@ class ViewerDemandTest {
         ViewerDemand.Watch watch = demand.watch(cacheDir, PREFIX);
         assertNull(watch.reasonToStop(3));
         demand.requested(cacheDir, PREFIX, 1);
+        demand.requested(cacheDir, PREFIX, 2);
         seconds(2);
-        assertNull(watch.reasonToStop(60), "the player went on to the next segment");
-        // Asking for the same segment once more is still looking, whoever asks.
+        assertNull(watch.reasonToStop(60), "the player went on past the segments it opened with");
+        // Asking for the same segments once more is still looking, whoever asks.
         demand.requested(cacheDir, "seg_audio_1_copy_", 0);
+        demand.requested(cacheDir, "seg_audio_1_copy_", 1);
         demand.requested(cacheDir, "seg_audio_1_copy_", 0);
         assertNull(demand.watch(cacheDir, PREFIX).reasonToStop(60), "another rendition's requests are its own");
     }
@@ -201,7 +205,7 @@ class ViewerDemandTest {
     void lookingAgainLongAfterwardsStartsAfresh() {
         watching(0);
         demand.requested(cacheDir, PREFIX, 0);
-        demand.requested(cacheDir, PREFIX, 1);
+        demand.requested(cacheDir, PREFIX, 2);
         seconds(3600);
         // The next evening the player opens the file again and looks at this rendition only.
         demand.requested(cacheDir, PREFIX, 0);
