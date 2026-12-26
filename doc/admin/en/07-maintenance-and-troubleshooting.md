@@ -77,6 +77,12 @@ part of the upgrade on a large library, and it competes with normal transcoding 
 hatches to defer it: `app.ister.server.crop-detect-backfill=false` and
 `app.ister.server.segment-detect-backfill=false`; new files are still analyzed either way.
 
+**The video format (`V58`) backfills on the scans after the upgrade.** Whether a file is HDR or
+carries Dolby Vision is read from its header the first time a scan meets it after the upgrade:
+one ffprobe per existing video file, without a re-analysis. A file gets one backfill per scan,
+so one that still waits for crop detection gets its format with that. Until then a client shows
+no HDR label for it. Escape hatch: `app.ister.server.video-format-backfill=false`.
+
 **Artists are merged on first start after the `V43` migration.** Until then an artist could exist
 several times over — "ABBA" next to "Abba", and "X feat. Y" as a third artist neither X nor Y could
 see. `V43` rewrites the `feat.` names to their primary artist (crediting the guest on the tracks

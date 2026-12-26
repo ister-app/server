@@ -23,4 +23,10 @@ public class MediaFileFoundData extends MessageData {
      */
     private List<UUID> episodeEntityUUIDs;
     private String path;
+    /**
+     * Only read what the video streams are made of (profile, pixel format, colours, Dolby
+     * Vision) and store that on the rows there are, instead of analyzing the file anew: the
+     * backfill for files analyzed before those columns existed. False on every older message.
+     */
+    private boolean videoFormatOnly;
 }

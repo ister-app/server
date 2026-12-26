@@ -1671,6 +1671,21 @@ type MediaFileStream {
     cropY: Int
     cropWidth: Int
     cropHeight: Int
+    "What a video stream was encoded with, as ffprobe names it: \"Main 10\", and 153 for level 5.1. Null for other streams, and for a file whose format was not read yet."
+    profile: String
+    level: Int
+    "The pixel format, like yuv420p10le; \"unknown\" when it cannot be told."
+    pixFmt: String
+    "How the colours are to be read: smpte2084 (HDR10) or arib-std-b67 (HLG) for HDR, with bt2020 as primaries."
+    colorTransfer: String
+    colorPrimaries: String
+    "Frames per second."
+    frameRate: Float
+    "The Dolby Vision profile (5, 7, 8) and level; null for a stream without Dolby Vision."
+    dvProfile: Int
+    dvLevel: Int
+    "What a stream with Dolby Vision is without it: 1 = HDR10, 2 = SDR, 4 = HLG, 0 = nothing a player without Dolby Vision can show."
+    dvCompatibility: Int
 }
 
 type Metadata {

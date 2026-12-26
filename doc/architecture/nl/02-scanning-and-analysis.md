@@ -132,6 +132,22 @@ de scannerkant: `app.ister.server.crop-detect-backfill` (standaard `true`) stuur
 De afnemer van de rechthoek is de **player**, via de GraphQL-cropvelden — de transcoder laat de
 balken bewust staan ([hoofdstuk 4](04-transcoding.md#crop-detectie-en-transcoderen)).
 
+### Videoformaat
+
+Dezelfde ffprobe-aanroep die de streams opsomt vertelt ook waar een videostream uit bestaat, en
+`MediaFileFoundCheckForStreams` slaat dat op de video-`MediaFileStreamEntity` op (V58): het
+profiel en niveau waarmee hij is gecodeerd, het pixelformaat, de overdracht en primaire kleuren
+waarmee zijn kleuren gelezen worden (`smpte2084` met `bt2020` is HDR10, `arib-std-b67` is HLG),
+de beeldfrequentie, en de Dolby Vision-configuratie die ffprobe als side data meldt
+(`dv_profile`, `dv_level`, `dv_compatibility`; allemaal null zonder Dolby Vision). Clients lezen
+dit via de GraphQL-velden van `MediaFileStream` om een bestand een label te geven en om te
+beoordelen of een toestel het ongewijzigd kan afspelen. Een `pix_fmt` van null op een
+videostream betekent dat het bestand is geanalyseerd voordat de kolommen bestonden. De backfill
+aan de scannerkant daarvoor is licht: `app.ister.server.video-format-backfill` (standaard
+`true`) stuurt `MEDIA_FILE_FOUND` met `videoFormatOnly` gezet, en de handler leest dan alleen de
+header opnieuw en zet het formaat op de rijen die er zijn — crop, geëxtraheerde ondertitels en
+afleveringsgrenzen blijven staan.
+
 ### Ondertitel-extractie
 
 Ingebedde **tekst**-ondertitelstreams (subrip, ass/ssa, mov_text, webvtt) worden SRT-bestanden in

@@ -228,6 +228,7 @@ bescherming — de actuator-endpoints zelf zijn niet-geauthenticeerd — dus pub
 | `SEGMENT_DETECT_CONCURRENCY` (`app.ister.server.segment-detect.concurrency`) | `1` | intro-/outro-detectieconsumers op deze node; detectie van een seizoen wacht ook tot een upload naar zijn directory klaar is |
 | `app.ister.server.crop-detect-backfill` | `true` | ontsnappingsluik: `false` slaat de eenmalige crop-detectie-heranalyse van elk bestaand bestand bij de eerste scan na de upgrade over — zie [Onderhoud](07-maintenance-and-troubleshooting.md#eenmalige-upgrade-stappen) |
 | `app.ister.server.segment-detect-backfill` | `true` | zelfde ontsnappingsluik voor het eenmalige intro-/outro-fingerprinten van elke bestaande aflevering |
+| `app.ister.server.video-format-backfill` | `true` | zelfde ontsnappingsluik voor het eenmalig lezen van het videoformaat (HDR, Dolby Vision) van elk bestaand videobestand; licht, één ffprobe van de header per bestand |
 
 ## Lokale overrides (ontwikkeling)
 

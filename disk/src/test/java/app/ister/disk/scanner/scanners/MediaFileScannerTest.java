@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -220,6 +221,59 @@ class MediaFileScannerTest {
 
         verify(mediaFileRepository, never()).save(any());
         verify(mediaFileEpisodeRepository, never()).saveAll(any());
+        verifyNoInteractions(messageSender);
+    }
+
+    private static final String EXISTING_PATH = "/disk/shows/Show (2024)/Season 01/s01e01.mkv";
+
+    /** An existing episode file, whose video stream row is what the stream repository answers with. */
+    private MediaFileEntity existingFileWithVideoStream(DirectoryEntity directory, String pixFmt) {
+        EpisodeEntity episode = EpisodeEntity.builder().id(UUID.randomUUID()).build();
+        MediaFileEntity existing = MediaFileEntity.builder().id(UUID.randomUUID()).path(EXISTING_PATH).build();
+        app.ister.core.entity.MediaFileStreamEntity video = app.ister.core.entity.MediaFileStreamEntity.builder()
+                .codecType(app.ister.core.enums.StreamCodecType.VIDEO).width(1920).height(1080).build();
+        video.setPixFmt(pixFmt);
+        when(scannerHelperService.getOrCreateEpisode(directory.getLibraryEntity(), "Show", 2024, 1, 1)).thenReturn(episode);
+        when(mediaFileRepository.findByDirectoryEntityAndPath(directory, EXISTING_PATH)).thenReturn(Optional.of(existing));
+        when(mediaFileStreamRepository.findByMediaFileEntity_IdAndCodecType(existing.getId(),
+                app.ister.core.enums.StreamCodecType.VIDEO)).thenReturn(List.of(video));
+        return existing;
+    }
+
+    private static DirectoryEntity disk1() {
+        return DirectoryEntity.builder()
+                .id(UUID.randomUUID()).name("disk1").libraryEntity(LibraryEntity.builder().build())
+                .nodeEntity(NodeEntity.builder().name("node1").build())
+                .build();
+    }
+
+    /**
+     * A file analyzed before the format of a video stream was stored gets it read from its
+     * header: an event that asks for just that, once per run.
+     */
+    @Test
+    void analyzeExistingFileWithoutVideoFormatAsksForItOnce() {
+        org.springframework.test.util.ReflectionTestUtils.setField(subject, "videoFormatBackfill", true);
+        DirectoryEntity directory = disk1();
+        existingFileWithVideoStream(directory, null);
+
+        subject.analyze(directory, EXISTING_PATH, true, 1024L);
+        subject.analyze(directory, EXISTING_PATH, true, 1024L);
+
+        verify(messageSender, org.mockito.Mockito.times(1)).sendMediaFileFound(
+                org.mockito.ArgumentMatchers.argThat(data -> data.isVideoFormatOnly() && EXISTING_PATH.equals(data.getPath())),
+                org.mockito.ArgumentMatchers.eq("disk1"));
+        verify(mediaFileRepository, never()).save(any());
+    }
+
+    @Test
+    void analyzeExistingFileWithVideoFormatLeavesItAlone() {
+        org.springframework.test.util.ReflectionTestUtils.setField(subject, "videoFormatBackfill", true);
+        DirectoryEntity directory = disk1();
+        existingFileWithVideoStream(directory, "yuv420p");
+
+        subject.analyze(directory, EXISTING_PATH, true, 1024L);
+
         verifyNoInteractions(messageSender);
     }
 }

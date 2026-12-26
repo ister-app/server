@@ -160,6 +160,10 @@ public class HandleMediaFileFound implements Handle<MediaFileFoundData> {
         Optional.ofNullable(loaded).ifPresent(l -> {
             MediaFileEntity mediaFileEntity = l.mediaFile();
             String input = l.input();
+            if (mediaFileFoundData.isVideoFormatOnly()) {
+                readVideoFormat(mediaFileEntity, input);
+                return;
+            }
             Analysis analysis = analyze(mediaFileEntity, input);
             transactionTemplate.executeWithoutResult(status -> persist(directoryEntity, mediaFileEntity, analysis));
             ActivityContext.step("still");
@@ -194,6 +198,31 @@ public class HandleMediaFileFound implements Handle<MediaFileFoundData> {
                         .build();
                 messageSender.sendDetectSegments(detectSegmentsData, directoryEntity.getName());
             });
+        });
+    }
+
+    /**
+     * The backfill for a file analyzed before the format of a video stream was stored: reads
+     * the streams anew and puts the format on the video rows there are. Everything else the
+     * analysis found (crop, extracted subtitles, episode boundaries) stands.
+     */
+    private void readVideoFormat(MediaFileEntity mediaFileEntity, String input) {
+        ActivityContext.step("probe");
+        List<MediaFileStreamEntity> probed = mediaFileFoundCheckForStreams
+                .checkForStreams(mediaFileEntity, input, dirOfFFmpeg).streams();
+        transactionTemplate.executeWithoutResult(status -> {
+            List<MediaFileStreamEntity> rows = mediaFileStreamRepository
+                    .findByMediaFileEntity_IdAndCodecType(mediaFileEntity.getId(), StreamCodecType.VIDEO);
+            for (MediaFileStreamEntity row : rows) {
+                probed.stream()
+                        .filter(found -> found.getCodecType() == StreamCodecType.VIDEO
+                                && found.getStreamIndex() == row.getStreamIndex())
+                        .findFirst()
+                        .ifPresentOrElse(found -> MediaFileFoundCheckForStreams.copyVideoFormat(found, row),
+                                // Gone from the file: marked as read, so the backfill does not return.
+                                () -> row.setPixFmt(MediaFileFoundCheckForStreams.UNKNOWN_PIX_FMT));
+            }
+            mediaFileStreamRepository.saveAll(rows);
         });
     }
 

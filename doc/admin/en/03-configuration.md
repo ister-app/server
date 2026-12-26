@@ -226,6 +226,7 @@ actuator endpoints themselves are unauthenticated — so never publish or proxy 
 | `SEGMENT_DETECT_CONCURRENCY` (`app.ister.server.segment-detect.concurrency`) | `1` | intro/outro-detection consumers on this node; detection for a season also waits until an upload into its directory has finished |
 | `app.ister.server.crop-detect-backfill` | `true` | escape hatch: `false` skips the one-time crop-detection re-analysis of every pre-existing file on the first scan after upgrading — see [Maintenance](07-maintenance-and-troubleshooting.md#one-off-upgrade-steps) |
 | `app.ister.server.segment-detect-backfill` | `true` | same escape hatch for the one-time intro/outro fingerprinting of every pre-existing episode |
+| `app.ister.server.video-format-backfill` | `true` | same escape hatch for the one-time reading of the video format (HDR, Dolby Vision) of every pre-existing video file; light, one ffprobe of the header per file |
 
 ## Local overrides (development)
 

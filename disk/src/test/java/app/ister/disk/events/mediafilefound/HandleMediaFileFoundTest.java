@@ -136,6 +136,55 @@ class HandleMediaFileFoundTest {
     }
 
     /**
+     * The backfill for a file analyzed before the format of a video stream was stored: the
+     * format goes on the row there is, and nothing else of the analysis is redone or replaced.
+     */
+    @Test
+    void videoFormatOnlyPutsTheFormatOnTheRowsThereAre() {
+        DirectoryEntity directoryEntity = DirectoryEntity.builder().build();
+        String filePath = "/home/path";
+        MediaFileFoundData mediaFileFoundData = MediaFileFoundData.builder()
+                .eventType(EventType.MEDIA_FILE_FOUND)
+                .directoryEntityUUID(directoryEntity.getId())
+                .path(filePath)
+                .videoFormatOnly(true)
+                .build();
+        MediaFileEntity mediaFileEntity = MediaFileEntity.builder().id(UUID.randomUUID()).path(filePath).build();
+        MediaFileStreamEntity stored = MediaFileStreamEntity.builder()
+                .codecType(app.ister.core.enums.StreamCodecType.VIDEO).streamIndex(0).width(3840).height(2160).build();
+        stored.setCropWidth(3840);
+        MediaFileStreamEntity probed = MediaFileStreamEntity.builder()
+                .codecType(app.ister.core.enums.StreamCodecType.VIDEO).streamIndex(0).width(3840).height(2160).build();
+        probed.setPixFmt("yuv420p10le");
+        probed.setProfile("Main 10");
+        probed.setLevel(153);
+        probed.setColorTransfer("smpte2084");
+        probed.setDvProfile(8);
+        MediaFileStreamEntity probedAudio = MediaFileStreamEntity.builder()
+                .codecType(app.ister.core.enums.StreamCodecType.AUDIO).streamIndex(1).build();
+
+        when(directoryRepositoryMock.findById(directoryEntity.getId())).thenReturn(Optional.of(directoryEntity));
+        when(mediaFileRepositoryMock.findByDirectoryEntityAndPath(directoryEntity, filePath)).thenReturn(Optional.of(mediaFileEntity));
+        when(mediaFileFoundCheckForStreamsMock.checkForStreams(mediaFileEntity, filePath, null))
+                .thenReturn(new MediaFileFoundCheckForStreams.CheckResult(List.of(probed, probedAudio), false, 1000L));
+        when(mediaFileStreamRepositoryMock.findByMediaFileEntity_IdAndCodecType(mediaFileEntity.getId(),
+                app.ister.core.enums.StreamCodecType.VIDEO)).thenReturn(List.of(stored));
+
+        subject.handle(mediaFileFoundData);
+
+        assertEquals("yuv420p10le", stored.getPixFmt());
+        assertEquals("Main 10", stored.getProfile());
+        assertEquals(153, stored.getLevel());
+        assertEquals("smpte2084", stored.getColorTransfer());
+        assertEquals(8, stored.getDvProfile());
+        assertEquals(3840, stored.getCropWidth(), "what the analysis found earlier stands");
+        verify(mediaFileStreamRepositoryMock).saveAll(List.of(stored));
+        verify(mediaFileStreamRepositoryMock, org.mockito.Mockito.never()).deleteAllByMediaFileEntityId(any());
+        verify(mediaFileRepositoryMock, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(mediaFileFoundCreateBackgroundMock, messageSenderMock);
+    }
+
+    /**
      * Subtitle extraction left the analysis: every text subtitle stream gets its own event. Bitmap
      * streams get none — the transcoder serves those as sprite sheets at playback time.
      */

@@ -126,6 +126,21 @@ re-sends `MEDIA_FILE_FOUND` on a rescan for video files whose streams have no cr
 The consumer of the rectangle is the **player**, via the GraphQL crop fields — the transcoder
 deliberately leaves the bars in place ([chapter 4](04-transcoding.md#crop-detection-and-transcoding)).
 
+### Video format
+
+The same ffprobe call that lists the streams also tells what a video stream is made of, and
+`MediaFileFoundCheckForStreams` stores it on the video's `MediaFileStreamEntity` (V58): the
+profile and level it was encoded with, its pixel format, the transfer and primaries its colours
+are read with (`smpte2084` with `bt2020` is HDR10, `arib-std-b67` is HLG), its frame rate, and
+the Dolby Vision configuration ffprobe reports as side data (`dv_profile`, `dv_level`,
+`dv_compatibility`; all null without Dolby Vision). Clients read these through the GraphQL
+fields of `MediaFileStream` to label a file and to judge whether a device can play it as it is.
+A null `pix_fmt` on a video stream means the file was analyzed before the columns existed. The
+scanner-side backfill for that is light: `app.ister.server.video-format-backfill` (default
+`true`) sends `MEDIA_FILE_FOUND` with `videoFormatOnly` set, and the handler then only reads the
+header again and puts the format on the rows there are — crop, extracted subtitles and episode
+boundaries stand.
+
 ### Subtitle extraction
 
 Embedded **text** subtitle streams (subrip, ass/ssa, mov_text, webvtt) become SRT files in the

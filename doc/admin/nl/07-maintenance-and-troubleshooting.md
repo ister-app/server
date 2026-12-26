@@ -84,6 +84,13 @@ transcoderen om CPU. Ontsnappingsluiken om het uit te stellen:
 `app.ister.server.segment-detect-backfill=false`; nieuwe bestanden worden hoe dan ook
 geanalyseerd.
 
+**Het videoformaat (`V58`) vult zich bij bij de scans na de upgrade.** Of een bestand HDR is of
+Dolby Vision bevat wordt uit de header gelezen de eerste keer dat een scan het na de upgrade
+tegenkomt: één ffprobe per bestaand videobestand, zonder heranalyse. Een bestand krijgt één
+backfill per scan, dus een bestand dat nog op crop-detectie wacht krijgt zijn formaat daarbij.
+Tot dan toont een client er geen HDR-label voor. Ontsnappingsluik:
+`app.ister.server.video-format-backfill=false`.
+
 **Artiesten worden samengevoegd bij de eerste start na migratie `V43`.** Tot dan kon één artiest
 meerdere keren bestaan — "ABBA" naast "Abba", en "X feat. Y" als derde artiest die noch X noch Y
 kon zien. `V43` herschrijft de `feat.`-namen naar hun primaire artiest (en crediteert de gast op de

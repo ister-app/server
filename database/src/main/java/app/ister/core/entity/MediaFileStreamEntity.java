@@ -65,6 +65,38 @@ public class MediaFileStreamEntity extends BaseEntity {
     private Integer cropHeight;
 
     /**
+     * What a video stream is made of, as ffprobe names it: the profile ("Main 10") and level
+     * (153 for 5.1) it was encoded with, its pixel format ("yuv420p10le"), the transfer and
+     * primaries its colours are to be read with ("smpte2084" and "bt2020" for HDR10), and its
+     * frame rate. A null {@code pixFmt} on a video stream means the file was analyzed before
+     * these existed; the scanner's backfill fills them in. Hence the setters.
+     */
+    @Setter
+    private String profile;
+    @Setter
+    private Integer level;
+    @Setter
+    private String pixFmt;
+    @Setter
+    private String colorTransfer;
+    @Setter
+    private String colorPrimaries;
+    @Setter
+    private Double frameRate;
+
+    /**
+     * The Dolby Vision configuration of a video stream: its profile (5, 7, 8), its level, and
+     * what the stream is without Dolby Vision (1 = HDR10, 2 = SDR, 4 = HLG, 0 = nothing a
+     * player without Dolby Vision can show). All null for a stream without Dolby Vision.
+     */
+    @Setter
+    private Integer dvProfile;
+    @Setter
+    private Integer dvLevel;
+    @Setter
+    private Integer dvCompatibility;
+
+    /**
      * True when extracting this subtitle stream to SRT was attempted during analysis
      * but failed (ffmpeg failure). Null = never attempted or not applicable. The
      * extraction skips streams marked true, so a redelivered event does not retry a

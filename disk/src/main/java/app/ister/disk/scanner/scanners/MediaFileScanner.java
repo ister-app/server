@@ -44,6 +44,9 @@ public class MediaFileScanner implements Scanner {
     /** Once-per-run guard for the crop-detection backfill: a failing detection must not re-fire every rescan. */
     private final Set<UUID> cropDetectRequested = ConcurrentHashMap.newKeySet();
 
+    /** Same once-per-run guard for the video-format backfill: a file ffprobe cannot read must not re-fire every rescan. */
+    private final Set<UUID> videoFormatRequested = ConcurrentHashMap.newKeySet();
+
     /** Same once-per-run guard for the intro/outro segment-detection backfill, per season. */
     private final Set<UUID> segmentDetectRequested = ConcurrentHashMap.newKeySet();
 
@@ -53,6 +56,13 @@ public class MediaFileScanner implements Scanner {
      */
     @Value("${app.ister.server.crop-detect-backfill:true}")
     private boolean cropDetectBackfill;
+
+    /**
+     * Escape hatch like the crop one, though this backfill is light: one ffprobe of the header
+     * of every pre-existing video file.
+     */
+    @Value("${app.ister.server.video-format-backfill:true}")
+    private boolean videoFormatBackfill;
 
     /**
      * Escape hatch like the crop one: the segment backfill fingerprints every
@@ -110,7 +120,8 @@ public class MediaFileScanner implements Scanner {
 
     /**
      * One backfill per file per rescan, in priority order, for files that predate a
-     * feature: multi-episode links, crop detection, intro/outro segments.
+     * feature: multi-episode links, crop detection, the format of the video, intro/outro
+     * segments.
      * Each branch is idempotent, so firing at most one of them per pass converges over
      * a few rescans without flooding the analyzer.
      */
@@ -135,6 +146,24 @@ public class MediaFileScanner implements Scanner {
             cropDetectRequested.add(mediaFile.getId());
             log.info("Detecting baked-in black bars for {}", path);
             sendMediaFileFound(directoryEntity, path, episodeId, episodeIds.isEmpty() ? null : episodeIds, movieId);
+        } else if (videoFormatBackfill
+                && !videoFormatRequested.contains(mediaFile.getId())
+                && needsVideoFormat(mediaFile.getId())) {
+            // Backfill for files analyzed before the format of a video stream was stored: a
+            // null pixel format means it was never read (one ffprobe cannot tell is stored as
+            // "unknown"). Only the header is read, the rest of the analysis stands.
+            videoFormatRequested.add(mediaFile.getId());
+            log.info("Reading the video format of {}", path);
+            MediaFileFoundData data = MediaFileFoundData.builder()
+                    .eventType(EventType.MEDIA_FILE_FOUND)
+                    .directoryEntityUUID(directoryEntity.getId())
+                    .episodeEntityUUID(episodeId)
+                    .episodeEntityUUIDs(episodeIds.isEmpty() ? null : episodeIds)
+                    .movieEntityUUID(movieId)
+                    .path(path)
+                    .videoFormatOnly(true).build();
+            String directoryName = directoryEntity.getName();
+            publishAfterCommit(() -> messageSender.sendMediaFileFound(data, directoryName));
         } else if (segmentDetectBackfill
                 && episodeEntity.isPresent()
                 && needsSegmentDetect(mediaFile)
@@ -176,6 +205,16 @@ public class MediaFileScanner implements Scanner {
         return mediaFileStreamRepository
                 .findByMediaFileEntity_IdAndCodecType(mediaFileId, StreamCodecType.VIDEO).stream()
                 .anyMatch(s -> s.getWidth() > 0 && s.getCropWidth() == null);
+    }
+
+    /**
+     * True when the file has a video stream whose format was never read (the
+     * file's last analysis predates those columns).
+     */
+    boolean needsVideoFormat(UUID mediaFileId) {
+        return mediaFileStreamRepository
+                .findByMediaFileEntity_IdAndCodecType(mediaFileId, StreamCodecType.VIDEO).stream()
+                .anyMatch(s -> s.getWidth() > 0 && s.getPixFmt() == null);
     }
 
     /**
