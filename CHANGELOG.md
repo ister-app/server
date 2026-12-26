@@ -1,5 +1,29 @@
 # Changelog
 
+## server v6.6.1
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.6.1` |
+| `ghcr.io/ister-app/migrations` | `6.6.1` |
+
+### Fixes
+
+- fix(disk): keep artist and author artwork after a forced metadata refresh ([`b1d75078`](https://github.com/ister-app/server/commit/b1d75078))
+- fix: list only artists with albums in a music library ([`370a7e85`](https://github.com/ister-app/server/commit/370a7e85))
+
+### Dependency updates
+
+- fix(deps): update aws sdk to 2.61.7 ([`74a9f498`](https://github.com/ister-app/server/commit/74a9f498))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.6.1
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.6.0...v6.6.1
+
 ## server v6.6.0
 
 | Image | Tag |
