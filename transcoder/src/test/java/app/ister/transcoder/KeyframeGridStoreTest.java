@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 class KeyframeGridStoreTest {
 
     @Mock private MediaFileKeyframeGridRepository repository;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @InjectMocks private KeyframeGridStore store;
 
     private final UUID id = UUID.randomUUID();

@@ -1696,7 +1696,13 @@ class HlsServiceTest {
 
         hlsService.startPass(data);
 
-        verify(mediaFileRepository).findById(id);
+        verify(mediaFileRepository, atLeastOnce()).findById(id);
+        // The keyframe scan (minutes, for a large film) runs between two transactions, never
+        // inside the one the pass is started in: that would hold a connection all that time.
+        var order = inOrder(transactionManager, ffprobeService);
+        order.verify(transactionManager).commit(any());
+        order.verify(ffprobeService).getVideoTiming("/test/video.mkv");
+        order.verify(transactionManager).getTransaction(any());
         // Await the async pass so it cannot race @TempDir cleanup
         CompletableFuture<Void> passFuture = transcodeService.getActiveFuture(id + "_video_720p");
         if (passFuture != null) passFuture.get(5, TimeUnit.SECONDS);
@@ -1723,7 +1729,7 @@ class HlsServiceTest {
 
         hlsService.startPass(data);
 
-        verify(mediaFileRepository).findById(id);
+        verify(mediaFileRepository, atLeastOnce()).findById(id);
         // Await the async pass so it cannot race @TempDir cleanup
         CompletableFuture<Void> passFuture = transcodeService.getActiveFuture(id + "_audio_1_192k");
         if (passFuture != null) passFuture.get(5, TimeUnit.SECONDS);

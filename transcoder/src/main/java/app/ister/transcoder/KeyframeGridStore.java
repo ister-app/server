@@ -2,9 +2,11 @@ package app.ister.transcoder;
 
 import app.ister.core.entity.MediaFileKeyframeGridEntity;
 import app.ister.core.repository.MediaFileKeyframeGridRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,20 +22,32 @@ import java.util.stream.Collectors;
  * It is a cache and behaves like one: a database that cannot be reached, a row that cannot be
  * read or one that belongs to a file since replaced all mean "not stored", and the file is
  * scanned.
+ * <p>
+ * Both directions run in a transaction of their own. Callers are often inside a read-only
+ * transaction (a pass being started): an upsert there fails, and although the failure is
+ * swallowed here, it would leave the caller's transaction rollback-only and fail the caller
+ * after all.
  */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class KeyframeGridStore {
 
     private final MediaFileKeyframeGridRepository repository;
+    private final TransactionTemplate ownTransaction;
+
+    public KeyframeGridStore(MediaFileKeyframeGridRepository repository,
+                             PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.ownTransaction = new TransactionTemplate(transactionManager);
+        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     /** The stored scan of the media file, if there is one for a file of this size. */
     public Optional<FfprobeService.VideoTiming> load(UUID mediaFileId, long fileSize) {
         try {
-            return repository.findById(mediaFileId)
+            return ownTransaction.execute(_ -> repository.findById(mediaFileId)
                     .filter(row -> row.getFileSize() == fileSize)
-                    .map(KeyframeGridStore::toTiming);
+                    .map(KeyframeGridStore::toTiming));
         } catch (RuntimeException e) {
             log.debug("Could not read the stored keyframe grid of {}: {}", mediaFileId, e.toString());
             return Optional.empty();
@@ -46,10 +60,10 @@ public class KeyframeGridStore {
             return; // nothing a later playback could not find out at once
         }
         try {
-            repository.upsert(mediaFileId, fileSize, encode(timing.cutCandidates()),
-                    timing.lastKeyframe(), timing.lastPacketEnd());
+            ownTransaction.executeWithoutResult(_ -> repository.upsert(mediaFileId, fileSize,
+                    encode(timing.cutCandidates()), timing.lastKeyframe(), timing.lastPacketEnd()));
         } catch (RuntimeException e) {
-            log.debug("Could not store the keyframe grid of {}: {}", mediaFileId, e.toString());
+            log.warn("Could not store the keyframe grid of {}: {}", mediaFileId, e.toString());
         }
     }
 

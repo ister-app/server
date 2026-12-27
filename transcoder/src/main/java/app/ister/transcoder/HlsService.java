@@ -25,7 +25,6 @@ import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
@@ -424,10 +423,31 @@ public class HlsService {
      * Called by the {@code HandleTranscodePassRequested} event handler.
      * For remote media files, a watcher thread uploads each stable segment to the source node.
      */
-    @Transactional(readOnly = true)
     public void startPass(TranscodePassRequestedData data) {
-        MediaFileEntity mediaFile = mediaFileRepository.findById(data.getMediaFileId()).orElseThrow();
-        doStartPass(data, mediaFile);
+        warmKeyframeGrid(data.getMediaFileId());
+        readOnlyTransaction.executeWithoutResult(_ -> {
+            MediaFileEntity mediaFile = mediaFileRepository.findById(data.getMediaFileId()).orElseThrow();
+            doStartPass(data, mediaFile);
+        });
+    }
+
+    /**
+     * Has the keyframe grid of the file read (from the database, or by scanning the file) before
+     * a transaction is opened to start passes in. The scan of a large film takes minutes: inside
+     * the transaction it would hold a database connection all that time, and the pass start
+     * needs the grid on its first line.
+     */
+    private void warmKeyframeGrid(UUID mediaFileId) {
+        try {
+            String path = readOnlyTransaction.execute(_ ->
+                    mediaFileRepository.findById(mediaFileId).map(this::resolveInputPath).orElse(null));
+            if (path != null) {
+                transcodeService.getCachedKeyframes(path);
+            }
+        } catch (RuntimeException e) {
+            // Whatever is wrong with the file, the pass start runs into it too and reports it.
+            log.debug("Could not read the keyframe grid of {} ahead of its passes: {}", mediaFileId, e.toString());
+        }
     }
 
     private void doStartPass(TranscodePassRequestedData data, MediaFileEntity mediaFile) {
@@ -492,27 +512,26 @@ public class HlsService {
      * @param direct    whether the stream-copy (direct) quality is included
      * @param transcode whether the re-encoded (720p + 480p) qualities are included
      */
-    @Transactional(readOnly = true)
     public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode) {
-        startPasses(mediaFileId, direct, transcode, PassFilter.none(), null);
+        startAllPasses(mediaFileId, direct, transcode, PassFilter.none(), null);
     }
 
     /**
      * @param filter which passes are worth producing — see {@link PassFilter}
      */
-    @Transactional(readOnly = true)
     public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter) {
-        startPasses(mediaFileId, direct, transcode, filter, null);
+        startAllPasses(mediaFileId, direct, transcode, filter, null);
     }
 
     /**
      * @param resumeMilliseconds where the viewer will pick the file up, or null. The passes begin at
      *                           that segment; what lies before it is filled in once they are through.
      */
-    @Transactional(readOnly = true)
     public void startAllPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter,
                                Long resumeMilliseconds) {
-        startPasses(mediaFileId, direct, transcode, filter, resumeMilliseconds);
+        warmKeyframeGrid(mediaFileId);
+        readOnlyTransaction.executeWithoutResult(_ ->
+                startPasses(mediaFileId, direct, transcode, filter, resumeMilliseconds));
     }
 
     private void startPasses(UUID mediaFileId, boolean direct, boolean transcode, PassFilter filter,
