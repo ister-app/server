@@ -291,9 +291,42 @@ final class PassWorkDir {
         return highestPromoted;
     }
 
-    /** Removes the work directory with whatever FFmpeg was still writing. */
+    /** How long {@link #discard()} gives a stopped FFmpeg to be gone. */
+    private static final long WRITER_EXIT_WAIT_MS = 10_000;
+
+    /**
+     * Removes the work directory with whatever FFmpeg was still writing.
+     * <p>
+     * A pass that is stopped has its FFmpeg killed, but the future it is stopped through reports
+     * "cancelled" at once, while the process lives a little longer. Removing the directory under
+     * it made every stopped pass log a burst of "Failed to open segment … No such file or
+     * directory" errors, so the process is waited for here, by what it writes to.
+     */
     void discard() {
+        awaitWriters(workDir, WRITER_EXIT_WAIT_MS);
         deleteRecursively(workDir);
+    }
+
+    /** Waits until no process started by this server has {@code dir} in its command line. */
+    static void awaitWriters(Path dir, long timeoutMs) {
+        try {
+            String needle = dir.toString();
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            for (ProcessHandle process : ProcessHandle.current().descendants().toList()) {
+                boolean writesHere = process.info().arguments()
+                        .map(arguments -> java.util.Arrays.stream(arguments).anyMatch(a -> a.contains(needle)))
+                        .orElse(false);
+                long left = deadline - System.currentTimeMillis();
+                if (writesHere && left > 0) {
+                    process.onExit().get(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
+                 | RuntimeException _) {
+            // It would not die, or the platform does not tell: the directory goes anyway.
+        }
     }
 
     static void deleteRecursively(Path dir) {

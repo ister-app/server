@@ -247,4 +247,35 @@ class PassWorkDirTest {
             Files.delete(scratch);
         }
     }
+
+    /**
+     * A stopped pass's FFmpeg lives a moment longer than the future it was stopped through says;
+     * the directory must not go from under it.
+     */
+    @Test
+    void waitsForAProcessThatStillWritesIntoTheDirectory(@TempDir Path dir) throws Exception {
+        Process writer = new ProcessBuilder("sh", "-c", "sleep 1; true", "writer", dir.resolve("seg_%05d.ts").toString())
+                .start();
+        try {
+            PassWorkDir.awaitWriters(dir, 10_000);
+
+            assertFalse(writer.isAlive(), "the directory was given up while its writer was alive");
+        } finally {
+            writer.destroyForcibly();
+        }
+    }
+
+    @Test
+    void givesUpOnAWriterThatDoesNotStop(@TempDir Path dir) throws Exception {
+        Process writer = new ProcessBuilder("sh", "-c", "sleep 30; true", "writer", dir.toString()).start();
+        try {
+            long begun = System.currentTimeMillis();
+            PassWorkDir.awaitWriters(dir, 200);
+
+            assertTrue(System.currentTimeMillis() - begun < 5_000);
+            assertTrue(writer.isAlive());
+        } finally {
+            writer.destroyForcibly();
+        }
+    }
 }
