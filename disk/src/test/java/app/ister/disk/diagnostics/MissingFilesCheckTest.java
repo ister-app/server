@@ -129,6 +129,50 @@ class MissingFilesCheckTest {
         assertTrue(result.missing().isEmpty(), "half a sweep is not a finding");
     }
 
+    /**
+     * The claim is an INSERT. Inside the read-only transaction the directories are read in,
+     * PostgreSQL refuses it, and the scheduled run died there before it checked anything.
+     */
+    @Test
+    void theClaimOfASharedBucketIsMadeOutsideTheReadOnlyTransaction() {
+        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+        PlatformTransactionManager counting = new PlatformTransactionManager() {
+            @Override
+            public org.springframework.transaction.TransactionStatus getTransaction(
+                    org.springframework.transaction.TransactionDefinition definition) {
+                open.incrementAndGet();
+                return new org.springframework.transaction.support.SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(org.springframework.transaction.TransactionStatus status) {
+                open.decrementAndGet();
+            }
+
+            @Override
+            public void rollback(org.springframework.transaction.TransactionStatus status) {
+                open.decrementAndGet();
+            }
+        };
+        MissingFilesCheck scheduled = new MissingFilesCheck(directoryRepository, mediaFileRepository,
+                imageRepository, otherPathFileRepository, fileAccess, objectStoreRegistry, writeStoreResolver,
+                maintenanceRunService, jobClaimService, counting);
+        DirectoryEntity bucket = mock(DirectoryEntity.class);
+        when(bucket.isS3()).thenReturn(true);
+        when(bucket.getName()).thenReturn("shared-bucket");
+        when(directoryRepository.findByDirectoryType(DirectoryType.LIBRARY)).thenReturn(List.of(bucket));
+        when(writeStoreResolver.canWrite(bucket)).thenReturn(true);
+        List<Integer> openAtClaim = new java.util.ArrayList<>();
+        when(jobClaimService.claim("missing-files:shared-bucket", MissingFilesCheck.CLAIM)).thenAnswer(_ -> {
+            openAtClaim.add(open.get());
+            return false;
+        });
+
+        scheduled.runScheduled();
+
+        assertEquals(List.of(0), openAtClaim);
+    }
+
     @Test
     void theScheduleTakesOnlyDirectoriesThisNodeHoldsAndClaimsASharedBucket() {
         DirectoryEntity foreign = mock(DirectoryEntity.class);

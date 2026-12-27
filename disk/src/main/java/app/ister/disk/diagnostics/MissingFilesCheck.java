@@ -89,15 +89,24 @@ public class MissingFilesCheck {
     public record Result(long checked, List<String> missing, String error) {
     }
 
+    /** A directory this node can check; {@code claimName} is set when other nodes can too. */
+    private record Candidate(UUID directoryId, String claimName) {
+    }
+
     @Scheduled(cron = "${app.ister.server.missing-files-check.cron:0 0 5 * * SUN}")
     public void runScheduled() {
-        List<UUID> mine = readTransaction.execute(_ -> directoryRepository.findByDirectoryType(DirectoryType.LIBRARY)
+        List<Candidate> mine = readTransaction.execute(_ -> directoryRepository.findByDirectoryType(DirectoryType.LIBRARY)
                 .stream().filter(writeStoreResolver::canWrite)
-                // One node of the several that share a bucket does the listing.
-                .filter(directory -> !directory.isS3() || jobClaimService.claim(claimName(directory), CLAIM))
-                .map(DirectoryEntity::getId).toList());
-        for (UUID directoryId : mine == null ? List.<UUID>of() : mine) {
+                .map(directory -> new Candidate(directory.getId(), directory.isS3() ? claimName(directory) : null))
+                .toList());
+        for (Candidate candidate : mine == null ? List.<Candidate>of() : mine) {
+            UUID directoryId = candidate.directoryId();
             try {
+                // One node of the several that share a bucket does the listing. The claim is a
+                // write: it must stay outside the read-only transaction above.
+                if (candidate.claimName() != null && !jobClaimService.claim(candidate.claimName(), CLAIM)) {
+                    continue;
+                }
                 check(directoryId);
             } catch (RuntimeException e) {
                 log.error("Missing-files check failed for directory {}", directoryId, e);
