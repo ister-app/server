@@ -171,7 +171,7 @@ app:
       url: http://localhost:8080
       # Address the node reaches itself on for the S3 proxy (behind a gateway with request timeouts,
       # keep this on the loopback address).
-      self-url: "${SELF_URL:http://127.0.0.1:${server.port:8080}}"
+      self-url: "${SELF_URL:http://127.0.0.1:${server.port:8080}${server.servlet.context-path:}}"
 
       websocket:
         # Extra origins allowed on the websocket handshake, on top of the public host derived from

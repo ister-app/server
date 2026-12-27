@@ -49,7 +49,7 @@ public class MediaFileInputResolver {
                                   S3Properties s3Properties,
                                   DirectoryRepository directoryRepository,
                                   @Value("${app.ister.server.name}") String localNodeName,
-                                  @Value("${app.ister.server.self-url:http://127.0.0.1:${server.port:8080}}") String selfUrl) {
+                                  @Value("${app.ister.server.self-url:http://127.0.0.1:${server.port:8080}${server.servlet.context-path:}}") String selfUrl) {
         this.nodeTokenManager = nodeTokenManager;
         this.objectStoreRegistry = objectStoreRegistry;
         this.s3Properties = s3Properties;

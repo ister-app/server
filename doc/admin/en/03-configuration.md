@@ -46,7 +46,7 @@ See [Object storage](10-object-storage.md). Connections are indexed lists (`APP_
 | `app.ister.disk.directories[n].s3-connection` / `.prefix` | | | makes the directory an S3 directory (no `path`); prefix optional |
 | `app.ister.s3.ffmpeg-direct` | `S3_FFMPEG_DIRECT` | `false` | `true`: ffmpeg reads presigned S3 URLs instead of the node's own proxy |
 | `app.ister.s3.presign-ttl` | `S3_PRESIGN_TTL` | `2h` | lifetime of those URLs; keep above the longest pass |
-| `app.ister.server.self-url` | `SELF_URL` | `http://127.0.0.1:<server.port>` | where the node reaches its own proxy for ffmpeg; keep it on loopback behind a gateway with request timeouts |
+| `app.ister.server.self-url` | `SELF_URL` | `http://127.0.0.1:<server.port><context path>` | where the node reaches its own proxy for ffmpeg; keep it on loopback behind a gateway with request timeouts |
 | `app.ister.s3.local-copy-dir` / `.local-copy-max-bytes` | `S3_LOCAL_COPY_DIR` / `S3_LOCAL_COPY_MAX_BYTES` | `<tmp-dir>/s3-scratch/` / 2 GiB | LRU cache of objects that must be read as a local file (epub/cbz/pdf, OCR) |
 | `app.ister.server.cache-s3-connection` / `.cache-s3-prefix` | `CACHE_S3_CONNECTION` / `CACHE_S3_PREFIX` | empty / `cache` | the cluster-shared cache; replaces `CACHE_DIR` for new derived files |
 | `app.ister.server.tmp-s3-connection` / `.tmp-s3-prefix` | `TMP_S3_CONNECTION` / `TMP_S3_PREFIX` | empty / `tmp` | the cluster-shared transcode store; `TMP_DIR` stays the local encoding scratch |
