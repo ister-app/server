@@ -139,6 +139,36 @@ public class HlsPlaylistBuilder {
     public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
                                       SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
                                       boolean fmp4) {
+        return buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, null);
+    }
+
+    /**
+     * Marks a master playlist whose video has a subtitle burned in, with the id of that stream.
+     * Players ignore it; it is there for whoever reads the playlist to see what it costs.
+     */
+    static final String BURN_IN_TAG = "#EXT-X-ISTER-BURN-IN:";
+
+    /**
+     * @param burnSubtitle the subtitle stream to draw into the picture, or null. With it the
+     *                     master holds the re-encoded variants only — a copied video cannot be
+     *                     drawn on, so {@code direct} and {@code fmp4} have no meaning — and no
+     *                     subtitle renditions: the one subtitle is in the picture already. See
+     *                     {@link BurnIn}: this is the last resort of a player that cannot show
+     *                     subtitles itself.
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
+                                      SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
+                                      boolean fmp4, java.util.UUID burnSubtitle) {
+        return burnSubtitle == null
+                ? masterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, null)
+                : masterPlaylist(mediaFile, false, true, subtitleFormat, copyAudio, false, false, burnSubtitle);
+    }
+
+    @SuppressWarnings("java:S107") // one request, described once
+    private String masterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
+                                  SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
+                                  boolean fmp4, java.util.UUID burnSubtitle) {
         List<MediaFileStreamEntity> streams = mediaFile.getMediaFileStreamEntity();
 
         MediaFileStreamEntity videoStream = streams.stream()
@@ -178,6 +208,9 @@ public class HlsPlaylistBuilder {
         sb.append(TAG_M3U);
         sb.append(TAG_VERSION);
         sb.append(MASTER_TAG).append("\n");
+        if (burnSubtitle != null) {
+            sb.append(BURN_IN_TAG).append(burnSubtitle).append("\n");
+        }
         sb.append("\n");
 
         // SRT is the format the native (mpv-based) players ask for, and those
@@ -190,13 +223,13 @@ public class HlsPlaylistBuilder {
         // the renditions. The stream_sub_*_srt.m3u8 playlists stay served for
         // players that still hold an old master.
         List<MediaFileStreamEntity> advertisedSubtitles =
-                subtitleFormat == SubtitleFormat.SRT ? List.of() : subtitleStreams;
+                subtitleFormat == SubtitleFormat.SRT || burnSubtitle != null ? List.of() : subtitleStreams;
         appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
             appendVideoVariants(sb, keepAudio, aacForCopy, includeVideo, videoStream,
                     audioStreams.isEmpty() ? null : audioStreams.getFirst(),
-                    fmp4 && HlsCodecs.fmp4Tag(videoStream) != null, advertisedSubtitles);
+                    fmp4 && HlsCodecs.fmp4Tag(videoStream) != null, advertisedSubtitles, burnSubtitle);
         } else if (!audioStreams.isEmpty()) {
             appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
         }
@@ -305,7 +338,7 @@ public class HlsPlaylistBuilder {
     private void appendVideoVariants(StringBuilder sb, boolean keepAudio,
                                       boolean aacForCopy, boolean[] includeVideo, MediaFileStreamEntity video,
                                       MediaFileStreamEntity firstAudio, boolean fmp4,
-                                      List<MediaFileStreamEntity> subtitleStreams) {
+                                      List<MediaFileStreamEntity> subtitleStreams, java.util.UUID burnSubtitle) {
         VideoQuality[] videoQualities = VideoQuality.values();
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
         int[] resWidths = {video.getWidth(), 1280, 854};
@@ -332,6 +365,9 @@ public class HlsPlaylistBuilder {
             }
             sb.append(",AUDIO=\"").append(audioGroup).append('"').append(subtitleAttr).append("\n");
             String label = copyVideo && fmp4 ? FMP4_LABEL : videoQualities[i].getLabel();
+            if (burnSubtitle != null) {
+                label = BurnIn.label(videoQualities[i], burnSubtitle);
+            }
             sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
         }
     }

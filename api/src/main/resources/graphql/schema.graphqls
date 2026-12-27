@@ -1480,6 +1480,19 @@ type ServerInfo {
     url: String!
     openIdUrl: String!
     nodes: [Node!]!
+    """
+    Whether this server can burn a text subtitle (SRT, ASS/SSA) into the video: the `burnSubtitle`
+    parameter of the HLS master playlist. A last resort for a player that cannot draw subtitles
+    itself — it costs a full video encode per subtitle and quality, never serves the original
+    picture and makes nothing ahead of time. A player that can show the WebVTT/SRT renditions
+    must do that instead.
+    """
+    burnInTextSubtitles: Boolean!
+    """
+    The same for bitmap subtitles (PGS, VobSub, DVB). A player that can draw the sprite sheets
+    (`bsub_…`) in an overlay of its own must do that instead.
+    """
+    burnInBitmapSubtitles: Boolean!
 }
 
 type Node {

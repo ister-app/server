@@ -51,7 +51,27 @@ public enum HardwareAccel {
         @Override public String encoder()              { return "h264_nvenc"; }
         @Override public String scaleFilter(String wh) { return "scale_cuda=" + wh + ":format=nv12"; }
         @Override public String preset()               { return "fast"; }
+        // Burned-in subtitles are drawn on frames in system memory: no CUDA decode, and the
+        // encoder takes the scaled nv12 frames as they are.
+        @Override public String[] softwareInputArgs(String device) { return new String[0]; }
+        @Override public String softwareScaleFilter(String wh)     { return "scale=" + wh + ",format=nv12"; }
     };
+
+    /**
+     * {@link #inputArgs} for a pass whose filters need the decoded frames in system memory
+     * (burned-in subtitles): the same, unless the backend decodes onto the GPU.
+     */
+    public String[] softwareInputArgs(String device) {
+        return inputArgs(device);
+    }
+
+    /**
+     * {@link #scaleFilter} for frames that are in system memory when they reach it, ending in
+     * whatever the encoder of this backend takes.
+     */
+    public String softwareScaleFilter(String wh) {
+        return scaleFilter(wh);
+    }
 
     /**
      * Arguments to add to the UrlInput before {@code -i}.

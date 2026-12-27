@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
+import app.ister.transcoder.BurnInUnavailableException;
 import app.ister.transcoder.SegmentUnavailableException;
 
 import java.io.IOException;
@@ -54,6 +55,12 @@ public class RestExceptionHandler {
     public ProblemDetail handleSegmentUnavailable(SegmentUnavailableException ex) {
         log.warn("Segment will never be produced: {}", ex.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Segment not available");
+    }
+
+    /** A subtitle this server's FFmpeg cannot burn in: asking again changes nothing. */
+    @ExceptionHandler(BurnInUnavailableException.class)
+    public ProblemDetail handleBurnInUnavailable(BurnInUnavailableException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(IOException.class)

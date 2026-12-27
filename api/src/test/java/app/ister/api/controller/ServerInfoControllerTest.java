@@ -25,6 +25,9 @@ class ServerInfoControllerTest {
     @Mock
     private Authentication user;
 
+    @Mock
+    private app.ister.transcoder.BurnInSupport burnInSupport;
+
     private static Authentication anonymous() {
         return new AnonymousAuthenticationToken("key", "anonymousUser",
                 List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS")));
@@ -42,7 +45,7 @@ class ServerInfoControllerTest {
         when(nodeRepository.findAll()).thenReturn(List.of(node));
         loggedInAs("ROLE_user");
 
-        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository);
+        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository, burnInSupport);
 
         ServerInfoController.ServerInfo result = subject.getServerInfo(user);
 
@@ -60,7 +63,7 @@ class ServerInfoControllerTest {
         when(nodeRepository.findAll()).thenReturn(List.of());
         loggedInAs("ROLE_admin");
 
-        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository);
+        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository, burnInSupport);
 
         ServerInfoController.ServerInfo result = subject.getServerInfo(user);
 
@@ -69,7 +72,7 @@ class ServerInfoControllerTest {
 
     @Test
     void anonymousCallerGetsDiscoveryFieldsButNoNodes() {
-        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository);
+        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository, burnInSupport);
 
         ServerInfoController.ServerInfo result = subject.getServerInfo(anonymous());
 
@@ -82,7 +85,7 @@ class ServerInfoControllerTest {
 
     @Test
     void missingAuthenticationGetsNoNodes() {
-        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository);
+        ServerInfoController subject = new ServerInfoController("MyServer", "http://server.local", "https://auth.local/.well-known/openid-configuration", nodeRepository, burnInSupport);
 
         assertTrue(subject.getServerInfo(null).getNodes().isEmpty());
         verifyNoInteractions(nodeRepository);

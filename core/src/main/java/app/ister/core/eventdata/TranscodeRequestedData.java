@@ -40,6 +40,11 @@ public class TranscodeRequestedData extends MessageData {
      * video can be held that way. Null (a message from an older node) counts as false.
      */
     private Boolean fmp4;
+    /**
+     * The subtitle stream to draw into the picture of the re-encoded variants, for a player that
+     * cannot show subtitles itself. Null (the rule, and any message from an older node) = none.
+     */
+    private UUID burnSubtitleStreamId;
     private Boolean preTranscode;
     /** Keep the HLS cache for this media file at least until this moment (epoch millis). */
     private Long keepUntilEpochMillis;

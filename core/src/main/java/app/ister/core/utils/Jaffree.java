@@ -59,6 +59,56 @@ public class Jaffree {
         }
     }
 
+    private volatile java.util.Set<String> ffmpegFilters;
+
+    /**
+     * Whether the configured FFmpeg has this filter ({@code subtitles} is only there in a build
+     * with libass). Asked once; false when the binary cannot be asked.
+     */
+    public boolean hasFilter(String name) {
+        java.util.Set<String> known = ffmpegFilters;
+        if (known == null) {
+            known = probeFilters();
+            ffmpegFilters = known;
+        }
+        return known.contains(name);
+    }
+
+    private java.util.Set<String> probeFilters() {
+        if (dirOfFFmpeg == null) {
+            return java.util.Set.of();
+        }
+        try {
+            Process process = new ProcessBuilder(Paths.get(dirOfFFmpeg, "ffmpeg").toString(), "-hide_banner", "-filters")
+                    .redirectErrorStream(true)
+                    .start();
+            java.util.List<String> lines;
+            try (var reader = process.inputReader()) {
+                lines = reader.lines().toList();
+            }
+            process.waitFor();
+            return parseFilters(lines);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return java.util.Set.of();
+        } catch (java.io.IOException | RuntimeException _) {
+            return java.util.Set.of();
+        }
+    }
+
+    /** {@code  .. subtitles         V->V       Render text subtitles…} → {@code subtitles}. */
+    static java.util.Set<String> parseFilters(java.util.List<String> lines) {
+        var line = java.util.regex.Pattern.compile("^\\s*[A-Z.|]{2,3}\\s+(\\S+)\\s+\\S+->\\S+\\s");
+        java.util.Set<String> filters = new java.util.HashSet<>();
+        for (String candidate : lines) {
+            var matcher = line.matcher(candidate);
+            if (matcher.find()) {
+                filters.add(matcher.group(1));
+            }
+        }
+        return java.util.Set.copyOf(filters);
+    }
+
     /** {@code ffmpeg version 9.0.2 Copyright…} and {@code ffmpeg version n9.1-12-gabc…} → 9; a git build → -1. */
     static int parseMajorVersion(String versionLine) {
         if (versionLine == null) {

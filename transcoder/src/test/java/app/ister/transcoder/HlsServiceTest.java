@@ -1523,6 +1523,133 @@ class HlsServiceTest {
         verify(remoteNodeClient, atLeastOnce()).uploadFile(eq("http://remote:8080"), eq(id), any(Path.class));
     }
 
+    // ========== burned-in subtitles ==========
+
+    @Test
+    void getMasterPlaylistWithABurnedInSubtitleServesItsOwnRenditions() throws IOException {
+        UUID id = UUID.randomUUID();
+        UUID subtitleId = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080),
+                audioStream(1, "eng", "English"), subtitleStream(subtitleId, 2, "nld", "Nederlands"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
+        when(ffprobeService.getTotalDuration("/test/video.mkv")).thenReturn(10.0);
+
+        hlsService.generateAllPlaylists(id, true, true, SubtitleFormat.WEBVTT, null, false, false, false, subtitleId);
+        // Whatever else the request said, it is the same master: a subtitle in the picture
+        // leaves only the re-encoded variants.
+        String master = hlsService.getMasterPlaylist(id, false, false, SubtitleFormat.SRT, false, true, true, subtitleId);
+
+        assertTrue(master.contains("stream_video_720p-burn-" + subtitleId + ".m3u8"));
+        assertTrue(master.contains("stream_video_480p-burn-" + subtitleId + ".m3u8"));
+        assertFalse(master.contains("stream_video_copy.m3u8"));
+        assertFalse(master.contains("TYPE=SUBTITLES"));
+        verify(messageSender, never()).sendTranscodeRequested(any(), any());
+        String playlist = hlsService.getStreamPlaylist(id, "stream_video_720p-burn-" + subtitleId + ".m3u8");
+        assertTrue(playlist.contains("seg_video_720p-burn-" + subtitleId + "_00001.ts"));
+        // The master of the same file without a burned-in subtitle is another one.
+        hlsService.generateAllPlaylists(id, true, true, SubtitleFormat.WEBVTT);
+        assertTrue(hlsService.getMasterPlaylist(id, true, true, SubtitleFormat.WEBVTT).contains("stream_video_copy.m3u8"));
+    }
+
+    @Test
+    void getMasterPlaylistRefusesToBurnInWhatIsNoSubtitleOfTheFile() {
+        UUID id = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080),
+                audioStream(1, "eng", "English"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        UUID notASubtitle = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class, () -> hlsService.getMasterPlaylist(id, true, true,
+                SubtitleFormat.WEBVTT, false, false, false, notASubtitle));
+        verify(messageSender, never()).sendTranscodeRequested(any(), any());
+    }
+
+    @Test
+    void getMasterPlaylistRefusesTextOnAnFfmpegWithoutLibass() {
+        UUID id = UUID.randomUUID();
+        UUID subtitleId = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080),
+                subtitleStream(subtitleId, 2, "nld", "Nederlands"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        BurnInSupport support = mock(BurnInSupport.class);
+        when(support.text()).thenReturn(false);
+        hlsService.setBurnInSupport(support);
+
+        assertThrows(BurnInUnavailableException.class, () -> hlsService.getMasterPlaylist(id, true, true,
+                SubtitleFormat.WEBVTT, false, false, false, subtitleId));
+        verify(messageSender, never()).sendTranscodeRequested(any(), any());
+    }
+
+    @Test
+    void aBurnInMasterRequestCarriesTheSubtitleToTheTranscodingNode() {
+        UUID id = UUID.randomUUID();
+        UUID subtitleId = UUID.randomUUID();
+        ReflectionTestUtils.setField(hlsService, "masterPlaylistTimeoutMs", 100L);
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080),
+                subtitleStream(subtitleId, 2, "nld", "Nederlands"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+
+        assertThrows(IOException.class, () -> hlsService.getMasterPlaylist(id, true, true,
+                SubtitleFormat.WEBVTT, false, false, false, subtitleId));
+
+        var sent = org.mockito.ArgumentCaptor.forClass(app.ister.core.eventdata.TranscodeRequestedData.class);
+        verify(messageSender, atLeastOnce()).sendTranscodeRequested(sent.capture(), any());
+        assertEquals(subtitleId, sent.getValue().getBurnSubtitleStreamId());
+    }
+
+    @Test
+    void startPassWithABurnLabelDrawsTheSubtitleIntoThatQuality() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID subtitleId = UUID.randomUUID();
+        MediaFileStreamEntity pgs = subtitleStream(subtitleId, 3, "eng", "English");
+        ReflectionTestUtils.setField(pgs, "codecType", StreamCodecType.SUBTITLE);
+        ReflectionTestUtils.setField(pgs, "codecName", "hdmv_pgs_subtitle");
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080), pgs);
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        lenient().when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0)));
+        FFmpeg ffmpegMock = mock(FFmpeg.class, RETURNS_SELF);
+        lenient().when(jaffree.getFFMPEG()).thenReturn(ffmpegMock);
+        lenient().when(ffmpegMock.executeAsync()).thenReturn(completedFFmpegFuture());
+        String label = BurnIn.label(VideoQuality.Q720P, subtitleId);
+        String passKey = id + "_video_" + label;
+
+        hlsService.startPass(TranscodePassRequestedData.builder()
+                .eventType(EventType.TRANSCODE_PASS_REQUESTED)
+                .mediaFileId(id)
+                .passKey(passKey)
+                .passCategory("video")
+                .qualityLabel(label)
+                .build());
+
+        CompletableFuture<Void> passFuture = transcodeService.getActiveFuture(passKey);
+        if (passFuture != null) passFuture.get(5, TimeUnit.SECONDS);
+        var output = org.mockito.ArgumentCaptor.forClass(com.github.kokorin.jaffree.ffmpeg.Output.class);
+        verify(ffmpegMock, timeout(5000)).addOutput(output.capture());
+        String arguments = String.join(" ", output.getValue().buildArguments());
+        assertTrue(arguments.contains("[0:3]scale=1920:-2[burn];[0:v:0][burn]overlay"), arguments);
+        assertTrue(arguments.contains("-map [v]"), arguments);
+        assertTrue(arguments.contains("seg_video_" + label + "_"), arguments);
+    }
+
+    @Test
+    void startPassRefusesABurnLabelOfAStreamThatIsNoSubtitle() {
+        UUID id = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        lenient().when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0)));
+        String label = BurnIn.label(VideoQuality.Q480P, UUID.randomUUID());
+        TranscodePassRequestedData data = TranscodePassRequestedData.builder()
+                .eventType(EventType.TRANSCODE_PASS_REQUESTED)
+                .mediaFileId(id)
+                .passKey(id + "_video_" + label)
+                .passCategory("video")
+                .qualityLabel(label)
+                .build();
+
+        assertThrows(IllegalStateException.class, () -> hlsService.startPass(data));
+    }
+
     // ========== getMasterPlaylist edge cases ==========
 
     @Test

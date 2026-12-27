@@ -50,6 +50,41 @@ class HlsPlaylistBuilderTest {
     }
 
     @Test
+    void buildMasterPlaylistWithABurnedInSubtitleHoldsTheReEncodedVariantsOnly() {
+        UUID subtitleId = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"),
+                subtitleStream(subtitleId, 2, "nld", "Nederlands", "subrip", StreamCodecType.SUBTITLE));
+
+        // direct, convertAudio and fmp4 have no meaning beside a subtitle in the picture
+        String result = builder.buildMasterPlaylist(mediaFile, true, false, SubtitleFormat.WEBVTT, false, true, true,
+                subtitleId);
+
+        assertTrue(result.contains(HlsPlaylistBuilder.BURN_IN_TAG + subtitleId));
+        assertTrue(result.contains("stream_video_720p-burn-" + subtitleId + ".m3u8"));
+        assertTrue(result.contains("stream_video_480p-burn-" + subtitleId + ".m3u8"));
+        assertFalse(result.contains("stream_video_copy"));
+        assertFalse(result.contains("stream_video_fmp4"));
+        assertFalse(result.contains("stream_video_720p.m3u8"));
+        // The subtitle is in the picture: none is offered beside it.
+        assertFalse(result.contains("TYPE=SUBTITLES"));
+        assertFalse(result.contains("SUBTITLES=\"subs\""));
+        // The sound is that of the ordinary re-encoded variants.
+        assertTrue(result.contains("stream_audio_1_192k.m3u8"));
+        assertEquals(2, result.split("AUDIO=\"audio-192k\"", -1).length - 1);
+    }
+
+    @Test
+    void theStreamPlaylistOfABurnedInVariantNamesItsOwnSegments() {
+        String label = BurnIn.label(VideoQuality.Q720P, UUID.randomUUID());
+        String name = "stream_video_" + label + ".m3u8";
+
+        String result = builder.buildStreamPlaylist(name, List.of(0.0, 5.0), 10.0);
+
+        assertTrue(result.contains("seg_video_" + label + "_00001.ts"));
+        assertEquals(StreamRole.videoEncode(), HlsPlaylistBuilder.roleOf(name));
+    }
+
+    @Test
     void buildMasterPlaylistCopyAudioGivesTheReEncodedVariantsTheCopyGroup() {
         MediaFileEntity mediaFile = mediaFile(videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
         String result = builder.buildMasterPlaylist(mediaFile, false, true, SubtitleFormat.SRT, true);

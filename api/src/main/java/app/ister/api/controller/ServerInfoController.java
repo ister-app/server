@@ -1,6 +1,7 @@
 package app.ister.api.controller;
 
 import app.ister.core.repository.NodeRepository;
+import app.ister.transcoder.BurnInSupport;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -29,12 +30,15 @@ public class ServerInfoController {
     private final String serverUrl;
     private final String openIdConnectUrl;
     private final NodeRepository nodeRepository;
+    private final BurnInSupport burnInSupport;
 
     public ServerInfoController(
             @Value("${app.ister.cluster.name}") String clusterName,
             @Value("${app.ister.server.url}") String serverUrl,
             @Value("${springdoc.oAuthFlow.openIdConnectUrl}") String openIdConnectUrl,
-            NodeRepository nodeRepository) {
+            NodeRepository nodeRepository,
+            BurnInSupport burnInSupport) {
+        this.burnInSupport = burnInSupport;
         this.clusterName = clusterName;
         this.serverUrl = serverUrl;
         this.openIdConnectUrl = openIdConnectUrl;
@@ -52,6 +56,8 @@ public class ServerInfoController {
                 .url(serverUrl)
                 .openIdUrl(openIdConnectUrl)
                 .nodes(nodes)
+                .burnInTextSubtitles(burnInSupport.text())
+                .burnInBitmapSubtitles(burnInSupport.bitmap())
                 .build();
     }
 
@@ -75,5 +81,9 @@ public class ServerInfoController {
         private String url;
         private String openIdUrl;
         private List<Node> nodes;
+        /** Whether the answering node's FFmpeg can burn text subtitles into the video (libass). */
+        private boolean burnInTextSubtitles;
+        /** The same for bitmap subtitles (PGS, VobSub, DVB). */
+        private boolean burnInBitmapSubtitles;
     }
 }

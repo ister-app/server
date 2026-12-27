@@ -7,19 +7,19 @@ import java.nio.ByteBuffer;
  * Builds a synthetic PGS {@code .sup} byte stream for tests: solid rectangles
  * instead of pictures from a real disc.
  */
-final class PgsStreamBuilder {
+public final class PgsStreamBuilder {
 
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
     private final int width;
     private final int height;
 
-    PgsStreamBuilder(int width, int height) {
+    public PgsStreamBuilder(int width, int height) {
         this.width = width;
         this.height = height;
     }
 
     /** A display set showing a {@code w}x{@code h} rectangle of palette entry 1 at {@code x},{@code y}. */
-    PgsStreamBuilder show(long ptsMs, int x, int y, int w, int h, int yy, int cr, int cb, int alpha) {
+    public PgsStreamBuilder show(long ptsMs, int x, int y, int w, int h, int yy, int cr, int cb, int alpha) {
         return show(ptsMs, x, y, w, h, yy, cr, cb, alpha, 0x80, 1);
     }
 
@@ -55,7 +55,7 @@ final class PgsStreamBuilder {
     }
 
     /** A display set with no objects: clears the screen. */
-    PgsStreamBuilder clear(long ptsMs) {
+    public PgsStreamBuilder clear(long ptsMs) {
         ByteBuffer pcs = ByteBuffer.allocate(11);
         pcs.putShort((short) width).putShort((short) height).put((byte) 0x10).putShort((short) 0)
                 .put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0);
@@ -64,7 +64,7 @@ final class PgsStreamBuilder {
         return this;
     }
 
-    byte[] build() {
+    public byte[] build() {
         return out.toByteArray();
     }
 

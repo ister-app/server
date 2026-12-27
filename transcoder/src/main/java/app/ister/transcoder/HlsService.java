@@ -153,6 +153,14 @@ public class HlsService {
     }
     private static final long SHARED_SYNC_INTERVAL_MS = 500;
 
+    private BurnInSupport burnInSupport;
+
+    /** Optional: without it a burn-in request is not checked against what FFmpeg can do. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBurnInSupport(BurnInSupport burnInSupport) {
+        this.burnInSupport = burnInSupport;
+    }
+
     @Value("${app.ister.server.hls.master-playlist-timeout-ms:120000}")
     private long masterPlaylistTimeoutMs;
 
@@ -238,8 +246,21 @@ public class HlsService {
     @SuppressWarnings("java:S107") // one request, described once
     public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                     boolean copyAudio, boolean convertAudio, boolean fmp4) throws IOException {
+        return getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, null);
+    }
+
+    /**
+     * @param burnSubtitle the subtitle stream to draw into the picture, or null; see
+     *                     {@link HlsPlaylistBuilder#buildMasterPlaylist(MediaFileEntity, boolean, boolean, SubtitleFormat, boolean, boolean, boolean, UUID)}
+     * @throws IllegalArgumentException when that stream is not a subtitle of this media file
+     * @throws BurnInUnavailableException when this server's FFmpeg cannot draw that subtitle
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                    boolean copyAudio, boolean convertAudio, boolean fmp4, UUID burnSubtitle)
+            throws IOException {
         Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4));
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, burnSubtitle));
 
         sharedTmp.syncFromShared(mediaFileId, cacheFile);
         if (Files.exists(cacheFile)) {
@@ -257,6 +278,7 @@ public class HlsService {
             if (mediaFile.getMediaFileStreamEntity() == null || mediaFile.getMediaFileStreamEntity().isEmpty()) {
                 return null;
             }
+            requireBurnable(mediaFile, burnSubtitle);
             return mediaFile.getDirectoryEntity().getName();
         });
         if (directoryName == null) {
@@ -274,6 +296,7 @@ public class HlsService {
                 .copyAudio(copyAudio)
                 .convertAudio(convertAudio)
                 .fmp4(fmp4)
+                .burnSubtitleStreamId(burnSubtitle)
                 .requestingNodeUrl(uploads.ownUrl())
                 .build();
         messageSender.sendTranscodeRequested(request, directoryName);
@@ -340,9 +363,23 @@ public class HlsService {
                                         String requestingNodeUrl, boolean copyAudio, boolean convertAudio,
                                         boolean fmp4)
             throws IOException {
+        return generateAllPlaylists(mediaFileId, direct, transcode, subtitleFormat, requestingNodeUrl, copyAudio,
+                convertAudio, fmp4, null);
+    }
+
+    /**
+     * @param burnSubtitle the subtitle stream to draw into the picture, or null; see {@link BurnIn}
+     * @return false when nothing was generated because another thread is generating this very
+     *         master playlist: the playlists are then not there yet when this returns
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    public boolean generateAllPlaylists(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                        String requestingNodeUrl, boolean copyAudio, boolean convertAudio,
+                                        boolean fmp4, UUID burnSubtitle)
+            throws IOException {
         uploads.rememberUploadTarget(mediaFileId, requestingNodeUrl);
         Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4));
+                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, burnSubtitle));
 
         // Duplicate TRANSCODE_REQUESTED events are common (poll-timeout re-sends,
         // scan-time pre-generation); keep that path DB-free.
@@ -355,7 +392,14 @@ public class HlsService {
             return false;
         }
         try {
-            generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4);
+            if (burnSubtitle == null) {
+                generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio,
+                        fmp4, null);
+            } else {
+                // The re-encoded variants only, whatever was asked beside it: see the builder.
+                generatePlaylists(mediaFileId, cacheFile, false, true, subtitleFormat, copyAudio, false, false,
+                        burnSubtitle);
+            }
             return true;
         } finally {
             mastersInGeneration.remove(cacheFile);
@@ -365,7 +409,7 @@ public class HlsService {
     @SuppressWarnings("java:S107") // one request, described once
     private void generatePlaylists(UUID mediaFileId, Path cacheFile, boolean direct, boolean transcode,
                                    SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
-                                   boolean fmp4)
+                                   boolean fmp4, UUID burnSubtitle)
             throws IOException {
 
         MediaFileEntity mediaFile = readOnlyTransaction.execute(status -> {
@@ -386,13 +430,18 @@ public class HlsService {
         // that is what the video in MP4 and the sound in MPEG-TS have in common.
         boolean fmp4Video = fmp4 && direct && fmp4TagOf(mediaFile) != null
                 && transcodeService.mayStartHalfway(resolveInputPath(mediaFile), cacheFile.getParent(), false);
+        if (burnSubtitle != null && BurnIn.resolve(mediaFile.getMediaFileStreamEntity(), burnSubtitle) == null) {
+            log.warn("Stream {} is not a subtitle of {}, no burned-in playlists written", burnSubtitle, mediaFileId);
+            return;
+        }
         String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat,
-                copyAudio, convertAudio, fmp4Video);
+                copyAudio, convertAudio, fmp4Video, burnSubtitle);
         if (!masterContent.contains(EXT_X_MEDIA) && !masterContent.contains(EXT_X_STREAM_INF)) {
             log.warn("Master playlist for {} has no stream entries (streams not yet analyzed?), skipping cache write", mediaFileId);
             return;
         }
-        preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio);
+        preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio,
+                burnSubtitle);
         if (fmp4Video) {
             String filePath = resolveInputPath(mediaFile);
             writeStreamPlaylistIfAbsent(mediaFileId, filePath, FMP4_PLAYLIST,
@@ -477,6 +526,16 @@ public class HlsService {
             }
             segmentPrefix = PassWorkDir.FMP4_PREFIX;
             passStarter = () -> transcodeService.startFmp4VideoPass(mediaFilePath, cacheDirPath, tag, background, range);
+        } else if (video && BurnIn.isBurnLabel(data.getQualityLabel())) {
+            VideoQuality vq = BurnIn.qualityOf(data.getQualityLabel());
+            segmentPrefix = SEG_VIDEO_PREFIX + data.getQualityLabel() + "_";
+            BurnInContext burnIn = burnInContext(mediaFile, BurnIn.streamIdOf(data.getQualityLabel()));
+            UUID mediaFileId = data.getMediaFileId();
+            // The subtitle file is fetched or copied out on the pass's own thread: here a
+            // transaction is open, and that must not wait for a download or an FFmpeg run.
+            passStarter = () -> transcodeService.startBurnInVideoPass(mediaFilePath, cacheDirPath, vq,
+                    new HlsTranscodeService.BurnInRequest(burnIn.source(), burnInSrt(burnIn, mediaFileId)),
+                    background, range);
         } else if (video) {
             VideoQuality vq = VideoQuality.fromLabel(data.getQualityLabel());
             segmentPrefix = SEG_VIDEO_PREFIX + data.getQualityLabel() + "_";
@@ -1222,7 +1281,7 @@ public class HlsService {
     private void preGenerateStreamPlaylists(MediaFileEntity mediaFile, UUID mediaFileId,
                                              boolean direct, boolean transcode,
                                              SubtitleFormat subtitleFormat, boolean copyAudio,
-                                             boolean convertAudio) throws IOException {
+                                             boolean convertAudio, UUID burnSubtitle) throws IOException {
         String filePath = resolveInputPath(mediaFile);
         boolean audioOnly = isAudioOnly(mediaFile);
         seedProbeCachesForAudioOnly(new StreamPlaylistContext(filePath, audioOnly,
@@ -1255,7 +1314,9 @@ public class HlsService {
             log.warn("No keyframes found for {}, falling back to a synthetic grid", filePath);
         }
 
-        if (hasVideoStream) {
+        if (hasVideoStream && burnSubtitle != null) {
+            preGenerateBurnInPlaylists(mediaFileId, filePath, burnSubtitle);
+        } else if (hasVideoStream) {
             preGenerateVideoPlaylists(mediaFileId, filePath, includeVideo);
         }
 
@@ -1265,8 +1326,74 @@ public class HlsService {
         boolean[] includeAudio = {includeVideo[0] || (copyAudio && transcode), includeVideo[1] || aacForCopy,
                 includeVideo[2]};
         preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams, audioQualities, includeAudio);
+        if (burnSubtitle != null) {
+            // The one subtitle is in the picture: no renditions, and no sprite sheets to warm up.
+            return;
+        }
         preGenerateSubtitlePlaylists(mediaFileId, filePath, subtitleStreams, subtitleFormat, totalDuration);
         warmBitmapSubtitles(mediaFileId, streams);
+    }
+
+    /** The playlists of the re-encoded variants with a subtitle burned in; they share the grid of the ordinary ones. */
+    private void preGenerateBurnInPlaylists(UUID mediaFileId, String filePath, UUID burnSubtitle) throws IOException {
+        SegmentGrid grid = transcodeService.gridFor(filePath, StreamRole.videoEncode());
+        for (VideoQuality vq : VideoQuality.values()) {
+            if (vq == VideoQuality.COPY) continue;
+            String label = BurnIn.label(vq, burnSubtitle);
+            writeStreamPlaylistIfAbsent(mediaFileId, filePath, STREAM_VIDEO_PREFIX + label + EXT_M3U8, grid,
+                    (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", label, idx));
+        }
+    }
+
+    // ========== Burned-in subtitles ==========
+
+    /**
+     * Refuses a burn-in request that cannot be served, while the caller can still be told why:
+     * a stream that is no subtitle of this file, or a text subtitle on a server whose FFmpeg
+     * was built without libass.
+     */
+    private void requireBurnable(MediaFileEntity mediaFile, UUID burnSubtitle) {
+        if (burnSubtitle == null) {
+            return;
+        }
+        MediaFileStreamEntity stream = BurnIn.resolve(mediaFile.getMediaFileStreamEntity(), burnSubtitle);
+        if (stream == null) {
+            throw new IllegalArgumentException("Stream " + burnSubtitle + " is not a subtitle of media file "
+                    + mediaFile.getId());
+        }
+        boolean bitmap = HlsPlaylistBuilder.isImageSubtitle(stream);
+        if (burnInSupport != null && !(bitmap ? burnInSupport.bitmap() : burnInSupport.text())) {
+            throw new BurnInUnavailableException("This server's FFmpeg cannot burn in "
+                    + (bitmap ? "bitmap" : "text") + " subtitles");
+        }
+    }
+
+    /** Inside the read transaction: everything a burned-in pass needs of the database. */
+    private BurnInContext burnInContext(MediaFileEntity mediaFile, UUID burnSubtitle) {
+        MediaFileStreamEntity stream = BurnIn.resolve(mediaFile.getMediaFileStreamEntity(), burnSubtitle);
+        if (stream == null) {
+            throw new IllegalStateException("Stream " + burnSubtitle + " is not a subtitle of media file "
+                    + mediaFile.getId());
+        }
+        Integer videoWidth = mediaFile.getMediaFileStreamEntity().stream()
+                .filter(HlsPlaylistBuilder::isRealVideoStream)
+                .findFirst()
+                .map(MediaFileStreamEntity::getWidth)
+                .orElse(null);
+        BurnIn.Source source = new BurnIn.Source(burnSubtitle, HlsPlaylistBuilder.isImageSubtitle(stream),
+                stream.getStreamIndex(), videoWidth);
+        return new BurnInContext(source, new SubtitleContext(stream, resolveInputPath(mediaFile),
+                externalSrtUrl(stream, mediaFile), externalSrtStore(stream, mediaFile)));
+    }
+
+    /** The SRT of an external subtitle, readable on this node; null for an embedded stream. */
+    private String burnInSrt(BurnInContext burnIn, UUID mediaFileId) {
+        try {
+            return externalSrtLocal(burnIn.subtitle(), mediaFileId);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Could not fetch subtitle " + burnIn.source().streamId()
+                    + " of " + mediaFileId + " for burning in", e);
+        }
     }
 
     private void preGenerateVideoPlaylists(UUID mediaFileId, String filePath, boolean[] includeVideo) throws IOException {
@@ -1597,6 +1724,20 @@ public class HlsService {
     }
 
     /**
+     * With a subtitle burned in only the audio choice is left of the request: one cache entry
+     * for whatever {@code direct}, {@code transcode}, the subtitle format and the rest said.
+     */
+    @SuppressWarnings("java:S107") // one request, described once
+    private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
+                                              boolean copyAudio, boolean convertAudio, boolean fmp4,
+                                              UUID burnSubtitle) {
+        if (burnSubtitle == null) {
+            return masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4);
+        }
+        return "master_burn-" + burnSubtitle + (copyAudio ? "_acopy" : "") + EXT_M3U8;
+    }
+
+    /**
      * Returns the cached file, generating it first when absent. The generator writes to a
      * {@code .part} sibling that is atomically moved into place on success: the cache file
      * either does not exist or is complete, so a request arriving mid-generation can never
@@ -1642,6 +1783,9 @@ public class HlsService {
      *                       media file lives on another node; null when local or not external.
      */
     private record BitmapSubtitleContext(String mediaFilePath, List<MediaFileStreamEntity> streams) {
+    }
+
+    private record BurnInContext(BurnIn.Source source, SubtitleContext subtitle) {
     }
 
     private record SubtitleContext(MediaFileStreamEntity subtitleStream, String mediaFilePath, String externalSrtUrl,

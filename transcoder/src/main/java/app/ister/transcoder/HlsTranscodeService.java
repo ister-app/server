@@ -460,7 +460,15 @@ public class HlsTranscodeService {
     // ========== Hardware acceleration ==========
 
     private UrlInput buildInput(String path) {
-        String[] args = HardwareAccel.fromString(hwaccelProperty).inputArgs(hwaccelDevice);
+        return buildInput(path, HardwareAccel.fromString(hwaccelProperty).inputArgs(hwaccelDevice));
+    }
+
+    /** The input of a pass whose filters work on frames in system memory. */
+    private UrlInput buildSoftwareInput(String path) {
+        return buildInput(path, HardwareAccel.fromString(hwaccelProperty).softwareInputArgs(hwaccelDevice));
+    }
+
+    private static UrlInput buildInput(String path, String[] args) {
         UrlInput input = MediaFileInputResolver.ffmpegInput(path);
         for (int i = 0; i + 1 < args.length; i += 2) {
             input.addArguments(args[i], args[i + 1]);
@@ -891,7 +899,30 @@ public class HlsTranscodeService {
      */
     public void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, boolean background,
                                PassRange range) {
-        startVideoPass(inputPath, cacheDir, quality, null, background, range);
+        startVideoPass(inputPath, cacheDir, quality, null, null, background, range);
+    }
+
+    /**
+     * What a burned-in pass draws into the picture.
+     *
+     * @param source      the subtitle
+     * @param externalSrt the readable SRT of an external subtitle on this node; null for an
+     *                    embedded stream
+     */
+    public record BurnInRequest(BurnIn.Source source, String externalSrt) {
+    }
+
+    /**
+     * Starts a re-encoding pass that draws a subtitle into the picture
+     * ({@code seg_video_720p-burn-<streamId>_NNNNN.ts}), see {@link BurnIn}. It follows the grid
+     * and the timeline of the ordinary re-encoded rendition, so it plays beside the same audio.
+     */
+    public void startBurnInVideoPass(String inputPath, Path cacheDir, VideoQuality quality, BurnInRequest burnIn,
+                                     boolean background, PassRange range) {
+        if (quality == VideoQuality.COPY) {
+            throw new IllegalArgumentException("A copied video cannot carry burned-in subtitles");
+        }
+        startVideoPass(inputPath, cacheDir, quality, null, burnIn, background, range);
     }
 
     /**
@@ -902,7 +933,7 @@ public class HlsTranscodeService {
      * @param tag the sample entry of the video, see {@link HlsCodecs#fmp4Tag}
      */
     public void startFmp4VideoPass(String inputPath, Path cacheDir, String tag, boolean background, PassRange range) {
-        startVideoPass(inputPath, cacheDir, VideoQuality.COPY, tag, background, range);
+        startVideoPass(inputPath, cacheDir, VideoQuality.COPY, tag, null, background, range);
     }
 
     /**
@@ -916,13 +947,14 @@ public class HlsTranscodeService {
             "movflags=+frag_keyframe+empty_moov+default_base_moof+frag_discont:use_editlist=0:strict=unofficial";
     private static final String FORMAT_MP4 = "mp4";
 
+    @SuppressWarnings("java:S107") // one pass, described once
     private void startVideoPass(String inputPath, Path cacheDir, VideoQuality quality, String fmp4Tag,
-                                boolean background, PassRange range) {
+                                BurnInRequest burnIn, boolean background, PassRange range) {
         createCacheDir(cacheDir);
         boolean copy = quality == VideoQuality.COPY;
         boolean fmp4 = fmp4Tag != null;
         SegmentGrid grid = gridFor(inputPath, copy ? StreamRole.videoCopy() : StreamRole.videoEncode());
-        String label = fmp4 ? HlsPlaylistBuilder.FMP4_LABEL : quality.getLabel();
+        String label = videoLabel(quality, fmp4, burnIn);
         String segmentPrefix = SEG_VIDEO_PREFIX + label + "_";
         boolean seekable = isSeekable(inputPath, cacheDir);
         if (fmp4 && !seekable) {
@@ -947,16 +979,20 @@ public class HlsTranscodeService {
 
         var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat(FORMAT_SEGMENT)
-                .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS)
-                .addArguments("-map", FIRST_VIDEO)
-                .addArgument("-an");
-
-        addVideoCodec(output, quality, hw);
+                .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS);
+        if (burnIn == null) {
+            output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
+            addVideoCodec(output, quality, hw, copy ? null : hw.scaleFilter(quality.getScale()));
+        } else {
+            log.info("Burning subtitle stream {} into {} of {}: a full encode for this one subtitle",
+                    burnIn.source().streamId(), quality.getLabel(), inputPath);
+            addBurnInVideo(output, quality, hw, burnIn, inputPath, cacheDir, recipe);
+        }
         if (fmp4) {
             output.addArguments("-tag:v", fmp4Head(inputPath, fmp4Tag).tag());
         }
 
-        UrlInput input = buildInput(inputPath);
+        UrlInput input = burnIn == null ? buildInput(inputPath) : buildSoftwareInput(inputPath);
         // By default the mpegts muxer writes video PES packets with length 0
         // (unbounded); the final PES of every segment then has no terminator, and a
         // client reading segments back to back flags it as a corrupt packet on each
@@ -981,16 +1017,55 @@ public class HlsTranscodeService {
                 cacheDir, segmentPrefix, work, recipe, start, background);
     }
 
-    private static void addVideoCodec(UrlOutput output, VideoQuality quality, HardwareAccel hw) {
+    private static String videoLabel(VideoQuality quality, boolean fmp4, BurnInRequest burnIn) {
+        if (burnIn != null) {
+            return BurnIn.label(quality, burnIn.source().streamId());
+        }
+        return fmp4 ? HlsPlaylistBuilder.FMP4_LABEL : quality.getLabel();
+    }
+
+    /**
+     * The video of a burned-in pass. The subtitle is drawn on the picture as it is in the file
+     * and scaled down with it, on frames in system memory whatever the hardware backend is.
+     * Text goes through libass in the plain filter chain; pictures are a second input of the
+     * graph, taken from the source the pass reads anyway.
+     */
+    @SuppressWarnings("java:S107") // one pass, described once
+    private void addBurnInVideo(UrlOutput output, VideoQuality quality, HardwareAccel hw, BurnInRequest burnIn,
+                                String inputPath, Path cacheDir, SeekRecipe recipe) {
+        String scale = hw.softwareScaleFilter(quality.getScale());
+        if (burnIn.source().bitmap()) {
+            output.addArguments("-filter_complex", BurnIn.bitmapFilterGraph(burnIn.source(), scale))
+                    .addArguments("-map", "[v]")
+                    .addArgument("-an");
+            addVideoCodec(output, quality, hw, null);
+            return;
+        }
+        Path subtitleFile;
+        try {
+            subtitleFile = BurnIn.prepareTextFile(jaffree, inputPath, cacheDir, burnIn.source(), burnIn.externalSrt());
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not prepare subtitle " + burnIn.source().streamId()
+                    + " of " + inputPath + " for burning in", e);
+        }
+        double seekTo = recipe != null && recipe.seeks() ? recipe.seekTo() : Double.NaN;
+        output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
+        addVideoCodec(output, quality, hw, BurnIn.textFilter(subtitleFile, seekTo) + "," + scale);
+    }
+
+    /** @param videoFilter the {@code -vf} chain, or null when the pass brings a filter graph of its own */
+    private static void addVideoCodec(UrlOutput output, VideoQuality quality, HardwareAccel hw, String videoFilter) {
         if (quality == VideoQuality.COPY) {
             output.addArguments("-c:v", "copy");
             return;
         }
         String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
         String preset = hw.preset();
-        output.addArguments("-c:v", codec)
-                .addArguments("-vf", hw.scaleFilter(quality.getScale()))
-                .addArguments("-b:v", quality.getBitrate())
+        output.addArguments("-c:v", codec);
+        if (videoFilter != null) {
+            output.addArguments("-vf", videoFilter);
+        }
+        output.addArguments("-b:v", quality.getBitrate())
                 .addArguments("-maxrate", quality.getMaxRate())
                 .addArguments("-bufsize", quality.getMaxRate());
         if (preset != null) {

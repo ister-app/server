@@ -33,4 +33,22 @@ class JaffreeVersionTest {
 
         assertEquals(-1, jaffree.ffmpegMajorVersion());
     }
+
+    @Test
+    void theFiltersAreReadFromTheListFfmpegPrints() {
+        var filters = Jaffree.parseFilters(java.util.List.of(
+                "Filters:",
+                "  T.. = Timeline support",
+                " .. subtitles         V->V       Render text subtitles onto input video using the libass library.",
+                " TS overlay           VV->V      Overlay a video source on top of the input.",
+                " TSC scale            V->V       Scale the input video size and/or convert the image format.",
+                " .. amovie            |->N       Read audio from a movie source."));
+
+        assertEquals(java.util.Set.of("subtitles", "overlay", "scale", "amovie"), filters);
+    }
+
+    @Test
+    void aMissingBinaryHasNoFilters() {
+        org.junit.jupiter.api.Assertions.assertFalse(new Jaffree().hasFilter("subtitles"));
+    }
 }

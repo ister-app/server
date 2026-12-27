@@ -45,8 +45,18 @@ public class HlsController {
      *                  where the video can be held that way: what Dolby Vision needs, and HEVC on
      *                  the players of Apple. Sound and re-encoded variants stay MPEG-TS
      *                  (default: false)
+     * @param burnSubtitle <b>last resort</b>: the id of a subtitle stream to draw into the picture,
+     *                  for a player that can show neither the WebVTT/SRT renditions nor the bitmap
+     *                  sprite sheets ({@code bsub_…}). The master then holds the re-encoded 720p
+     *                  and 480p variants only and no subtitle renditions; {@code direct},
+     *                  {@code transcode}, {@code convertAudio} and {@code fmp4} are ignored. Costly:
+     *                  a full video encode per subtitle and quality, never the original picture,
+     *                  nothing made ahead, a new encode on every change of subtitle. A player
+     *                  that can draw subtitles itself must not use it. 400 when the stream is no
+     *                  subtitle of this file, 409 when this server's FFmpeg cannot burn it in
      * @param token     stream token for authentication (appended to all URIs in the playlist)
      */
+    @SuppressWarnings("java:S107") // one request parameter per stream setting
     @GetMapping("/hls/{mediaFileId}/master.m3u8")
     public ResponseEntity<String> getMasterPlaylist(
             @PathVariable UUID mediaFileId,
@@ -56,9 +66,10 @@ public class HlsController {
             @RequestParam(defaultValue = "false") boolean copyAudio,
             @RequestParam(defaultValue = "false") boolean convertAudio,
             @RequestParam(defaultValue = "false") boolean fmp4,
+            @RequestParam(required = false) UUID burnSubtitle,
             @RequestParam(required = false) String token) throws IOException {
         String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio,
-                convertAudio, fmp4);
+                convertAudio, fmp4, burnSubtitle);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)

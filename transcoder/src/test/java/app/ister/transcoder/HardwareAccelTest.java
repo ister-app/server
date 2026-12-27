@@ -114,4 +114,20 @@ class HardwareAccelTest {
     void nvdecPresetIsFast() {
         assertEquals("fast", HardwareAccel.NVDEC.preset());
     }
+
+    // ========== frames in system memory (burned-in subtitles) ==========
+
+    @Test
+    void softwareAndVaapiFilterFramesInSystemMemoryAnyway() {
+        assertEquals(HardwareAccel.NONE.scaleFilter("1280:720"), HardwareAccel.NONE.softwareScaleFilter("1280:720"));
+        assertEquals(HardwareAccel.VAAPI.scaleFilter("1280:720"), HardwareAccel.VAAPI.softwareScaleFilter("1280:720"));
+        assertArrayEquals(HardwareAccel.VAAPI.inputArgs("/dev/dri/renderD128"),
+                HardwareAccel.VAAPI.softwareInputArgs("/dev/dri/renderD128"));
+    }
+
+    @Test
+    void nvdecDecodesInSoftwareWhenAFilterNeedsTheFrames() {
+        assertEquals(0, HardwareAccel.NVDEC.softwareInputArgs("ignored").length);
+        assertEquals("scale=1280:720,format=nv12", HardwareAccel.NVDEC.softwareScaleFilter("1280:720"));
+    }
 }
