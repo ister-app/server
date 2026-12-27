@@ -87,6 +87,23 @@ See [Search](06-search-typesense.md) for the enable/reindex procedure.
 | `app.ister.transcoder.hls.idle-stop-seconds` | `HLS_IDLE_STOP_SECONDS` | `30` | a transcode stops this long after its viewer closed the player; `0` = never |
 | `app.ister.transcoder.hls.pause-stop-seconds` | `HLS_PAUSE_STOP_SECONDS` | `600` | a viewer paused for this long no longer keeps a transcode running; `0` = a pause never stops it |
 
+### Burned-in subtitles
+
+A player that cannot show subtitles itself can ask the server to draw one into the video
+(`burnSubtitle` on the HLS master playlist). There is **no setting** for it: it is available
+wherever the server transcodes, and it costs nothing until a player asks. When one does, it is
+the heaviest thing a viewer can make the server do — a full video encode for that one subtitle,
+on the CPU, holding a transcode slot for as long as they watch, and at 720p at most. Ister's own
+players never use it; expect it only from third-party or very limited clients. On the activity
+screen such a transcode is recognisable by `burn` in its quality (`video_720p-burn-…`), and the
+log has one `Burning subtitle stream …` line per started pass.
+
+Text subtitles need an FFmpeg built with libass and at least one font on the system; the
+official images have both (fontconfig and Noto Sans). A subtitle in a script that font lacks
+(Chinese, Japanese, Korean, …) is drawn as empty boxes unless the file carries its own fonts,
+as ASS subtitles often do: add a font package to your own image, or mount fonts into
+`/usr/share/fonts`, if you need those.
+
 ### Advanced transcoding
 
 Rarely touched — the defaults suit most setups. These have no dedicated short env var (use relaxed

@@ -31,6 +31,23 @@ The Spring Actuator runs on a separate management port, **8081** (`management.se
 proxied through the free iTunes Search API (`ItunesSearchService`, api module; base URL is a
 property like every external endpoint).
 
+## Subtitles: what a client should use
+
+A client shows subtitles **itself** whenever it can, in this order:
+
+1. text subtitles from the `SUBTITLES` renditions of the HLS master playlist (WebVTT), or the
+   side-loaded `sub_{streamId}.srt`;
+2. bitmap subtitles (PGS/VobSub) from `bsub_{streamId}.json` and its sprite sheets, drawn in an
+   overlay of the client's own;
+3. only when neither is possible: `burnSubtitle=<streamId>` on `master.m3u8`, which has the
+   server draw the subtitle into a re-encoded video.
+
+The third is a last resort and deliberately unattractive: a full video encode per subtitle and
+quality, 720p at most, nothing prepared ahead, a new encode on every change of subtitle. See
+[chapter 4](04-transcoding.md#burned-in-subtitles-last-resort) for what it costs and how it
+works; `getServerInfo { burnInTextSubtitles burnInBitmapSubtitles }` says whether the server
+can do it at all.
+
 ## GraphQL
 
 The schema lives at `api/src/main/resources/graphql/schema.graphqls`; the GraphQL IDE (GraphiQL) is

@@ -366,7 +366,8 @@ een serverside crop ooit iets zou toevoegen.
 ## Bitmap-ondertitels
 
 Ondertitels van blu-ray (PGS) en dvd (VobSub) zijn plaatjes, geen tekst. Ze worden nooit
-ingebrand en nooit ge-OCR'd: de server geeft de plaatjes zelf aan de player, die ze in een
+ge-OCR'd, en alleen ingebrand voor een player die daar als laatste redmiddel om vraagt
+([hieronder](#ingebrande-ondertitels-laatste-redmiddel)): de server geeft de plaatjes zelf aan de player, die ze in een
 overlay boven de video tekent. Een ondertitel wisselen of wijzigen raakt dus nooit een
 getranscodeerd segment, en de kijker ziet precies wat er op de disc stond.
 
@@ -398,7 +399,80 @@ Cue-tijden zijn **ruw**: ze liggen op dezelfde bij nul beginnende tijdlijn als d
 de player, omdat de pakketkopie net als de transcode-passes naar de start van de container
 herbaseert. De `SUBTITLE_OFFSET_MS`-verschuiving van de WebVTT/SRT-renditions compenseert een
 detail van de MPEG-TS-muxer en geldt hier niet. Voor `dvb_subtitle` bestaat geen parser; die
-wordt niet geserveerd.
+wordt zo niet geserveerd.
+
+## Ingebrande ondertitels (laatste redmiddel)
+
+**Een client hoort dit niet te gebruiken.** Een ondertitel hoort in de player thuis: tekst als
+WebVTT/SRT, plaatjes als de sprite-sheets hierboven. Inbranden bestaat alleen voor een player
+die geen van beide kan — een televisie die een kale HLS-URL afspeelt, een cast-doel, een app
+van derden — en het is de duurste manier waarop de server een ondertitel kan tonen:
+
+- de video wordt **volledig ge-encodeerd, één keer per ondertitel en per kwaliteit**; er wordt
+  niets gedeeld met de gewone renditions of met een andere ondertitel van dezelfde film;
+- de gekopieerde video kan niet meedoen (een stream copy wordt nooit gefilterd), dus de kijker
+  krijgt **hooguit 720p of 480p H.264** — nooit het originele beeld, 4K, HDR of Dolby Vision;
+- een andere ondertitel kiezen, of hem uitzetten, **start een nieuwe encode** en een nieuwe
+  afspeelsessie;
+- **er wordt niets vooruit gemaakt**: pre-transcoding en play-queue-prefetch maken nooit een
+  ingebrande rendition, dus elke start wacht op de encoder;
+- elke kijker houdt zo een van de vier pass-threads en een bestandsslot bezet zolang hij kijkt,
+  op de CPU, ook op een server met hardware-decoding.
+
+De volgorde die een client hoort te proberen: (1) de `SUBTITLES`-renditions van de
+masterplaylist of de zelf geladen `sub_{id}.srt`, (2) `bsub_{streamId}.json` + sprite-sheets in
+een eigen overlay, (3) pas dan `burnSubtitle`.
+
+Een client vraagt het met `GET /hls/{mediaFileId}/master.m3u8?burnSubtitle=<id van de
+ondertitelstream>`. Die master bevat alleen de ge-encodeerde varianten (`direct`, `transcode`,
+`convertAudio` en `fmp4` worden genegeerd, `copyAudio` blijft gelden), geen `SUBTITLES`-groep,
+en de tag `#EXT-X-ISTER-BURN-IN:<streamId>`. 400 als de stream geen ondertitel van dat bestand
+is, 409 als de FFmpeg van de server hem niet kan tekenen.
+`getServerInfo { burnInTextSubtitles burnInBitmapSubtitles }` vertelt het een client vooraf. Er
+is geen schakelaar: inbranden komt mee met de ge-encodeerde varianten, voor zover de
+FFmpeg-build reikt (tekst vraagt het `subtitles`-filter, dus libass, plus een font — beide
+images bevatten fontconfig en Noto Sans; plaatjes vragen alleen `overlay`).
+
+Een ingebrande rendition is een gewone ge-encodeerde rendition onder een eigen label,
+`720p-burn-<streamId>` (`BurnIn`): `stream_video_720p-burn-<id>.m3u8`,
+`seg_video_720p-burn-<id>_NNNNN.ts`, pass-key `<mediaFileId>_video_720p-burn-<id>`. In het label
+zit geen underscore, omdat segmentnamen daarop gesplitst worden. Grid, werkmap, range-passes,
+`ViewerDemand`, uploads naar een andere node en de tmp-opruiming behandelen hem daardoor als
+elke andere rendition, en hij speelt naast de gewone audio-renditions. Een node van vóór deze
+wijziging kent het label niet en dead-lettert het pass-verzoek: upgrade helpers tegelijk met
+de owner.
+
+Wat de pass doet verschilt per soort (`HlsTranscodeService.addBurnInVideo`):
+
+- **Tekst** (SRT, ASS/SSA, mov_text, een externe `.srt`) wordt door libass in de filterketen
+  gerenderd, op de resolutie van de bron, en daarna mee verkleind. De ondertitelstream wordt
+  eerst uit de bron gekopieerd naar `burn_{streamId}.mkv` in de tmp-dir — één keer, niets
+  gedecodeerd, **met de fonts die het bestand meedraagt**, zodat ASS-opmaak, posities en
+  lettertypen behouden blijven. (De bron zelf aan het filter geven zou elke pass de hele film
+  laten lezen vóór zijn eerste beeld.) Een externe SRT wordt gekopieerd naar
+  `burn_{streamId}.srt`: in zijn eigen pad kan van alles staan waar een filtergraph over
+  struikelt. Een SRT die uit een ingebedde ASS/SSA-stream is *geëxtraheerd* staat voor die
+  stream (`BurnIn.resolve`): de player kent alleen de SRT, de ingebedde stream heeft de opmaak.
+  De eerste start van zo'n rendition duurt zo lang als het bestand één keer lezen.
+- **Plaatjes** (PGS, VobSub, DVB) zijn een tweede invoer van een filtergraph: de
+  ondertitelstream van de bron die de pass toch al leest wordt over de video gelegd
+  (`overlay`), zijn canvas op de breedte van de video gebracht en gecentreerd. Er wordt niets
+  geëxtraheerd.
+
+Beide werken op frames in het systeemgeheugen: VAAPI houdt zijn `format=nv12,hwupload` aan het
+eind van de keten, NVDEC decodeert voor deze passes in software
+(`HardwareAccel.softwareInputArgs` / `softwareScaleFilter`).
+
+**Passes die halverwege beginnen** laten het recept van `SeekRecipe` ongemoeid. Met `-ss` komen
+de beelden bij het filter aan met de klok op nul terwijl de ondertitel vanaf het begin van de
+film telt, dus voor tekst is de keten
+`setpts=PTS+round(seek/TB),subtitles=…,setpts=PTS-round(seek/TB)`: een heel aantal ticks vooruit
+en weer terug, elk beeld vertrekt met de timestamp waarmee het binnenkwam. Bij plaatjes gaat
+één ding verloren: een ondertitel die **al in beeld stond** waar de pass begint kent hij niet,
+en die ontbreekt tot de volgende verschijnt — hetzelfde als in elke player na een seek, maar
+hier blijft het in dat segment staan voor wie het daarna bekijkt. `HlsBurnInFfmpegTest` bewijst
+dit alles op de echte FFmpeg (ondertitel op het juiste moment in beeld, dezelfde pakkettijden
+als de pass vanaf nul); wijzig deze filters nooit zonder die test.
 
 ## Retentie
 

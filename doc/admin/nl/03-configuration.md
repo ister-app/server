@@ -88,6 +88,24 @@ Zie [Zoeken](06-search-typesense.md) voor de procedure om in te schakelen en te 
 | `app.ister.transcoder.hls.idle-stop-seconds` | `HLS_IDLE_STOP_SECONDS` | `30` | een transcode stopt zo lang nadat de kijker de player sloot; `0` = nooit |
 | `app.ister.transcoder.hls.pause-stop-seconds` | `HLS_PAUSE_STOP_SECONDS` | `600` | een kijker die zo lang op pauze staat houdt een transcode niet meer aan de gang; `0` = een pauze stopt hem nooit |
 
+### Ingebrande ondertitels
+
+Een player die zelf geen ondertitels kan tonen kan de server vragen er een in de video te
+tekenen (`burnSubtitle` op de HLS-masterplaylist). Er is **geen instelling** voor: het is
+beschikbaar waar de server transcodeert, en het kost niets zolang geen player erom vraagt. Doet
+een player dat wel, dan is het het zwaarste wat een kijker de server kan laten doen — een
+volledige video-encode voor die ene ondertitel, op de CPU, die een transcode-slot bezet houdt
+zolang hij kijkt, en op hooguit 720p. De eigen players van Ister gebruiken het nooit; verwacht
+het alleen van clients van derden of heel beperkte clients. Op het activiteitenscherm is zo'n
+transcode te herkennen aan `burn` in de kwaliteit (`video_720p-burn-…`), en in de log staat één
+regel `Burning subtitle stream …` per gestarte pass.
+
+Tekstondertitels vragen een FFmpeg die met libass gebouwd is en minstens één font op het
+systeem; de officiële images hebben beide (fontconfig en Noto Sans). Een ondertitel in een
+schrift dat dat font mist (Chinees, Japans, Koreaans, …) wordt als lege blokjes getekend, tenzij
+het bestand zijn eigen fonts meedraagt, zoals ASS-ondertitels vaak doen: voeg een fontpakket toe
+aan je eigen image, of mount fonts in `/usr/share/fonts`, als je die nodig hebt.
+
 ### Geavanceerde transcoding
 
 Zelden aan te raken — de standaardwaarden passen bij de meeste opstellingen. Deze hebben geen eigen

@@ -31,6 +31,24 @@ De Spring Actuator draait op een aparte management-poort, **8081** (`management.
 podcastdirectory wordt geproxied via de gratis iTunes Search API (`ItunesSearchService`,
 api-module; de base-URL is een property, zoals elk extern endpoint).
 
+## Ondertitels: wat een client hoort te gebruiken
+
+Een client toont ondertitels **zelf** wanneer hij dat kan, in deze volgorde:
+
+1. tekstondertitels uit de `SUBTITLES`-renditions van de HLS-masterplaylist (WebVTT), of de
+   zelf geladen `sub_{streamId}.srt`;
+2. bitmap-ondertitels (PGS/VobSub) uit `bsub_{streamId}.json` en de bijbehorende sprite-sheets,
+   getekend in een eigen overlay van de client;
+3. alleen als geen van beide kan: `burnSubtitle=<streamId>` op `master.m3u8`, waarmee de server
+   de ondertitel in een ge-encodeerde video tekent.
+
+Het derde is een laatste redmiddel en met opzet onaantrekkelijk: een volledige video-encode per
+ondertitel en kwaliteit, hooguit 720p, niets vooruit klaargezet, een nieuwe encode bij elke
+wissel van ondertitel. Zie
+[hoofdstuk 4](04-transcoding.md#ingebrande-ondertitels-laatste-redmiddel) voor wat het kost en
+hoe het werkt; `getServerInfo { burnInTextSubtitles burnInBitmapSubtitles }` zegt of de server
+het überhaupt kan.
+
 ## GraphQL
 
 Het schema staat in `api/src/main/resources/graphql/schema.graphqls`; de GraphQL-IDE (GraphiQL)

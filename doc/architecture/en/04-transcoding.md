@@ -337,8 +337,9 @@ and shows the bars — the only place a server-side crop would ever add value.
 
 ## Bitmap subtitles
 
-Blu-ray (PGS) and DVD (VobSub) subtitles are pictures, not text. They are never burned in and
-never OCR'd: the server hands the pictures themselves to the player, which draws them in an
+Blu-ray (PGS) and DVD (VobSub) subtitles are pictures, not text. They are never OCR'd, and
+burned in only for a player that asks for that as its last resort
+([below](#burned-in-subtitles-last-resort)): the server hands the pictures themselves to the player, which draws them in an
 overlay above the video. Switching or changing a subtitle therefore never touches a transcoded
 segment, and what the viewer sees is exactly what the disc shipped.
 
@@ -368,7 +369,75 @@ no database row, no cache-directory file.
 Cue times are **raw**: they sit on the same zero-based timeline as the player's position, since
 the packet copy rebases to the container start just like the transcode passes do. The
 `SUBTITLE_OFFSET_MS` shift of the WebVTT/SRT renditions compensates an MPEG-TS muxer detail and
-does not apply here. `dvb_subtitle` has no parser and is not served.
+does not apply here. `dvb_subtitle` has no parser and is not served this way.
+
+## Burned-in subtitles (last resort)
+
+**A client should not use this.** A subtitle belongs in the player: text as WebVTT/SRT, pictures
+as the sprite sheets above. Burning in exists only for a player that can do neither — a
+television that plays a bare HLS URL, a cast target, a third-party app — and it is the most
+expensive way to show a subtitle the server has:
+
+- the video is **encoded in full, once per subtitle and per quality**; nothing is shared with
+  the ordinary renditions or with another subtitle of the same film;
+- the copied video cannot take part (a stream copy is never filtered), so the viewer gets
+  **720p or 480p H.264 at most** — never the original picture, 4K, HDR or Dolby Vision;
+- picking another subtitle, or switching it off, **starts a new encode** and a new playback;
+- **nothing is made ahead of time**: pre-transcoding and play-queue prefetch never produce a
+  burned-in rendition, so every start waits for the encoder;
+- every such viewer holds one of the four pass threads and a file slot for as long as they
+  watch, on the CPU even on a server with hardware decoding.
+
+The order a client should try: (1) the `SUBTITLES` renditions of the master playlist or the
+side-loaded `sub_{id}.srt`, (2) `bsub_{streamId}.json` + sprite sheets in an overlay of its own,
+(3) only then `burnSubtitle`.
+
+A client asks with `GET /hls/{mediaFileId}/master.m3u8?burnSubtitle=<subtitle stream id>`. That
+master holds the re-encoded variants only (`direct`, `transcode`, `convertAudio` and `fmp4` are
+ignored, `copyAudio` still applies), no `SUBTITLES` group, and the tag
+`#EXT-X-ISTER-BURN-IN:<streamId>`. 400 when the stream is not a subtitle of that file, 409 when
+the server's FFmpeg cannot draw it. `getServerInfo { burnInTextSubtitles burnInBitmapSubtitles }`
+tells a client beforehand. There is no switch: burning in comes with the re-encoded variants,
+as far as the FFmpeg build goes (text needs the `subtitles` filter, i.e. libass, plus a font —
+both images ship fontconfig and Noto Sans; pictures need only `overlay`).
+
+A burned-in rendition is an ordinary re-encoded rendition under a label of its own,
+`720p-burn-<streamId>` (`BurnIn`): `stream_video_720p-burn-<id>.m3u8`,
+`seg_video_720p-burn-<id>_NNNNN.ts`, pass key `<mediaFileId>_video_720p-burn-<id>`. The label
+holds no underscore, because segment names are split on those. Grid, work directory, range
+passes, `ViewerDemand`, uploads to another node and the tmp cleanup therefore treat it like any
+other rendition, and it plays beside the ordinary audio renditions. A node that predates this
+does not know the label and dead-letters the pass request: upgrade helpers with the owner.
+
+What the pass does differs per kind (`HlsTranscodeService.addBurnInVideo`):
+
+- **Text** (SRT, ASS/SSA, mov_text, an external `.srt`) is rendered by libass in the filter
+  chain, at the resolution of the source and then scaled down with it. The subtitle stream is
+  first copied out of the source into `burn_{streamId}.mkv` in the tmp dir — once, nothing
+  decoded, **with the fonts the file carries**, so ASS styling, positions and typefaces
+  survive. (Handing the source itself to the filter would make every pass read the whole film
+  before its first picture.) An external SRT is copied to `burn_{streamId}.srt`: its own path
+  may hold anything a filter graph trips over. An SRT that was *extracted* from an embedded
+  ASS/SSA stream stands for that stream (`BurnIn.resolve`): the player only knows the SRT,
+  the embedded stream has the styling. The first start of such a rendition takes as long as
+  reading the file once.
+- **Pictures** (PGS, VobSub, DVB) are a second input of a filter graph: the subtitle stream of
+  the source the pass reads anyway is overlaid on the video (`overlay`), its canvas brought to
+  the width of the video and centred. Nothing is extracted.
+
+Both run on frames in system memory: VAAPI keeps its `format=nv12,hwupload` at the end of the
+chain, NVDEC decodes in software for these passes (`HardwareAccel.softwareInputArgs` /
+`softwareScaleFilter`).
+
+**Passes that begin halfway** keep the recipe of `SeekRecipe` untouched. With `-ss` the pictures
+reach the filter with the clock at zero while the subtitle counts from the start of the film,
+so for text the chain is `setpts=PTS+round(seek/TB),subtitles=…,setpts=PTS-round(seek/TB)`: a
+whole number of ticks forward and back, every picture leaves with the timestamp it came in
+with. For pictures one thing is lost: a subtitle that was **already on screen** where the pass
+begins is not known to it and is missing until the next one appears — the same as in any player
+after a seek, but here it stays in that segment for whoever watches it next.
+`HlsBurnInFfmpegTest` proves all of this on the real FFmpeg (subtitle in the picture at the
+right time, same packet times as the pass from zero); never change these filters without it.
 
 ## Retention
 
