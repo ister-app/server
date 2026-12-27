@@ -63,7 +63,10 @@ Dus: `pg_dump` op een schema, en doe geen moeite om de caches te back-uppen.
   bewaard in de berichtheaders. Houd de diepte in de gaten (RabbitMQ-management-UI op 15672, of
   Prometheus); een groeiende dead-letter-queue is het vroegste teken dat scannen of het ophalen
   van metadata faalt. Wat erin zit, en hoe je een selectie opnieuw afspeelt of weggooit, staat
-  in [Diagnose](13-diagnostics.md).
+  in [Diagnose](13-diagnostics.md). Een herstart van de database vult hem niet: handlers
+  wachten tot tweeënhalve minuut tot de database terug is voordat ze als mislukt tellen. Een
+  podcastaflevering waarvan de uitgever het bestand heeft weggehaald (404 of 410) wordt alleen
+  gelogd, dat is geen mislukt event.
 - **Live activiteit** — de GraphQL-subscription `serverActivity` (zichtbaar op de
   activiteitenpagina van de client) toont waar elke node op dit moment mee bezig is, **inclusief
   de queue-dieptes** (`queueStats`) — voor een routinematige "loopt de achterstand leeg?"-check

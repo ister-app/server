@@ -11,7 +11,8 @@ public interface Handle<T extends MessageData> {
         loggerForInterface.debug("Received message for queue: {} and data: {}", handles(), t);
         if (t.getEventType().equals(handles())) {
             try {
-                handle(t);
+                // A database that is restarting is waited for here, see HandlerPatience.
+                HandlerPatience.run(() -> handle(t));
             } catch (RuntimeException | Error e) {
                 // Log every failed attempt, not just the final one: the retry layer only surfaces
                 // the last attempt's exception to the dead-letter recoverer, and that one can hide

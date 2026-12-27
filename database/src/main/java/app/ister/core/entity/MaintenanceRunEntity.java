@@ -29,6 +29,11 @@ public class MaintenanceRunEntity {
     public static final String CACHE_CLEANUP = "CACHE_CLEANUP";
     /** A library directory checked for rows whose file is gone. */
     public static final String MISSING_FILES = "MISSING_FILES";
+    /**
+     * A scheduled job that ended in an exception; {@code directoryName} holds the job
+     * ({@code Class.method}) instead of a directory.
+     */
+    public static final String SCHEDULED_TASK = "SCHEDULED_TASK";
 
     @Id
     @Column(nullable = false)

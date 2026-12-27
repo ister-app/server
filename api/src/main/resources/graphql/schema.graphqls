@@ -51,7 +51,8 @@ type Query {
     consistencyReport(check: ConsistencyCheck!, libraryId: ID, limit: Int): ConsistencyReport!
     """
     Admin only. What the last run of each maintenance job made of each directory: the daily cache
-    cleanup (also in dry-run) and the missing-files check.
+    cleanup (also in dry-run) and the missing-files check, plus every scheduled job whose last
+    run failed.
     """
     maintenanceRuns: [MaintenanceRun!]!
     """
@@ -809,7 +810,7 @@ type ConsistencyItem {
 
 "The outcome of the last run of a maintenance job for one directory."
 type MaintenanceRun {
-    "CACHE_CLEANUP (files in a cache directory that no row references) or MISSING_FILES (rows of a library directory whose file is gone)."
+    "CACHE_CLEANUP (files in a cache directory that no row references), MISSING_FILES (rows of a library directory whose file is gone) or SCHEDULED_TASK (a scheduled job that ended in an exception; directoryName then holds the job as Class.method)."
     job: String!
     directoryName: String!
     "The node that ran it."

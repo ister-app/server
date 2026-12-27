@@ -104,6 +104,10 @@ public class RabbitReliabilityConfig {
         RepublishMessageRecoverer republish = new RepublishMessageRecoverer(rabbitTemplate, "", DEAD_LETTER_QUEUE);
         return (message, cause) -> {
             String queue = String.valueOf(message.getMessageProperties().getConsumerQueue());
+            if (isRepeatedAnyway(message)) {
+                log.warn("Dropping a failed periodic event from queue {}; its scheduler sends the next one", queue, cause);
+                return;
+            }
             // The x-exception-* headers preserve the cause on the dead-lettered message, but log
             // it here too: without this the actual failure is invisible in the application logs
             // (RepublishMessageRecoverer only logs a WARN without the stack trace).
@@ -120,6 +124,18 @@ public class RabbitReliabilityConfig {
             message.getMessageProperties().setHeader(DeadLetterService.DEAD_LETTERED_AT, Instant.now().toString());
             republish.recover(message, cause);
         };
+    }
+
+    /**
+     * Events a scheduler publishes again within minutes whatever became of the last one. A failed
+     * one in the dead-letter queue is of no use to anybody: replaying it does what the next tick
+     * does anyway.
+     */
+    private static final List<String> PERIODIC_EVENTS = List.of("PreTranscodeRecentlyWatchedData");
+
+    static boolean isRepeatedAnyway(org.springframework.amqp.core.Message message) {
+        Object typeId = message.getMessageProperties().getHeader("__TypeId__");
+        return typeId != null && PERIODIC_EVENTS.stream().anyMatch(name -> typeId.toString().endsWith("." + name));
     }
 
     /** Live visibility on the status exchange; must never prevent dead-lettering. */

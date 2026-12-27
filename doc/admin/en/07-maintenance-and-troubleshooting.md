@@ -59,7 +59,10 @@ So: `pg_dump` on a schedule, and don't bother backing up the caches.
   RabbitMQ queue **`app.ister.server.dead-letter`** with the exception preserved in the message
   headers. Watch its depth (RabbitMQ management UI on 15672, or Prometheus); a growing
   dead-letter queue is the earliest sign that scanning or metadata fetching is failing. What is
-  in it, and how to replay or drop a selection, is in [Diagnostics](13-diagnostics.md).
+  in it, and how to replay or drop a selection, is in [Diagnostics](13-diagnostics.md). A
+  database restart does not fill it: handlers wait up to two and a half minutes for the database
+  to come back before they count as failed. A podcast episode whose file the publisher removed
+  (404 or 410) is only logged, it is not a failed event.
 - **Live activity** — the `serverActivity` GraphQL subscription (surfaced in the client's
   activity page) shows what each node is busy with right now, **including per-queue depths**
   (`queueStats`) — for routine "is the backlog draining?" checks you don't need the RabbitMQ UI.

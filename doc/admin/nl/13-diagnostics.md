@@ -229,6 +229,12 @@ zodat je niet in het log van de node die hem draaide hoeft te zoeken:
 | `CACHE_CLEANUP` | Bestanden in de cache-directory waar geen rij naar verwijst. Met `dryRun: true` zijn ze alleen geteld; `bytes` is wat het verwijderen vrijmaakt. | Bestanden waarnaar verwezen wordt, of die te jong zijn om te beoordelen. |
 | `MISSING_FILES` | Rijen (mediabestanden, afbeeldingen, ondertitels en andere bestanden) van een library-directory waarvan het bestand niet meer op de opslag staat. | Rijen waarvan het bestand er is. |
 
+| `SCHEDULED_TASK` | Niets: deze rij zegt dat een geplande job met een exception eindigde. `directoryName` bevat de job (`Class.method`) en `error` de fout met de onderliggende oorzaak. De eerste run die weer slaagt wist de fout. | Niets. |
+
+Een `SCHEDULED_TASK`-rij met een `error` is een job die op die node zijn werk niet doet: een
+opschoning, een verversing of een controle die stilletjes is gestopt. Kijk er na elke upgrade
+even naar.
+
 `examples` noemt tot vijftig van de betrokken paden. Zo beoordeel je de cache-opschoning voordat
 je de dry-run uitzet ([Onderhoud](07-maintenance-and-troubleshooting.md)): kijk na een nacht
 naar `affected`, `bytes` en de voorbeelden.

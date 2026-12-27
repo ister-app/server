@@ -224,6 +224,11 @@ that you do not have to search the log of the node that ran it:
 | `CACHE_CLEANUP` | Files in the cache directory that no row references. With `dryRun: true` they were only counted; `bytes` is what removing them frees. | Files that are referenced, or too young to judge. |
 | `MISSING_FILES` | Rows (media files, images, subtitles and other files) of a library directory whose file is no longer on the storage. | Rows whose file is there. |
 
+| `SCHEDULED_TASK` | Nothing: this row says that a scheduled job ended in an exception. `directoryName` holds the job (`Class.method`) and `error` the failure with its root cause. The first run that succeeds again clears the error. | Nothing. |
+
+A `SCHEDULED_TASK` row with an `error` is a job that does not do its work on that node: a
+cleanup, a refresh or a check that silently stopped. It is worth a look after every upgrade.
+
 `examples` names up to fifty of the affected paths. This is the way to judge the cache cleanup
 before you switch off its dry-run ([Maintenance](07-maintenance-and-troubleshooting.md)): look
 at `affected`, `bytes` and the examples after a night.

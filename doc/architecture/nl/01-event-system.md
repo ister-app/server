@@ -47,7 +47,15 @@ de **`app.ister.server.dead-letter`**-queue, met de exceptie bewaard in de messa
 verplichte kolom die leeg blijft, een antwoord dat de client niet kan parsen, een bericht met het
 verkeerde eventtype) slaan de retries over en gaan meteen naar de dead-letter-queue
 (`RabbitReliabilityConfig.isRetryable`); unique-key-races tussen parallelle handlers worden wél
-herhaald, de tweede poging vindt de rij. De recoverer stempelt het bericht ook met een id en een
+herhaald, de tweede poging vindt de rij. Twee soorten mislukkingen bereiken de queue helemaal
+niet. Een handler die faalt omdat de **database onbereikbaar** is (er kon geen connectie geopend
+worden, of de gebruikte viel weg) wordt binnen dezelfde poging opnieuw gedraaid na 10, 20, 30, 40
+en 50 seconden (`HandlerPatience`, aangeroepen vanuit `Handle.listener`): een herstart of
+failover van de database duurt langer dan de zes seconden van de retries, en met het event is
+niets mis. Alleen op de database wordt gewacht; een onbereikbare metadata-provider of
+zoekserver kan uren wegblijven en zou zijn queue ophouden. En een mislukt **periodiek** event
+(`PRE_TRANSCODE_RECENTLY_WATCHED`) wordt met een waarschuwing weggegooid, omdat de scheduler
+binnen enkele minuten het volgende stuurt. De recoverer stempelt het bericht ook met een id en een
 tijdstip (`x-ister-dead-letter-id`, `x-ister-dead-lettered-at`). `DeadLetterService` is de
 admin-kant: `deadLetters` toont de queue door de berichten zonder ack op te halen en ze met
 requeue te weigeren (er wordt niets geconsumeerd), `replayDeadLetters(filter)` stuurt alles of

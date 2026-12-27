@@ -80,6 +80,12 @@ class HlsWaitConnectionIntegrationTest {
     private MediaFileStreamRepository mediaFileStreamRepository;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private app.ister.transcoder.KeyframeGridStore keyframeGridStore;
+    @Autowired
+    private io.micrometer.observation.ObservationRegistry observationRegistry;
+    @Autowired
+    private app.ister.core.service.MaintenanceRunService maintenanceRunService;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -110,6 +116,52 @@ class HlsWaitConnectionIntegrationTest {
         assertTrue(samples.contains(0),
                 "the waiting HLS request kept a database connection checked out; samples: " + samples);
         pending.get();
+    }
+
+    /**
+     * Starting passes happens in a read-only transaction, and the keyframe scan a pass start
+     * triggers is stored from inside it. On PostgreSQL an INSERT there fails; before the store
+     * had a transaction of its own that left the caller's transaction rollback-only, so the
+     * TRANSCODE_REQUESTED handler failed after a nine-minute scan and nothing was stored.
+     */
+    @Test
+    void aGridStoredFromInsideAReadOnlyTransactionIsKeptAndLeavesThatTransactionAlone() {
+        UUID mediaFileId = analyzedMediaFileWhoseSourceIsMissing();
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        var timing = new app.ister.transcoder.FfprobeService.VideoTiming(List.of(0.0, 2.0, 4.0), 4.0, 6.0);
+
+        // Committing must not throw UnexpectedRollbackException.
+        readOnly.executeWithoutResult(_ -> keyframeGridStore.save(mediaFileId, 1L, timing));
+
+        assertTrue(readOnly.execute(_ -> keyframeGridStore.load(mediaFileId, 1L)).isPresent(),
+                "the grid was not stored");
+    }
+
+    /**
+     * A scheduled job that throws is only a stack trace in one node's log, unless the handler
+     * that records it is really part of the registry Spring runs scheduled methods under.
+     */
+    @Test
+    void aScheduledJobThatFailsShowsUpInTheMaintenanceRuns() throws Exception {
+        var context = new org.springframework.scheduling.support.ScheduledTaskObservationContext(
+                this, HlsWaitConnectionIntegrationTest.class.getDeclaredMethod("analyzedMediaFileWhoseSourceIsMissing"));
+        var observation = io.micrometer.observation.Observation.createNotStarted(
+                "tasks.scheduled.execution", () -> context, observationRegistry);
+
+        try {
+            observation.observe(() -> {
+                throw new IllegalStateException("the job went wrong");
+            });
+        } catch (IllegalStateException _) {
+            // what the scheduler's error handler would log
+        }
+
+        var run = maintenanceRunService.runs().stream()
+                .filter(r -> "SCHEDULED_TASK".equals(r.getJob())
+                        && "HlsWaitConnectionIntegrationTest.analyzedMediaFileWhoseSourceIsMissing".equals(r.getDirectoryName()))
+                .findFirst().orElseThrow(() -> new AssertionError("the failed job was not recorded"));
+        assertTrue(run.getError().contains("the job went wrong"));
     }
 
     private UUID analyzedMediaFileWhoseSourceIsMissing() {

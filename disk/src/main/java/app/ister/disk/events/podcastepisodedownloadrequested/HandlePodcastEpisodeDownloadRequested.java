@@ -100,7 +100,15 @@ public class HandlePodcastEpisodeDownloadRequested implements Handle<PodcastEpis
         long size;
         try {
             Path downloaded = Files.createTempFile(Path.of(tmpDir), "podcast-", "." + extensionFor(episode));
-            download(episode, downloaded);
+            try {
+                download(episode, downloaded);
+            } catch (EnclosureGoneException e) {
+                // The publisher took the file away. No retry or replay brings it back, so this is
+                // not a failed event: the episode simply stays without a download.
+                Files.deleteIfExists(downloaded);
+                log.warn("Podcast episode {} cannot be downloaded: {}", episode.getId(), e.getMessage());
+                return;
+            }
             size = Files.size(downloaded);
             storedPath = cacheStore.write(relativeKey, downloaded, null);
         } catch (IOException e) {
@@ -121,6 +129,13 @@ public class HandlePodcastEpisodeDownloadRequested implements Handle<PodcastEpis
                 .directoryEntityUUID(cacheDir.getId())
                 .path(storedPath)
                 .build(), cacheDir.getName());
+    }
+
+    /** The publisher answers that the file does not exist (any more). */
+    private static final class EnclosureGoneException extends RuntimeException {
+        EnclosureGoneException(String message) {
+            super(message);
+        }
     }
 
     private void download(PodcastEpisodeEntity episode, Path target) {
@@ -145,6 +160,10 @@ public class HandlePodcastEpisodeDownloadRequested implements Handle<PodcastEpis
             if (response.statusCode() != 200 || contentType.toLowerCase(Locale.ROOT).startsWith("text/html")) {
                 try (InputStream body = response.body()) {
                     body.transferTo(OutputStreamDiscard.INSTANCE);
+                }
+                if (response.statusCode() == 404 || response.statusCode() == 410) {
+                    throw new EnclosureGoneException("the enclosure " + episode.getEnclosureUrl()
+                            + " is gone (status " + response.statusCode() + ")");
                 }
                 throw new EventHandlingException("Enclosure download failed for " + episode.getEnclosureUrl()
                         + ": status=" + response.statusCode() + " contentType=" + contentType, null);

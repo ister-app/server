@@ -86,4 +86,16 @@ class RabbitReliabilityConfigTest {
 
         verify(rabbitTemplate).send(anyString(), anyString(), any(Message.class));
     }
+
+    /** The scheduler sends the next one within minutes; a replay would do nothing else. */
+    @Test
+    void aFailedPeriodicEventIsDroppedInsteadOfDeadLettered() {
+        MessageProperties properties = new MessageProperties();
+        properties.setConsumerQueue("app.ister.server.PreTranscodeRecentlyWatched.disk");
+        properties.setHeader("__TypeId__", "app.ister.core.eventdata.PreTranscodeRecentlyWatchedData");
+
+        recoverer.recover(new Message(new byte[0], properties), new RuntimeException("boom"));
+
+        verify(rabbitTemplate, org.mockito.Mockito.never()).send(anyString(), anyString(), any(Message.class));
+    }
 }

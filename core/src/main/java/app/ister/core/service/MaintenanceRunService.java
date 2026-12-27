@@ -37,7 +37,8 @@ public class MaintenanceRunService {
     }
 
     /**
-     * @param job      {@link MaintenanceRunEntity#CACHE_CLEANUP} or {@link MaintenanceRunEntity#MISSING_FILES}
+     * @param job      {@link MaintenanceRunEntity#CACHE_CLEANUP}, {@link MaintenanceRunEntity#MISSING_FILES}
+     *                 or {@link MaintenanceRunEntity#SCHEDULED_TASK}
      * @param affected what the job is about: zombie files, rows without a file
      * @param examples some of the affected paths; the first {@link #MAX_EXAMPLES} are kept
      * @param error    why the run failed, or null

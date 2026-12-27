@@ -90,6 +90,10 @@ class HandlePodcastEpisodeDownloadRequestedTest {
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
+        httpServer.createContext("/gone.mp3", exchange ->
+                respond(exchange, 404, "text/plain; charset=utf-8", "Not Found".getBytes(StandardCharsets.UTF_8)));
+        httpServer.createContext("/unavailable.mp3", exchange ->
+                respond(exchange, 503, "text/plain", "busy".getBytes(StandardCharsets.UTF_8)));
         httpServer.createContext("/error.mp3", exchange ->
                 respond(exchange, 200, "text/html", "<html>blocked</html>".getBytes(StandardCharsets.UTF_8)));
         // A 7-hop tracking chain: longer than the JDK HttpClient's own 5-redirect limit.
@@ -227,6 +231,25 @@ class HandlePodcastEpisodeDownloadRequestedTest {
 
         assertThrows(EventHandlingException.class, () -> subject.handle(event));
         verify(mediaFileRepository, never()).save(any());
+    }
+
+    /** No retry or replay brings a removed file back: such an event must not be dead-lettered. */
+    @Test
+    void anEnclosureThatIsGoneEndsTheEventWithoutAFailure() {
+        episode.setEnclosureUrl(baseUrl + "/gone.mp3");
+
+        subject.handle(event());
+
+        verify(mediaFileRepository, never()).save(any());
+        verify(messageSender, never()).sendAudioFileFound(any(), any());
+    }
+
+    @Test
+    void aServerThatIsBusyStillFailsTheEventSoItIsRetried() {
+        episode.setEnclosureUrl(baseUrl + "/unavailable.mp3");
+        var event = event();
+
+        assertThrows(EventHandlingException.class, () -> subject.handle(event));
     }
 
     @Test

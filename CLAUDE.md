@@ -100,6 +100,22 @@ All significant work is done asynchronously through RabbitMQ message queues. The
 1. Trigger (API call, startup, scan request) → `MessageSender.send()` → RabbitMQ queue
 2. `Handle<T>` implementation in `disk/`, `worker/`, or `transcoder/` receives message → processes → may send further events
 
+**Failure handling** (`RabbitReliabilityConfig`, `HandlerPatience`): 3 attempts in ~6 s, then the
+dead-letter queue. A handler failing on an unreachable database is first re-run in place for up
+to 2.5 minutes (database only, never an external service); a failed periodic event
+(`PRE_TRANSCODE_RECENTLY_WATCHED`) is dropped; a failure no retry or replay can cure (a podcast
+enclosure that answers 404) must be handled in the handler, not dead-lettered. A failed
+`@Scheduled` method is recorded in `maintenance_run` (`ScheduledFailureRecorder`, job
+`SCHEDULED_TASK`).
+
+**Two transaction rules that prod taught the hard way** (2026-12-27): (1) never write inside a
+read-only transaction, not even with the exception swallowed — PostgreSQL refuses the statement
+and Spring marks the outer transaction rollback-only, so the caller fails at commit; a helper
+that may be called from one (a cache store, a job claim) runs in its own `REQUIRES_NEW`
+transaction or is called outside it. (2) No ffprobe/ffmpeg inside a transaction: a packet scan of
+a large film takes minutes and holds a Hikari connection all that time (`HlsService` reads the
+keyframe grid before it opens the transaction a pass is started in).
+
 **Two enums, do not confuse them:**
 - `EventType` (in `database/.../enums/EventType.java`) is the logical message type. `Handle.handles()` returns an `EventType`, and `listener()` rejects a message whose `eventType` doesn't match. This is the source of truth for "what kinds of events exist" (35 values).
 - `MessageQueue` (in `core/.../MessageQueue.java`) holds the queue **base names** (`app.ister.server.<event>`). `MessageSender` maps an event to its queue.
@@ -147,7 +163,8 @@ parsers and `(directory, path)` uniqueness are unchanged. Rules:
   `DirectoryRepository.tryLockDirectoryScan` (advisory lock).
 - `MediaFileInputResolver.remoteNode(mf)`: the owner of a LOCAL directory, or any attached node of an
   S3 directory this node has no connection for; an attached node reads S3 files through its own
-  `/mediaFile/{id}/download` over `app.ister.server.self-url` (loopback), or presigned URLs with
+  `/mediaFile/{id}/download` over `app.ister.server.self-url` (loopback; its default includes
+  `server.servlet.context-path`, without which every ffprobe of an S3 file is a 404), or presigned URLs with
   `app.ister.s3.ffmpeg-direct`. `FileController` proxies S3 objects with `Range`; the body must be
   an `InputStreamResource` with the 206 set by us (Spring's own range handling skips the stream).
 - Shared HLS tmp (`app.ister.server.tmp-s3-connection`, `TmpStoreProvider`/`S3TmpStore`): encoding
