@@ -16,6 +16,8 @@ RUN dnf install -y \
     java-25-openjdk-headless \
     mkvtoolnix \
     ffmpeg \
+    fontconfig \
+    google-noto-sans-vf-fonts \
     vips-tools \
     vips-heif \
     libheif-freeworld \
