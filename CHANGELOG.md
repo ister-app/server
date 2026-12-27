@@ -1,5 +1,44 @@
 # Changelog
 
+## server v6.7.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.7.0` |
+| `ghcr.io/ister-app/migrations` | `6.7.0` |
+
+### Features
+
+- feat(transcoder): take the cut grid from a Matroska file's Cues, and keep copies out of the encode queue ([`717e5d1c`](https://github.com/ister-app/server/commit/717e5d1c))
+- feat(transcoder): name what a variant really holds, and give the copied video in fragmented MP4 ([`0f6104f1`](https://github.com/ister-app/server/commit/0f6104f1))
+- feat(disk): store what a video stream is made of, HDR and Dolby Vision included ([`c2c4f1ce`](https://github.com/ister-app/server/commit/c2c4f1ce))
+
+### Fixes
+
+- fix(transcoder): give the last interval of the cue check an end, and ask for packets only ([`7af908ef`](https://github.com/ister-app/server/commit/7af908ef))
+- fix(transcoder): take a rendition for only opened when its first two segments were asked for ([`6a6500a0`](https://github.com/ister-app/server/commit/6a6500a0))
+- fix(disk): keep artist and author artwork after a forced metadata refresh ([`b1d75078`](https://github.com/ister-app/server/commit/b1d75078))
+- fix: list only artists with albums in a music library ([`370a7e85`](https://github.com/ister-app/server/commit/370a7e85))
+
+### Dependency updates
+
+- fix(deps): update aws sdk to 2.61.7 ([`74a9f498`](https://github.com/ister-app/server/commit/74a9f498))
+
+### Other
+
+- refactor: clear the last SonarCloud findings on the cue check and the queue depths ([`6d056323`](https://github.com/ister-app/server/commit/6d056323))
+- ci: count what the transcoder tests on the image's FFmpeg cover ([`d664d415`](https://github.com/ister-app/server/commit/d664d415))
+- test: cover the codec names, the cue reader and the photo place lookup ([`b523d536`](https://github.com/ister-app/server/commit/b523d536))
+- refactor: clear the SonarCloud findings on the diagnostics and the transcoder ([`207555e5`](https://github.com/ister-app/server/commit/207555e5))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.7.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.6.0...v6.7.0
+
 ## server v6.6.0
 
 | Image | Tag |
