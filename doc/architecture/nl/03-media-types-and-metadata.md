@@ -259,7 +259,7 @@ per taal van TMDB (`posterPath`/`backdropPath`), de release-group-hoes van Music
 Wikipedia-portret, een `folder.jpg` naast de bestanden, of — als een film of aflevering niets anders
 heeft — een frame dat ffmpeg uit het midden van de video pakt (`HandleMediaFileFound`). Clients
 kiezen zelf tussen die rijen (eerst een lokaal bestand, dan de laagste id;
-`ImageUtil.getImageByType` in de player, gespiegeld door `PlayQueueController.artworkOf`). Een
+gespiegeld door `PlayQueueController.artworkOf`). Een
 beheerder kan dat overrulen:
 
 - **`ImageEntity.selected`** markeert dé afbeelding voor item en type (hoogstens één per

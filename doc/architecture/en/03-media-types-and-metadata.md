@@ -257,8 +257,8 @@ Scans and providers decide an item's artwork automatically: one `COVER` and one 
 language from TMDB (`posterPath`/`backdropPath`), the MusicBrainz release-group cover, a Wikipedia
 portrait, a `folder.jpg` next to the files, or — when a movie or episode has nothing else — a frame
 ffmpeg grabs from the middle of the video (`HandleMediaFileFound`). Clients pick among those rows
-themselves (a local file first, then the lowest id; `ImageUtil.getImageByType` in the player,
-mirrored by `PlayQueueController.artworkOf`). An admin can overrule that:
+themselves (a local file first, then the lowest id; mirrored by
+`PlayQueueController.artworkOf`). An admin can overrule that:
 
 - **`ImageEntity.selected`** marks the one image to show for its item and type (at most one per
   item+type). Clients and the server-side pickers try a selected image first. The flag lives on the

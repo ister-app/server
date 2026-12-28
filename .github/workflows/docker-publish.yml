@@ -2,7 +2,7 @@ name: Docker
 
 # Development images for main: they carry the `main` tag plus the project's snapshot
 # version as a lowercase tag (e.g. `1.1.1-snapshot` — docker/metadata-action rejects
-# uppercase), so downstream e2e (the player repo) can pin a server version by name.
+# uppercase), so downstream e2e (the chart and Girens repos) can pin a server version by name.
 # Releases are cut by release.yml, which builds and tags its own images — hence no
 # `release:` trigger here, or the two would race to push the same tags.
 on:
@@ -84,7 +84,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # Besides the mutable branch tag, tag with the project version (1.2.3-SNAPSHOT),
-          # so downstream e2e (the player repo) can pin a server version by name.
+          # so downstream e2e (the chart and Girens repos) can pin a server version by name.
           tags: |
             type=ref,event=branch
             type=ref,event=pr

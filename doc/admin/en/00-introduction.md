@@ -5,8 +5,8 @@ description: Introduction to Ister, a self-hosted media server for movies, shows
 # Introduction
 
 Ister is a self-hosted media server in the spirit of Plex and Jellyfin. You point it at your media
-on disk, it scans and enriches everything with metadata, and the [Ister player apps](https://github.com/ister-app/player)
-stream from it. This documentation set is for the person **running** the server — installing it,
+on disk, it scans and enriches everything with metadata, and [Girens](https://ister.app/girens), the application for
+phone, television, desktop and browser, streams from it. This documentation set is for the person **running** the server — installing it,
 configuring it, and keeping it healthy. If you want to know how it works inside, the
 [architecture documentation](../../architecture/en/00-overview.md) covers that.
 

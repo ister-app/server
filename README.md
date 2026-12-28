@@ -162,8 +162,7 @@ DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock ./gradlew test
 Beyond the module tests, the [chart repo](https://github.com/ister-app/chart) runs a full
 end-to-end suite against a kind deployment of this server: scanning every library type,
 metadata enrichment against mocked external sources, HLS streaming with a real transcode,
-epub serving, search and watch status — plus the player repo's Flutter integration tests on
-top of the same deployment. See the chart README under "CI".
+epub serving, search and watch status. See the chart README under "CI".
 
 ## Create a test video
 

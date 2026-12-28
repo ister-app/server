@@ -114,9 +114,9 @@ curl -s http://localhost:8080/graphql \
 `"totalElements":1` with your test show in `content` means the whole pipeline — scanner,
 RabbitMQ, database, auth — works.
 
-## 6. Watch it in the player
+## 6. Watch it in Girens
 
-Install an [Ister player app](https://github.com/ister-app/player), point it at
+Install [Girens](https://ister.app/girens), the application for Ister, point it at
 `http://localhost:8080`, and sign in as `ister` / `ister` through the bundled Keycloak.
 Playback transcodes on the fly to HLS; the first segments of a stream take a few seconds.
 

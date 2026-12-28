@@ -5,8 +5,8 @@ description: Kennismaking met Ister, een zelfgehoste mediaserver voor films, ser
 # Inleiding
 
 Ister is een zelfgehoste mediaserver in de geest van Plex en Jellyfin. Je wijst hem naar je media
-op schijf, hij scant en verrijkt alles met metadata, en de [Ister-playerapps](https://github.com/ister-app/player)
-streamen ervan. Deze documentatie is voor degene die de server **draait** — installeren,
+op schijf, hij scant en verrijkt alles met metadata, en [Girens](https://ister.app/nl/girens), de applicatie voor
+telefoon, televisie, desktop en browser, streamt ervan. Deze documentatie is voor degene die de server **draait** — installeren,
 configureren en gezond houden. Wil je weten hoe hij vanbinnen werkt, dan is er de
 [architectuurdocumentatie](../../architecture/nl/00-overview.md).
 
