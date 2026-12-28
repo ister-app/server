@@ -1,5 +1,37 @@
 # Changelog
 
+## server v6.8.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.8.0` |
+| `ghcr.io/ister-app/migrations` | `6.8.0` |
+
+### Features
+
+- feat(transcoder): burn a subtitle into the re-encoded video as a last resort ([`1cca5610`](https://github.com/ister-app/server/commit/1cca5610))
+- feat(core): keep outages and final failures out of the dead-letter queue, record failed scheduled jobs ([`314adddd`](https://github.com/ister-app/server/commit/314adddd))
+
+### Fixes
+
+- fix(core): include the servlet context path in the default self-url ([`d51606bc`](https://github.com/ister-app/server/commit/d51606bc))
+- fix(transcoder): wait for FFmpeg to be gone before a pass's work directory is removed ([`69440a48`](https://github.com/ister-app/server/commit/69440a48))
+- fix(transcoder): store the keyframe grid in its own transaction, scan before the pass transaction ([`41b30fc0`](https://github.com/ister-app/server/commit/41b30fc0))
+- fix(disk): claim the missing-files check outside its read-only transaction ([`e8f97467`](https://github.com/ister-app/server/commit/e8f97467))
+
+### Other
+
+- docs: burned-in subtitles, and why a client should not use them ([`22d96be7`](https://github.com/ister-app/server/commit/22d96be7))
+- build: ship fontconfig and a font for burned-in text subtitles ([`0b4b128a`](https://github.com/ister-app/server/commit/0b4b128a))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.8.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.7.0...v6.8.0
+
 ## server v6.7.0
 
 | Image | Tag |
