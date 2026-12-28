@@ -88,6 +88,25 @@ public class BlurHashChunkProcessor {
         return new Chunk(processed, done.getLast().getId(), exhausted);
     }
 
+    /**
+     * Hashes one image, the one {@code HandleImageFound} just saved. A row that is gone again, or
+     * that a sweep already hashed in the meantime, is left alone.
+     */
+    @Transactional
+    public void processOne(UUID imageId) {
+        Optional<ImageEntity> found = imageRepository.findById(imageId);
+        if (found.isEmpty() || found.get().getBlurHash() != null) {
+            return;
+        }
+        ImageEntity image = found.get();
+        Optional<DirectoryEntity> directory = directoryRepository.findById(image.getDirectoryEntityId());
+        if (directory.isEmpty()) {
+            return;
+        }
+        applyBlurHash(directory.get(), image);
+        imageRepository.save(image);
+    }
+
     private List<ImageEntity> fetch(UUID directoryEntityId, UUID afterId, Limit limit) {
         return Optional.ofNullable(afterId)
                 .map(cursor -> imageRepository.findByDirectoryEntityIdAndBlurHashIsNullAndIdGreaterThanOrderById(

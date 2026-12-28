@@ -122,6 +122,31 @@ class BlurHashChunkProcessorTest {
         verify(imageRepository).saveAll(List.of(readable, unreadable));
     }
 
+    @Test
+    void processOneHashesTheNamedImage(@TempDir Path tempDir) throws IOException {
+        ImageEntity image = imageAt(tempDir.resolve("cover.png"));
+        when(imageRepository.findById(image.getId())).thenReturn(java.util.Optional.of(image));
+
+        subject.processOne(image.getId());
+
+        assertNotNull(image.getBlurHash());
+        verify(imageRepository).save(image);
+    }
+
+    @Test
+    void processOneLeavesAnImageThatAlreadyHasAHashOrIsGone() {
+        UUID gone = UUID.randomUUID();
+        ImageEntity hashed = ImageEntity.builder().id(UUID.randomUUID()).blurHash("LEHV6nWB2yk8").build();
+        when(imageRepository.findById(gone)).thenReturn(java.util.Optional.empty());
+        when(imageRepository.findById(hashed.getId())).thenReturn(java.util.Optional.of(hashed));
+
+        subject.processOne(gone);
+        subject.processOne(hashed.getId());
+
+        assertEquals("LEHV6nWB2yk8", hashed.getBlurHash());
+        verify(imageRepository, never()).save(any());
+    }
+
     private static ImageEntity imageAt(Path path) throws IOException {
         ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", path.toFile());
         return ImageEntity.builder().id(UUID.randomUUID()).path(path.toString()).build();

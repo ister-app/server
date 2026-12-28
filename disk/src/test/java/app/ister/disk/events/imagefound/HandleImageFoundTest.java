@@ -42,6 +42,9 @@ class HandleImageFoundTest {
     private app.ister.core.storage.FileAccess fileAccess = new app.ister.core.storage.FileAccess(
             mock(app.ister.core.storage.ObjectStoreRegistry.class));
 
+    @Mock
+    private app.ister.core.service.MessageSender messageSender;
+
     @InjectMocks
     private HandleImageFound subject;
 
@@ -90,6 +93,33 @@ class HandleImageFoundTest {
         subject.handle(data);
 
         verify(imageRepository).save(any(ImageEntity.class));
+        ArgumentCaptor<app.ister.core.eventdata.UpdateImagesRequestedData> request =
+                ArgumentCaptor.forClass(app.ister.core.eventdata.UpdateImagesRequestedData.class);
+        verify(messageSender).sendUpdateImagesRequested(request.capture(), org.mockito.ArgumentMatchers.eq("local"));
+        assertEquals(EventType.UPDATE_IMAGES_REQUESTED, request.getValue().getEventType());
+        assertEquals("local", request.getValue().getDirectoryName());
+    }
+
+    @Test
+    void handleAsksForTheBlurHashOfAnExistingImageThatHasNone() throws IOException {
+        Path imageFile = tempDir.resolve("test.png");
+        ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", imageFile.toFile());
+        UUID directoryId = UUID.randomUUID();
+        UUID existingId = UUID.randomUUID();
+        when(imageRepository.findByDirectoryEntityIdAndPath(directoryId, imageFile.toString()))
+                .thenReturn(Optional.of(ImageEntity.builder().id(existingId).build()));
+
+        subject.handle(ImageFoundData.builder()
+                .eventType(EventType.IMAGE_FOUND)
+                .path(imageFile.toString())
+                .directoryEntityId(directoryId)
+                .imageType(ImageType.COVER)
+                .build());
+
+        ArgumentCaptor<app.ister.core.eventdata.UpdateImagesRequestedData> request =
+                ArgumentCaptor.forClass(app.ister.core.eventdata.UpdateImagesRequestedData.class);
+        verify(messageSender).sendUpdateImagesRequested(request.capture(), any());
+        assertEquals(existingId, request.getValue().getImageId());
     }
 
     @Test
@@ -100,7 +130,7 @@ class HandleImageFoundTest {
 
         UUID directoryId = UUID.randomUUID();
         UUID existingId = UUID.randomUUID();
-        ImageEntity existing = ImageEntity.builder().id(existingId).build();
+        ImageEntity existing = ImageEntity.builder().id(existingId).blurHash("LEHV6nWB2yk8").build();
         ImageFoundData data = ImageFoundData.builder()
                 .eventType(EventType.IMAGE_FOUND)
                 .path(imageFile.toString())
@@ -114,6 +144,7 @@ class HandleImageFoundTest {
         subject.handle(data);
 
         verify(imageRepository).save(any(ImageEntity.class));
+        verify(messageSender, never()).sendUpdateImagesRequested(any(), any());
     }
 
     @Test

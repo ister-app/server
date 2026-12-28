@@ -344,9 +344,12 @@ explicitly (deduped by `ImageScanner` on the existing `(directory, path)` row).
 ## The BlurHash sweep
 
 `HandleImageFound` deliberately saves images **without** a BlurHash: encoding one is CPU-expensive
-and made that handler the bottleneck of large scans. The hashes are filled afterwards by the
-`UPDATE_IMAGES_REQUESTED` sweep, per directory — **including the cache directory**, which holds the
-downloaded artwork and therefore the vast majority of images.
+and made that handler the bottleneck of large scans. Instead it publishes, after its commit, an
+`UPDATE_IMAGES_REQUESTED` message that names that one image (`imageId`) for every row it saves
+without a hash, so a new image gets its BlurHash within moments on a queue of its own. A message
+without `imageId` is the sweep, which `refreshMetadata(MISSING)` starts per directory —
+**including the cache directory**, which holds the downloaded artwork and therefore the vast
+majority of images — and which picks up whatever was missed.
 
 Each message processes at most `app.ister.server.blur-hash.chunk-size` images, then publishes a
 successor message carrying a keyset cursor (`afterId`). One sweep over a whole library in a single

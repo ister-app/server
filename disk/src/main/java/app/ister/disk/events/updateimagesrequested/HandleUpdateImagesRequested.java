@@ -13,7 +13,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Fills in missing blur-hashes for one directory, one chunk per message.
+ * Fills in missing blur-hashes: for the one image a message names (what {@code HandleImageFound}
+ * asks for each new image), or else for one directory, one chunk per message.
  *
  * <p>When a chunk comes back full there is more work, so a successor message is published carrying a
  * cursor past the chunk just handled. An empty (or short) chunk ends the chain. Not annotated
@@ -45,6 +46,10 @@ public class HandleUpdateImagesRequested implements Handle<UpdateImagesRequested
     public void handle(UpdateImagesRequestedData data) {
         ActivityContext.subject(data.getDirectoryName());
         ActivityContext.directory(data.getDirectoryName(), null);
+        if (data.getImageId() != null) {
+            chunkProcessor.processOne(data.getImageId());
+            return;
+        }
         BlurHashChunkProcessor.Chunk chunk =
                 chunkProcessor.process(data.getDirectoryEntityId(), data.getAfterId(), chunkSize);
 

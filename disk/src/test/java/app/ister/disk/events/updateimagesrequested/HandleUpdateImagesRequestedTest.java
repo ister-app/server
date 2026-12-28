@@ -127,6 +127,23 @@ class HandleUpdateImagesRequestedTest {
         assertEquals(lastId, successor.getValue().getAfterId());
     }
 
+    /** A message that names an image hashes that one and starts no sweep. */
+    @Test
+    void messageForOneImageHashesOnlyThatImage() {
+        UUID imageId = UUID.fromString("66666666-6666-6666-6666-666666666666");
+
+        subject.handle(UpdateImagesRequestedData.builder()
+                .eventType(EventType.UPDATE_IMAGES_REQUESTED)
+                .directoryEntityId(DIRECTORY_ID)
+                .directoryName(DIRECTORY_NAME)
+                .imageId(imageId)
+                .build());
+
+        verify(chunkProcessor).processOne(imageId);
+        verify(chunkProcessor, never()).process(any(), any(), anyInt());
+        verify(messageSender, never()).sendUpdateImagesRequested(any(), any());
+    }
+
     private static UpdateImagesRequestedData request(UUID afterId) {
         return UpdateImagesRequestedData.builder()
                 .eventType(EventType.UPDATE_IMAGES_REQUESTED)

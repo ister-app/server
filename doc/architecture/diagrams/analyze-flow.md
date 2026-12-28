@@ -58,7 +58,7 @@ flowchart TD
     CS --> CS1["HandleComicSeriesFound\n📦 worker"]
     CS1 -->|"Wikipedia thumbnail\nwhen no local artwork"| IMG6["IMAGE_FOUND\n.{dirName}"]
 
-    IMG1 & IMG2 & IMG3 & IMG4 & IMG5 & IMG6 --> FIN["HandleImageFound\n📦 disk\nsave row, no BlurHash"]
+    IMG1 & IMG2 & IMG3 & IMG4 & IMG5 & IMG6 --> FIN["HandleImageFound\n📦 disk\nsave row, request its BlurHash\n(UPDATE_IMAGES_REQUESTED with imageId)"]
     NFO1 & NFO2 --> FIN2["HandleNfoFileFound\n📦 disk\nparse XML + save"]
 ```
 

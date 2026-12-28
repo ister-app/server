@@ -17,8 +17,14 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import app.ister.core.eventdata.UpdateImagesRequestedData;
+import app.ister.core.service.MessageSender;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import java.io.IOException;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Transactional
@@ -26,8 +32,11 @@ public class HandleImageFound implements Handle<ImageFoundData> {
     private final ImageRepository imageRepository;
     private final DirectoryRepository directoryRepository;
     private final FileAccess fileAccess;
+    private final MessageSender messageSender;
 
-    public HandleImageFound(ImageRepository imageRepository, DirectoryRepository directoryRepository, FileAccess fileAccess) {
+    public HandleImageFound(ImageRepository imageRepository, DirectoryRepository directoryRepository,
+                            FileAccess fileAccess, MessageSender messageSender) {
+        this.messageSender = messageSender;
         this.imageRepository = imageRepository;
         this.directoryRepository = directoryRepository;
         this.fileAccess = fileAccess;
@@ -59,8 +68,9 @@ public class HandleImageFound implements Handle<ImageFoundData> {
             // The blur-hash is intentionally NOT computed here. Computing it (native AWT ImageIO +
             // BlurHash.encode per image) is CPU-heavy and made this handler the throughput bottleneck
             // for large batches (a full re-analyze queues tens of thousands of images). Just create
-            // the row fast; the UPDATE_IMAGES_REQUESTED sweep fills in blur-hashes afterwards. An
-            // existing blur-hash is left untouched.
+            // the row fast and ask for the hash of this one image on the UPDATE_IMAGES_REQUESTED
+            // queue, where it does not hold up the images behind it. An existing blur-hash is left
+            // untouched.
             ImageEntity imageEntity;
             if (oldImageEntity.isPresent()) {
                 imageEntity = oldImageEntity.get();
@@ -97,8 +107,31 @@ public class HandleImageFound implements Handle<ImageFoundData> {
                         .build();
             }
             imageRepository.save(imageEntity);
+            if (imageEntity.getBlurHash() == null) {
+                requestBlurHashAfterCommit(imageEntity.getId(), directory);
+            }
         } catch (IOException e) {
             throw new EventHandlingException("Failed to process image at " + messageData.getPath(), e);
+        }
+    }
+
+    /** After commit: the consumer looks the row up by id, and must not be there before it is. */
+    private void requestBlurHashAfterCommit(UUID imageId, DirectoryEntity directory) {
+        UpdateImagesRequestedData request = UpdateImagesRequestedData.builder()
+                .eventType(EventType.UPDATE_IMAGES_REQUESTED)
+                .directoryEntityId(directory.getId())
+                .directoryName(directory.getName())
+                .imageId(imageId)
+                .build();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    messageSender.sendUpdateImagesRequested(request, directory.getName());
+                }
+            });
+        } else {
+            messageSender.sendUpdateImagesRequested(request, directory.getName());
         }
     }
 }

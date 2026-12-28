@@ -366,9 +366,12 @@ op de bestaande `(directory, path)`-rij).
 ## De BlurHash-sweep
 
 `HandleImageFound` slaat afbeeldingen bewust **zonder** BlurHash op: die coderen is CPU-duur en
-maakte die handler de bottleneck bij grote scans. De hashes worden achteraf gevuld door de
-`UPDATE_IMAGES_REQUESTED`-sweep, per directory — de **cache-directory inbegrepen**, want daar staat
-de gedownloade artwork en dus de overgrote meerderheid van de afbeeldingen.
+maakte die handler de bottleneck bij grote scans. In plaats daarvan publiceert hij, na zijn commit,
+voor elke rij die hij zonder hash opslaat een `UPDATE_IMAGES_REQUESTED`-bericht dat die ene
+afbeelding noemt (`imageId`), zodat een nieuwe afbeelding binnen enkele ogenblikken haar BlurHash
+krijgt, op een eigen queue. Een bericht zonder `imageId` is de sweep, die `refreshMetadata(MISSING)`
+per directory start — de **cache-directory inbegrepen**, want daar staat de gedownloade artwork en
+dus de overgrote meerderheid van de afbeeldingen — en die oppakt wat gemist is.
 
 Elk bericht verwerkt hoogstens `app.ister.server.blur-hash.chunk-size` afbeeldingen en publiceert
 daarna een opvolgerbericht met een keyset-cursor (`afterId`). Eén sweep over een hele library in één
