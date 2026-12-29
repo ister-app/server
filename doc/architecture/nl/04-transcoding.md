@@ -118,12 +118,36 @@ gecodeerd. Een speler die het bestand niet kan decoderen slaat de copy-variant o
 waar hij hem voorheen probeerde en faalde: tot master-generatie 4 heette elke variant
 `avc1.640028,mp4a.40.2`.
 
-Drie beperkingen zijn bewust. Alleen de eerste audiostream wordt genoemd: een bestand heeft vaak
+Drie beperkingen zijn bewust. Er wordt één audiostream genoemd, de eerste of die met `defaultAudio` gevraagd is: een bestand heeft vaak
 een lossless track naast een track die elk apparaat afspeelt, en een speler laat een variant in
 zijn geheel vallen bij de eerste codec die hij niet kent. Een codec zonder afgesproken naam laat
 `CODECS` weg, zodat de speler het uit de stream opmaakt. En een bestand dat is geanalyseerd
 voordat het formaat werd opgeslagen noemt zijn codec met het gebruikelijke profiel, zonder bereik
 en beeldfrequentie, tot de scan die heeft gelezen.
+
+### Geluid voor een televisie en haar receiver
+
+De browser van een televisie speelt Dolby-geluid en geeft het door aan de receiver, maar speelt
+geen DTS en geen TrueHD, en de speler in de pagina (hls.js) leest uit MPEG-TS alleen AAC, MP3 en
+AC-3. Drie parameters van `master.m3u8` zijn voor zo'n speler:
+
+- **`convertAudio=true&convertAudioTo=ac3`**: de copy-variant verwijst naar de groep `audio-ac3`,
+  waarin alleen wordt omgezet wat moet. AAC-, MP3- en AC-3-tracks blijven zoals ze zijn
+  (`stream_audio_<n>_copy`), elke andere wordt Dolby Digital op 640 kbit/s (`stream_audio_<n>_ac3`)
+  met de kanalen die ze heeft: stereo blijft stereo, 7.1 wordt 5.1. Een server van voor deze
+  wijziging negeert `convertAudioTo` en antwoordt met `audio-192k`; daaraan ziet een speler het
+  verschil. De opnieuw gecodeerde varianten houden AAC.
+- **`fmp4Audio=true`**: Dolby Digital Plus (met de Atmos erin) dat ongewijzigd wordt doorgegeven komt
+  in gefragmenteerde MP4, de enige vorm waarin hls.js het leest: `stream_audio_<n>_fmp4.m3u8`, met
+  `seg_audio_<n>_fmp4_init.mp4` als `EXT-X-MAP`. Ander geluid blijft MPEG-TS. Net als bij de video
+  hieronder krijgt alleen een bestand dat halverwege te betreden is deze vorm. Samen met
+  `convertAudioTo=ac3` wordt de track niet omgezet.
+- **`defaultAudio=<stream-id>`**: de track die `DEFAULT=YES` is, en het geluid dat `CODECS` noemt.
+  Een id waar het bestand geen audiostream voor heeft wordt genegeerd; dan is de eerste track de
+  standaard.
+
+Een AC-3-pass mag net als een AAC-pass halverwege beginnen, op het eigen raster van de encoder van
+1536 samples (`SeekRecipe.ac3Encode`).
 
 ### De gekopieerde video in gefragmenteerde MP4
 

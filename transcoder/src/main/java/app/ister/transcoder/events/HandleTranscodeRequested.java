@@ -6,6 +6,7 @@ import app.ister.core.Handle;
 import app.ister.core.enums.EventType;
 import app.ister.core.eventdata.TranscodeRequestedData;
 import app.ister.transcoder.HlsService;
+import app.ister.transcoder.MasterRequest;
 import app.ister.transcoder.MediaFileSubjects;
 import app.ister.transcoder.PassFilter;
 import app.ister.transcoder.HlsTranscodeService;
@@ -43,11 +44,8 @@ public class HandleTranscodeRequested implements Handle<TranscodeRequestedData> 
         log.debug("Handling TRANSCODE_REQUESTED for mediaFileId={}", data.getMediaFileId());
         mediaFileSubjects.describe(data.getMediaFileId()).ifPresent(ActivityContext::report);
         try {
-            boolean playlistsReady = hlsService.generateAllPlaylists(data.getMediaFileId(), data.getDirect(),
-                    data.getTranscode(), data.getSubtitleFormat(),
-                    data.getRequestingNodeUrl(), Boolean.TRUE.equals(data.getCopyAudio()),
-                    Boolean.TRUE.equals(data.getConvertAudio()), Boolean.TRUE.equals(data.getFmp4()),
-                    data.getBurnSubtitleStreamId());
+            boolean playlistsReady = hlsService.generateAllPlaylists(data.getMediaFileId(),
+                    MasterRequest.of(data), data.getRequestingNodeUrl());
             if (data.getKeepUntilEpochMillis() != null) {
                 transcodeService.extendKeepUntil(data.getMediaFileId(), data.getKeepUntilEpochMillis());
             }

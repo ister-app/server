@@ -733,6 +733,117 @@ class HlsPlaylistBuilderTest {
         assertEquals(StreamRole.videoCopy(), HlsPlaylistBuilder.roleOf("stream_video_fmp4.m3u8"));
     }
 
+    // ========== sound for a television ==========
+
+    private static MediaFileStreamEntity track(int index, String codec) {
+        return MediaFileStreamEntity.builder()
+                .id(UUID.randomUUID())
+                .streamIndex(index)
+                .codecType(StreamCodecType.AUDIO)
+                .codecName(codec)
+                .width(0).height(0)
+                .language("eng")
+                .title(codec)
+                .path("")
+                .build();
+    }
+
+    private static MasterRequest.MasterRequestBuilder asItIs() {
+        return MasterRequest.builder().direct(true).transcode(false).subtitleFormat(SubtitleFormat.SRT);
+    }
+
+    private static String renditionOf(String master, String playlist) {
+        return master.lines().filter(l -> l.startsWith("#EXT-X-MEDIA") && l.contains("URI=\"" + playlist + "\""))
+                .findFirst().orElseThrow(() -> new AssertionError(playlist + " not in\n" + master));
+    }
+
+    private MediaFileEntity disc() {
+        return mediaFile(video("hevc", "Main 10", 153, "yuv420p10le", "smpte2084"),
+                track(1, "truehd"), track(2, "ac3"), track(3, "eac3"), track(4, "dts"), track(5, "aac"));
+    }
+
+    @Test
+    void soundConvertedToAc3IsOnlyWhatATelevisionDoesNotRead() {
+        String master = builder.buildMasterPlaylist(disc(), asItIs().convertAudio(true).convertToAc3(true).build());
+
+        for (String playlist : List.of("stream_audio_1_ac3.m3u8", "stream_audio_2_copy.m3u8", "stream_audio_3_ac3.m3u8",
+                "stream_audio_4_ac3.m3u8", "stream_audio_5_copy.m3u8")) {
+            assertTrue(renditionOf(master, playlist).contains("GROUP-ID=\"audio-ac3\""), master);
+        }
+        String copy = variantOf(master, "stream_video_copy.m3u8");
+        assertTrue(copy.contains("AUDIO=\"audio-ac3\""), copy);
+        assertTrue(copy.contains("CODECS=\"hvc1.2.4.L153.B0,ac-3\""), copy);
+        // The group tells a player that it was understood, and older ones look for these two.
+        assertFalse(master.contains("audio-copy"), master);
+        assertFalse(master.contains("audio-192k"), master);
+    }
+
+    @Test
+    void convertingToAc3NeedsConvertingAtAll() {
+        assertEquals(builder.buildMasterPlaylist(disc(), asItIs().build()),
+                builder.buildMasterPlaylist(disc(), asItIs().convertToAc3(true).build()));
+    }
+
+    @Test
+    void theReEncodedVariantsKeepTheirAacBesideAc3() {
+        String master = builder.buildMasterPlaylist(disc(),
+                asItIs().transcode(true).convertAudio(true).convertToAc3(true).build());
+
+        assertTrue(variantOf(master, "stream_video_copy.m3u8").contains("AUDIO=\"audio-ac3\""), master);
+        assertTrue(variantOf(master, "stream_video_720p.m3u8").contains("AUDIO=\"audio-192k\""), master);
+        assertEquals(1, master.split("DEFAULT=YES", -1).length - 1, master);
+    }
+
+    @Test
+    void dolbyDigitalPlusComesInFragmentedMp4WhenAskedFor() {
+        String copied = builder.buildMasterPlaylist(disc(), asItIs().fmp4Audio(true).build());
+        renditionOf(copied, "stream_audio_3_fmp4.m3u8");
+        renditionOf(copied, "stream_audio_1_copy.m3u8");
+        renditionOf(copied, "stream_audio_2_copy.m3u8");
+
+        String converted = builder.buildMasterPlaylist(disc(),
+                asItIs().convertAudio(true).convertToAc3(true).fmp4Audio(true).build());
+        renditionOf(converted, "stream_audio_3_fmp4.m3u8");
+        renditionOf(converted, "stream_audio_1_ac3.m3u8");
+    }
+
+    @Test
+    void theTrackAskedForIsTheDefaultAndNamedInTheCodecs() {
+        MediaFileEntity disc = disc();
+        UUID ac3 = disc.getMediaFileStreamEntity().get(2).getId();
+
+        String master = builder.buildMasterPlaylist(disc, asItIs().defaultAudio(ac3).build());
+
+        assertTrue(renditionOf(master, "stream_audio_2_copy.m3u8").contains("DEFAULT=YES"), master);
+        assertEquals(1, master.split("DEFAULT=YES", -1).length - 1, master);
+        assertTrue(variantOf(master, "stream_video_copy.m3u8").contains("CODECS=\"hvc1.2.4.L153.B0,ac-3\""), master);
+        // One that is not there leaves the first.
+        assertEquals(builder.buildMasterPlaylist(disc, asItIs().build()),
+                builder.buildMasterPlaylist(disc, asItIs().defaultAudio(UUID.randomUUID()).build()));
+    }
+
+    @Test
+    void thePlaylistOfSoundInFragmentedMp4NamesItsHeaderAndItsSegments() {
+        String playlist = builder.buildStreamPlaylist("stream_audio_3_fmp4.m3u8", List.of(0.0, 4.0), 9.5);
+
+        assertTrue(playlist.contains("#EXT-X-MAP:URI=\"seg_audio_3_fmp4_init.mp4\""), playlist);
+        assertTrue(playlist.contains("seg_audio_3_fmp4_00001.m4s\n"), playlist);
+        assertFalse(playlist.contains(".ts"), playlist);
+        assertEquals(StreamRole.audio(3), HlsPlaylistBuilder.roleOf("stream_audio_3_fmp4.m3u8"));
+        assertTrue(PassWorkDir.isFmp4Init("seg_audio_3_fmp4_init.mp4"));
+        assertEquals(1, PassWorkDir.indexOf("seg_audio_3_fmp4_00001.m4s", "seg_audio_3_fmp4_"));
+    }
+
+    @Test
+    void everyWayOfAskingHasItsOwnCacheEntry() {
+        UUID track = UUID.randomUUID();
+        // Known to nodes of an earlier version: these names may not change.
+        assertEquals("master_d1_t0_sSRT.m3u8", asItIs().build().cacheFilename());
+        assertEquals("master_d1_t0_sSRT_aconv_fmp4.m3u8", asItIs().convertAudio(true).fmp4(true).build().cacheFilename());
+        assertEquals("master_d1_t0_sSRT_aconv_ac3_afmp4_a-" + track + ".m3u8", asItIs().convertAudio(true)
+                .convertToAc3(true).fmp4Audio(true).defaultAudio(track).build().cacheFilename());
+    }
+
     private MediaFileEntity mediaFile(MediaFileStreamEntity... streams) {
         return MediaFileEntity.builder()
                 .path("/test/video.mkv")

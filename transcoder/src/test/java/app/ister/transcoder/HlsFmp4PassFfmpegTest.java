@@ -147,4 +147,49 @@ class HlsFmp4PassFfmpegTest {
             assertArrayEquals(Files.readAllBytes(fromZero.resolve(name)), Files.readAllBytes(fromHalfway.resolve(name)), name);
         }
     }
+
+    /** The sound of a source in E-AC-3, which a browser reads out of fragmented MP4 only. */
+    private static final String SOUND = "seg_audio_1_fmp4_";
+
+    private List<Double> soundOf(Path dir, String segment, Path init) throws IOException {
+        Path whole = tempDir.resolve("whole-" + segment + ".mp4");
+        try (OutputStream out = Files.newOutputStream(whole)) {
+            Files.copy(init, out);
+            Files.copy(dir.resolve(segment), out);
+        }
+        assertEquals("eac3", FfmpegTestMedia.audioCodec(jaffree, whole));
+        return FfmpegTestMedia.packetTimes(jaffree, whole);
+    }
+
+    @Test
+    void theSoundSitsWhereItDoesInMpegTsWhereverThePassBegan() throws IOException {
+        Path src = FfmpegTestMedia.withSound(jaffree, matroska(), tempDir.resolve("eac3.mkv"), "eac3", "5.1");
+        int count = service.gridFor(src.toString(), StreamRole.audio(1)).segmentCount();
+        Path init = tempDir.resolve("init-audio.mp4");
+        service.generateFmp4AudioInit(src.toString(), init, 1);
+        // With the header beside it, as when a player asked for it, a pass checks its own timing.
+        Files.copy(init, fromZero.resolve(SOUND + "init.mp4"));
+        Files.copy(init, fromHalfway.resolve(SOUND + "init.mp4"));
+
+        service.startAudioPass(src.toString(), fromZero, 1, AudioQuality.COPY, "eac3");
+        service.startAudioPass(src.toString(), fromZero, 1, AudioQuality.COPY_FMP4, "eac3");
+        service.startAudioPass(src.toString(), fromHalfway, 1, AudioQuality.COPY_FMP4, "eac3", false,
+                new PassRange(HALFWAY, Integer.MAX_VALUE));
+
+        for (int i = 0; i < count; i++) {
+            String name = String.format("%s%05d.m4s", SOUND, i);
+            List<Double> ts = FfmpegTestMedia.packetTimes(jaffree, fromZero.resolve(String.format("seg_audio_1_copy_%05d.ts", i)));
+            List<Double> mp4 = soundOf(fromZero, name, init);
+            assertEquals(ts.size(), mp4.size(), "packets of segment " + i);
+            for (int p = 0; p < ts.size(); p++) {
+                assertEquals(ts.get(p), mp4.get(p), 0.001, "packet " + p + " of segment " + i);
+            }
+            assertEquals(i >= HALFWAY, Files.exists(fromHalfway.resolve(name)), name);
+            if (i >= HALFWAY) {
+                List<Double> halfway = soundOf(fromHalfway, name, init);
+                assertEquals(mp4.size(), halfway.size(), "packets of segment " + i + " from halfway");
+                assertEquals(mp4.getFirst(), halfway.getFirst(), 0.001, "start of segment " + i + " from halfway");
+            }
+        }
+    }
 }

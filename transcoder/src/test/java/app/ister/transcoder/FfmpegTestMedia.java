@@ -145,6 +145,45 @@ final class FfmpegTestMedia {
         return target;
     }
 
+    /** The video of {@code source} beside made-up sound of the given codec and channel layout. */
+    static Path withSound(Jaffree jaffree, Path source, Path target, String codec, String layout) {
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromPath(source))
+                .addInput(UrlInput.fromUrl("anoisesrc=r=48000:d=20:a=0.1,aformat=channel_layouts=" + layout).setFormat("lavfi"))
+                .addOutput(UrlOutput.toPath(target)
+                        .addArguments("-map", "0:v")
+                        .addArguments("-map", "1:a")
+                        .addArguments("-c:v", "copy")
+                        .addArguments("-c:a", codec)
+                        .addArguments("-strict", "experimental"))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return target;
+    }
+
+    /** Re-encodes the audio of {@code source}, whose start is kept; the video is copied. */
+    static Path withCodec(Jaffree jaffree, Path source, Path target, String codec) {
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromPath(source))
+                .addOutput(UrlOutput.toPath(target).addArguments("-c:v", "copy").addArguments("-c:a", codec))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return target;
+    }
+
+    /** Number of channels of the first audio stream. */
+    static int channels(Jaffree jaffree, Path file) {
+        return jaffree.getFFPROBE()
+                .setShowStreams(true)
+                .setSelectStreams(com.github.kokorin.jaffree.StreamType.AUDIO)
+                .setInput(file)
+                .setLogLevel(LogLevel.ERROR)
+                .execute()
+                .getStreams().getFirst().getChannels();
+    }
+
     /** Codec of the first audio stream, e.g. {@code truehd}. */
     static String audioCodec(Jaffree jaffree, Path file) {
         var streams = jaffree.getFFPROBE()

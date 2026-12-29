@@ -81,6 +81,7 @@ public class HlsTranscodeService {
     private static final String AUDIO_SAMPLE_RATE = "48000";
     /** The codec the AAC transcode qualities re-encode to; a source already in this codec is copied instead. */
     private static final String AAC_CODEC = "aac";
+    private static final String AC3_CODEC = "ac3";
     /** How often a running pass is checked for finished segments — the latency a viewer adds to FFmpeg's own. */
     private static final long PASS_POLL_MS = 100;
 
@@ -393,7 +394,7 @@ public class HlsTranscodeService {
 
     /**
      * Whether the pass copies its stream: the video as it is (in MPEG-TS or fragmented MP4) or
-     * an audio track as it is. The rare audio track MPEG-TS cannot carry is encoded to AAC
+     * an audio track as it is (likewise). The rare audio track MPEG-TS cannot carry is encoded to AAC
      * under the same name, which is light work as well.
      */
     static boolean copiesItsStream(String generationKey) {
@@ -402,7 +403,8 @@ public class HlsTranscodeService {
         String rendition = renditionOf(generationKey.substring(sep + 1));
         return rendition.equals(VIDEO_RENDITION + VideoQuality.COPY.getLabel())
                 || rendition.equals(VIDEO_RENDITION + HlsPlaylistBuilder.FMP4_LABEL)
-                || (rendition.startsWith(AUDIO_RENDITION) && rendition.endsWith("_" + AudioQuality.COPY.getLabel()));
+                || (rendition.startsWith(AUDIO_RENDITION) && (rendition.endsWith("_" + AudioQuality.COPY.getLabel())
+                        || rendition.endsWith("_" + AudioQuality.COPY_FMP4.getLabel())));
     }
 
     /** {@code <rendition>@<startSegment>} to the start segment; a pass without one begins at zero. */
@@ -945,6 +947,11 @@ public class HlsTranscodeService {
      */
     private static final String FMP4_OPTIONS =
             "movflags=+frag_keyframe+empty_moov+default_base_moof+frag_discont:use_editlist=0:strict=unofficial";
+    /**
+     * As {@link #FMP4_OPTIONS}, for Dolby Digital Plus: the MP4 muxer cannot describe it in the
+     * header before it has seen a packet, so the header waits for the first one.
+     */
+    private static final String FMP4_AUDIO_OPTIONS = FMP4_OPTIONS.replace("movflags=", "movflags=+delay_moov");
     private static final String FORMAT_MP4 = "mp4";
 
     @SuppressWarnings("java:S107") // one pass, described once
@@ -1078,6 +1085,15 @@ public class HlsTranscodeService {
             output.addArguments("-c:a", "copy");
             return;
         }
+        if (audioQuality == AudioQuality.AC3) {
+            // No -ac: FFmpeg keeps the channels of the source, and brings what AC-3 has no
+            // layout for (7.1) down to 5.1.
+            output.addArguments("-c:a", AC3_CODEC)
+                    .addArguments("-af", AUDIO_TIMESTAMP_FILTER)
+                    .addArguments("-ar", AUDIO_SAMPLE_RATE)
+                    .addArguments("-b:a", audioQuality.getBitrate());
+            return;
+        }
         // COPY has no bitrate of its own; its AAC fallback mirrors the 192k quality.
         String bitrate = audioQuality.getBitrate() != null ? audioQuality.getBitrate() : "192k";
         output.addArguments("-c:a", AAC_CODEC)
@@ -1137,17 +1153,25 @@ public class HlsTranscodeService {
 
         // COPY keeps any MPEG-TS-native codec (DTS, TrueHD, AC-3, MP3, AAC, …) untouched and only
         // falls back to AAC for codecs MPEG-TS cannot carry (FLAC, ALAC). The transcode
-        // qualities target AAC, so there a copy is only possible when the source already is AAC.
-        boolean copySource = audioQuality == AudioQuality.COPY
-                ? MPEGTS_NATIVE_AUDIO_CODECS.contains(sourceCodecName.toLowerCase(Locale.ROOT))
-                : AAC_CODEC.equalsIgnoreCase(sourceCodecName);
+        // qualities target one codec, so there a copy is only possible when the source already is it.
+        boolean copySource = switch (audioQuality) {
+            case COPY -> MPEGTS_NATIVE_AUDIO_CODECS.contains(sourceCodecName.toLowerCase(Locale.ROOT));
+            case COPY_FMP4 -> true;
+            case AC3 -> AC3_CODEC.equalsIgnoreCase(sourceCodecName);
+            case Q192K, Q64K -> AAC_CODEC.equalsIgnoreCase(sourceCodecName);
+        };
+        boolean fmp4 = audioQuality == AudioQuality.COPY_FMP4;
 
         boolean seekable = isSeekable(inputPath, cacheDir);
+        if (fmp4 && !seekable) {
+            // As for the video: the timeline of such a file is only sure to match in MPEG-TS.
+            throw new IllegalStateException("No fragmented MP4 for a file that cannot be entered halfway: " + inputPath);
+        }
         // "video" keeps audio on the timeline range passes share, but always starts it at zero.
         PassRange audioRange = audioMayStartHalfway() ? range : PassRange.whole();
         int start = passStart(cacheDir, segmentPrefix, grid, audioRange, seekable);
         SeekRecipe recipe = start < 0 || !seekable ? null
-                : audioRecipe(inputPath, streamIdx, grid, start, copySource);
+                : audioRecipe(inputPath, streamIdx, grid, start, audioQuality, copySource);
         if (start < 0 || (seekable && recipe == null)) {
             // Nothing left to write: everything asked for exists, or the track ends before
             // segment `start` — which a pass from zero would have found out by ending there.
@@ -1163,14 +1187,16 @@ public class HlsTranscodeService {
         // encode/mux path; only the explicitly mapped audio stream is written.
         var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat(FORMAT_SEGMENT)
-                .addArguments(ARG_SEGMENT_FORMAT, FORMAT_MPEGTS)
+                .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS)
                 .addArguments("-map", "0:" + streamIdx)
                 .addArgument("-vn");
 
         addAudioCodec(output, audioQuality, copySource);
 
         UrlInput input = MediaFileInputResolver.ffmpegInput(inputPath);
-        if (recipe != null) {
+        if (fmp4) {
+            applyRecipe(input, output, recipe, FMP4_AUDIO_OPTIONS, SeekRecipe.MPEGTS_OFFSET);
+        } else if (recipe != null) {
             applyRecipe(input, output, recipe, null);
         } else {
             addGridCuts(output, grid, !copySource);
@@ -1222,9 +1248,13 @@ public class HlsTranscodeService {
      * The recipe for an audio pass, or null when the track has no packet left at {@code start}
      * (it ends before that segment begins).
      */
-    private SeekRecipe audioRecipe(String inputPath, int streamIdx, SegmentGrid grid, int start, boolean copySource) {
+    private SeekRecipe audioRecipe(String inputPath, int streamIdx, SegmentGrid grid, int start,
+                                   AudioQuality audioQuality, boolean copySource) {
         if (!copySource) {
-            return SeekRecipe.aacEncode(grid, start, getSourceTiming(inputPath).streamStart(streamIdx));
+            double origin = getSourceTiming(inputPath).streamStart(streamIdx);
+            return audioQuality == AudioQuality.AC3
+                    ? SeekRecipe.ac3Encode(grid, start, origin)
+                    : SeekRecipe.aacEncode(grid, start, origin);
         }
         double firstPacket = start == 0
                 ? firstAudioPacketCache.computeIfAbsent(inputPath + "|" + streamIdx,
@@ -1722,9 +1752,9 @@ public class HlsTranscodeService {
             if (work.firstPromoted() != recipe.firstValidIndex()) return;
             Path first = PassWorkDir.segmentPath(run.cacheDir(), run.segmentPrefix(), recipe.firstValidIndex());
             String readable = first.toString();
-            if (PassWorkDir.FMP4_PREFIX.equals(run.segmentPrefix())) {
+            if (PassWorkDir.isFmp4(run.segmentPrefix())) {
                 // A segment of fragmented MP4 says nothing without the header before it.
-                Path init = run.cacheDir().resolve(HlsPlaylistBuilder.FMP4_INIT);
+                Path init = run.cacheDir().resolve(run.segmentPrefix() + HlsPlaylistBuilder.FMP4_INIT_SUFFIX);
                 if (!Files.exists(init)) return;
                 readable = "concat:" + init + "|" + first;
             }
@@ -1806,7 +1836,7 @@ public class HlsTranscodeService {
             for (Path p : files.toList()) {
                 String name = p.getFileName().toString();
                 if (!Files.isDirectory(p) && nameMatches.test(name) && (PassWorkDir.isSegment(name)
-                        || name.equals(HlsPlaylistBuilder.FMP4_INIT) || name.startsWith(DONE_MARKER_PREFIX))) {
+                        || PassWorkDir.isFmp4Init(name) || name.startsWith(DONE_MARKER_PREFIX))) {
                     Files.deleteIfExists(p);
                 }
             }
@@ -1942,6 +1972,16 @@ public class HlsTranscodeService {
         }
     }
 
+    /** The initialization segment of a Dolby Digital Plus stream in fragmented MP4, from its first packet. */
+    void generateFmp4AudioInit(String inputPath, Path outputPath, int streamIdx) {
+        try {
+            Files.write(outputPath, writeFmp4Header(inputPath, FMP4_AUDIO_OPTIONS, "-map", "0:" + streamIdx,
+                    "-c:a", "copy", "-frames:a", "1"));
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not write the MP4 header of stream " + streamIdx + " of " + inputPath, e);
+        }
+    }
+
     /** The header of a file's video in fragmented MP4, and the sample entry it was written with. */
     record Fmp4Head(String tag, byte[] header) {
         @Override
@@ -1987,6 +2027,11 @@ public class HlsTranscodeService {
     }
 
     private byte[] writeFmp4Header(String inputPath, String tag) {
+        return writeFmp4Header(inputPath, FMP4_OPTIONS, "-map", FIRST_VIDEO, "-c:v", "copy", "-tag:v", tag, "-frames:v", "1");
+    }
+
+    /** @param what which stream to write, how, and how little of it */
+    private byte[] writeFmp4Header(String inputPath, String options, String... what) {
         Path workDir = null;
         try {
             workDir = PassWorkDir.scratchDirectory("ister-fmp4-head");
@@ -1994,15 +2039,13 @@ public class HlsTranscodeService {
             UrlOutput output = UrlOutput.toUrl(workDir.resolve("init_%05d" + PassWorkDir.FMP4_SUFFIX).toString())
                     .setFormat(FORMAT_SEGMENT)
                     .addArguments(ARG_SEGMENT_FORMAT, FORMAT_MP4)
-                    .addArguments("-map", FIRST_VIDEO)
-                    .addArgument("-an")
-                    .addArguments("-c:v", "copy")
-                    .addArguments("-tag:v", tag)
-                    .addArguments("-frames:v", "1")
                     .addArguments("-avoid_negative_ts", "disabled")
-                    .addArguments(ARG_SEGMENT_FORMAT_OPTIONS, FMP4_OPTIONS + ":avoid_negative_ts=disabled")
+                    .addArguments(ARG_SEGMENT_FORMAT_OPTIONS, options + ":avoid_negative_ts=disabled")
                     .addArguments("-segment_time", "1000000")
                     .addArguments("-initial_offset", SeekRecipe.format(SeekRecipe.MPEGTS_OFFSET));
+            for (String argument : what) {
+                output.addArgument(argument);
+            }
             executeWithTimeout(jaffree.getFFMPEG()
                     .addInput(MediaFileInputResolver.ffmpegInput(inputPath))
                     .addOutput(output)

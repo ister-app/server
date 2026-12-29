@@ -218,7 +218,7 @@ public class SegmentUploadCoordinator {
 
     /** A segment, or the initialization segment the fragmented-MP4 ones need. */
     private static boolean isShipped(String name) {
-        return PassWorkDir.isSegment(name) || name.equals(HlsPlaylistBuilder.FMP4_INIT);
+        return PassWorkDir.isSegment(name) || PassWorkDir.isFmp4Init(name);
     }
 
     private boolean scanAndUploadBatch(Path cacheDirPath, String prefix, UploadTarget target,

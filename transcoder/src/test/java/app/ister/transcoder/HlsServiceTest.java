@@ -1523,6 +1523,60 @@ class HlsServiceTest {
         verify(remoteNodeClient, atLeastOnce()).uploadFile(eq("http://remote:8080"), eq(id), any(Path.class));
     }
 
+    // ========== sound for a television ==========
+
+    private static MediaFileStreamEntity sound(UUID id, int index, String codec) {
+        return MediaFileStreamEntity.builder().id(id).streamIndex(index).codecType(StreamCodecType.AUDIO)
+                .codecName(codec).width(0).height(0).language("eng").title(codec).path("").build();
+    }
+
+    @Test
+    void aMasterWithAc3HasEveryPlaylistItNames() throws IOException {
+        UUID id = UUID.randomUUID();
+        UUID ac3 = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080),
+                sound(UUID.randomUUID(), 1, "truehd"), sound(ac3, 2, "ac3"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
+        when(ffprobeService.getTotalDuration("/test/video.mkv")).thenReturn(10.0);
+        MasterRequest request = MasterRequest.builder().direct(true).subtitleFormat(SubtitleFormat.SRT)
+                .convertAudio(true).convertToAc3(true).defaultAudio(ac3).build();
+
+        hlsService.generateAllPlaylists(id, request, null);
+        String master = hlsService.getMasterPlaylist(id, request);
+
+        verify(messageSender, never()).sendTranscodeRequested(any(), any());
+        assertTrue(master.contains("audio-ac3"), master);
+        var named = java.util.regex.Pattern.compile("stream_\\w+\\.m3u8").matcher(master).results()
+                .map(java.util.regex.MatchResult::group).toList();
+        assertEquals(3, named.size(), master);
+        for (String playlist : named) {
+            assertTrue(Files.exists(tempDir.resolve(id.toString()).resolve(playlist)), playlist);
+        }
+    }
+
+    @Test
+    void aDefaultTrackTheFileDoesNotHaveIsLeftOutOfTheRequest() {
+        UUID id = UUID.randomUUID();
+        ReflectionTestUtils.setField(hlsService, "masterPlaylistTimeoutMs", 100L);
+        UUID track = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080), sound(track, 1, "ac3"));
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        MasterRequest request = MasterRequest.builder().direct(true).subtitleFormat(SubtitleFormat.SRT)
+                .convertAudio(true).convertToAc3(true).fmp4Audio(true).defaultAudio(track).build();
+
+        assertThrows(IOException.class, () -> hlsService.getMasterPlaylist(id, request));
+        assertThrows(IOException.class, () -> hlsService.getMasterPlaylist(id,
+                request.toBuilder().defaultAudio(UUID.randomUUID()).build()));
+
+        var sent = org.mockito.ArgumentCaptor.forClass(app.ister.core.eventdata.TranscodeRequestedData.class);
+        verify(messageSender, atLeastOnce()).sendTranscodeRequested(sent.capture(), any());
+        assertEquals(track, sent.getAllValues().getFirst().getDefaultAudioStreamId());
+        assertNull(sent.getValue().getDefaultAudioStreamId());
+        // What is sent asks the transcoding node for the very same.
+        assertEquals(request, MasterRequest.of(sent.getAllValues().getFirst()));
+    }
+
     // ========== burned-in subtitles ==========
 
     @Test

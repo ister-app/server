@@ -40,14 +40,24 @@ final class PassWorkDir {
     static final String DIR_PREFIX = ".pass-";
 
     private static final String SEGMENT_SUFFIX = ".ts";
-    /** A segment of fragmented MP4; only the copied video of {@link #FMP4_PREFIX} is written that way. */
+    /** A segment of fragmented MP4; only what is copied under {@link HlsPlaylistBuilder#FMP4_LABEL} is written that way. */
     static final String FMP4_SUFFIX = ".m4s";
     static final String FMP4_PREFIX = "seg_video_" + HlsPlaylistBuilder.FMP4_LABEL + "_";
     private static final int BOX_HEADER = 8;
 
     /** What the segments of a rendition end in. */
     static String suffixOf(String segmentPrefix) {
-        return FMP4_PREFIX.equals(segmentPrefix) ? FMP4_SUFFIX : SEGMENT_SUFFIX;
+        return isFmp4(segmentPrefix) ? FMP4_SUFFIX : SEGMENT_SUFFIX;
+    }
+
+    /** Whether a rendition is in fragmented MP4, by the prefix of its segments. */
+    static boolean isFmp4(String segmentPrefix) {
+        return segmentPrefix.endsWith("_" + HlsPlaylistBuilder.FMP4_LABEL + "_");
+    }
+
+    /** Whether a file in a cache directory is the initialization segment of such a rendition. */
+    static boolean isFmp4Init(String fileName) {
+        return fileName.endsWith("_" + HlsPlaylistBuilder.FMP4_LABEL + "_" + HlsPlaylistBuilder.FMP4_INIT_SUFFIX);
     }
 
     /** Whether a file in a cache directory is a segment, of either kind. */
@@ -160,7 +170,7 @@ final class PassWorkDir {
             if (Files.exists(target)) {
                 Files.deleteIfExists(source);
             } else {
-                Files.move(FMP4_SUFFIX.equals(suffixOf(segmentPrefix)) ? withoutHeader(source) : source,
+                Files.move(isFmp4(segmentPrefix) ? withoutHeader(source) : source,
                         target, StandardCopyOption.ATOMIC_MOVE);
             }
         } catch (FileAlreadyExistsException _) {

@@ -108,11 +108,35 @@ for the Dolby Vision that lies over a picture every player can show (profile 8).
 the file passes the copy variant over for those, where it used to try it and fail: until master
 generation 4 every variant was called `avc1.640028,mp4a.40.2`.
 
-Three limits are deliberate. Only the first audio stream is named: a file commonly holds a
+Three limits are deliberate. Only one audio stream is named, the first or the one asked for with
+`defaultAudio`: a file commonly holds a
 lossless track beside one every device plays, and a player drops a variant as a whole on the
 first codec it does not know. A codec without an agreed name leaves `CODECS` out, so the player
 finds out from the stream. And a file analyzed before the format was stored names its codec with
 the usual profile, without range and frame rate, until the scan has read them.
+
+### Sound for a television and its receiver
+
+The browser of a television plays Dolby sound and hands it to the receiver, but it plays neither
+DTS nor TrueHD, and the player in the page (hls.js) reads only AAC, MP3 and AC-3 out of MPEG-TS.
+Three parameters of `master.m3u8` are for such a player:
+
+- **`convertAudio=true&convertAudioTo=ac3`**: the copy variant points at the group `audio-ac3`,
+  in which only what has to be is converted. AAC, MP3 and AC-3 tracks stay as they are
+  (`stream_audio_<n>_copy`), every other one becomes Dolby Digital at 640 kbit/s
+  (`stream_audio_<n>_ac3`) with the channels it has: stereo stays stereo, 7.1 becomes 5.1. A server
+  from before this ignores `convertAudioTo` and answers with `audio-192k`, by which a player tells
+  the two apart. The re-encoded variants keep AAC.
+- **`fmp4Audio=true`**: Dolby Digital Plus (and the Atmos in it) that is passed on as it is comes in
+  fragmented MP4, the only form hls.js reads it in: `stream_audio_<n>_fmp4.m3u8`, with
+  `seg_audio_<n>_fmp4_init.mp4` as its `EXT-X-MAP`. Other sound stays MPEG-TS. As for the video
+  below, only a file that can be entered halfway is given this way. Together with
+  `convertAudioTo=ac3` the track is not converted.
+- **`defaultAudio=<stream id>`**: the rendition that is `DEFAULT=YES`, and the sound `CODECS` names.
+  An id the file has no audio stream for is ignored, and the first track is the default.
+
+An AC-3 pass may begin halfway like an AAC one, on the encoder's own grid of 1536 samples
+(`SeekRecipe.ac3Encode`).
 
 ### The copied video in fragmented MP4
 

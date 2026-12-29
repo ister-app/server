@@ -41,10 +41,21 @@ public class HlsController {
      * @param convertAudio give the stream-copy (direct) variant AAC audio instead of the audio as
      *                  it is in the file, for a player that shows the video untouched but cannot
      *                  decode the sound of the file (default: false)
+     * @param convertAudioTo with {@code convertAudio}: {@code ac3} asks for Dolby Digital with the
+     *                  channels of the source, up to 5.1, for a player that hands it to a receiver.
+     *                  Only what has to be is converted: a track in AAC, MP3 or AC-3 stays as it
+     *                  is. The audio group is then called {@code audio-ac3}, by which a player
+     *                  tells it was understood. Anything else is AAC stereo (default)
      * @param fmp4      give the stream-copy (direct) video in fragmented MP4 instead of MPEG-TS,
      *                  where the video can be held that way: what Dolby Vision needs, and HEVC on
      *                  the players of Apple. Sound and re-encoded variants stay MPEG-TS
      *                  (default: false)
+     * @param fmp4Audio give Dolby Digital Plus that is passed on as it is in fragmented MP4 too, for a
+     *                  player that does not read it out of MPEG-TS, like hls.js. Its playlist is then
+     *                  {@code stream_audio_<n>_fmp4.m3u8}. Other sound stays MPEG-TS (default: false)
+     * @param defaultAudio the id of the audio stream to start with: that one is {@code DEFAULT=YES}
+     *                  and named in {@code CODECS}. The first one when it is left out, or when the
+     *                  file has no such audio stream
      * @param burnSubtitle <b>last resort</b>: the id of a subtitle stream to draw into the picture,
      *                  for a player that can show neither the WebVTT/SRT renditions nor the bitmap
      *                  sprite sheets ({@code bsub_…}). The master then holds the re-encoded 720p
@@ -65,11 +76,14 @@ public class HlsController {
             @RequestParam(defaultValue = "WEBVTT") SubtitleFormat subtitleFormat,
             @RequestParam(defaultValue = "false") boolean copyAudio,
             @RequestParam(defaultValue = "false") boolean convertAudio,
+            @RequestParam(required = false) String convertAudioTo,
             @RequestParam(defaultValue = "false") boolean fmp4,
+            @RequestParam(defaultValue = "false") boolean fmp4Audio,
+            @RequestParam(required = false) UUID defaultAudio,
             @RequestParam(required = false) UUID burnSubtitle,
             @RequestParam(required = false) String token) throws IOException {
-        String content = hlsService.getMasterPlaylist(mediaFileId, direct, transcode, subtitleFormat, copyAudio,
-                convertAudio, fmp4, burnSubtitle);
+        String content = hlsService.getMasterPlaylist(mediaFileId, new MasterRequest(direct, transcode, subtitleFormat,
+                copyAudio, convertAudio, MasterRequest.isAc3(convertAudioTo), fmp4, fmp4Audio, burnSubtitle, defaultAudio));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
@@ -122,12 +136,15 @@ public class HlsController {
                 .body(new FileSystemResource(filePath));
     }
 
-    /** A segment of the copied video in fragmented MP4; a file resource for the reason given above. */
-    @GetMapping("/hls/{mediaFileId}/{segmentFilename:seg_video_.+\\.m4s}")
+    /** A segment in fragmented MP4; a file resource for the reason given above. */
+    @GetMapping("/hls/{mediaFileId}/{segmentFilename:seg_(?:video|audio)_.+\\.m4s}")
     public ResponseEntity<Resource> getFmp4Segment(
             @PathVariable UUID mediaFileId,
             @PathVariable String segmentFilename) throws IOException {
-        Path filePath = hlsService.getVideoSegment(mediaFileId, SafeFilename.require(segmentFilename));
+        SafeFilename.require(segmentFilename);
+        Path filePath = segmentFilename.startsWith("seg_video_")
+                ? hlsService.getVideoSegment(mediaFileId, segmentFilename)
+                : hlsService.getAudioSegment(mediaFileId, segmentFilename);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, FMP4_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
@@ -141,6 +158,17 @@ public class HlsController {
                 .header(HttpHeaders.CONTENT_TYPE, "video/mp4")
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
                 .body(new FileSystemResource(hlsService.getFmp4Init(mediaFileId)));
+    }
+
+    /** The same for an audio stream in fragmented MP4. */
+    @GetMapping("/hls/{mediaFileId}/seg_audio_{streamIndex:\\d+}_" + HlsPlaylistBuilder.FMP4_LABEL + "_"
+            + HlsPlaylistBuilder.FMP4_INIT_SUFFIX)
+    public ResponseEntity<Resource> getFmp4AudioInit(@PathVariable UUID mediaFileId,
+                                                     @PathVariable int streamIndex) throws IOException {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "audio/mp4")
+                .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)
+                .body(new FileSystemResource(hlsService.getFmp4AudioInit(mediaFileId, streamIndex)));
     }
 
     @GetMapping("/hls/{mediaFileId}/{segmentFilename:.+\\.vtt}")

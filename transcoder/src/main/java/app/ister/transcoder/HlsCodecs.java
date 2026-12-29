@@ -4,6 +4,7 @@ import app.ister.core.entity.MediaFileStreamEntity;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What a master playlist says a variant is made of: the {@code CODECS}, {@code SUPPLEMENTAL-CODECS},
@@ -52,15 +53,33 @@ final class HlsCodecs {
     /**
      * The {@code CODECS} entry of an audio stream.
      *
-     * @param asItIs the stream is passed on as it is, where MPEG-TS can carry it; false when it is
-     *               converted to AAC
+     * @param quality what it is served as: passed on as it is, where MPEG-TS can carry it, or
+     *                converted
      */
-    static String audio(MediaFileStreamEntity stream, boolean asItIs) {
-        String codec = stream.getCodecName() == null ? "" : stream.getCodecName().toLowerCase(Locale.ROOT);
-        if (!asItIs || !HlsTranscodeService.MPEGTS_NATIVE_AUDIO_CODECS.contains(codec)) {
-            return AAC;
-        }
-        return AUDIO.get(codec);
+    static String audio(MediaFileStreamEntity stream, AudioQuality quality) {
+        String codec = codecOf(stream);
+        return switch (quality) {
+            case AC3 -> AUDIO.get("ac3");
+            case COPY, COPY_FMP4 -> HlsTranscodeService.MPEGTS_NATIVE_AUDIO_CODECS.contains(codec) ? AUDIO.get(codec) : AAC;
+            case Q192K, Q64K -> AAC;
+        };
+    }
+
+    /** Whether a player of a television or a browser reads this sound out of MPEG-TS as it is. */
+    static boolean readFromMpegTs(MediaFileStreamEntity stream) {
+        return Set.of("aac", "mp3", "ac3").contains(codecOf(stream));
+    }
+
+    /**
+     * Whether the sound is served in fragmented MP4 to a player that asks for it. Only Dolby
+     * Digital Plus: what else such a player takes as it is, it reads out of MPEG-TS.
+     */
+    static boolean fmp4Audio(MediaFileStreamEntity stream) {
+        return "eac3".equals(codecOf(stream));
+    }
+
+    private static String codecOf(MediaFileStreamEntity stream) {
+        return stream.getCodecName() == null ? "" : stream.getCodecName().toLowerCase(Locale.ROOT);
     }
 
     /**

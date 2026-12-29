@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,11 +58,14 @@ public class HlsPlaylistBuilder {
     private static final String TAG_VERSION = "#EXT-X-VERSION:6\n";
     private static final String PREFIX_STREAM_VIDEO = "stream_video_";
     /**
-     * The label of the copied video in fragmented MP4: {@code stream_video_fmp4.m3u8},
-     * {@code seg_video_fmp4_NNNNN.m4s}. It is the copy quality in another container, not a
+     * The label of what is copied into fragmented MP4: {@code stream_video_fmp4.m3u8} with
+     * {@code seg_video_fmp4_NNNNN.m4s}, {@code stream_audio_2_fmp4.m3u8} with
+     * {@code seg_audio_2_fmp4_NNNNN.m4s}. It is the copy quality in another container, not a
      * quality of its own.
      */
     static final String FMP4_LABEL = "fmp4";
+    /** What the initialization segment of a rendition in fragmented MP4 has behind the prefix of its segments. */
+    static final String FMP4_INIT_SUFFIX = "init.mp4";
     /** The initialization segment of the copied video in fragmented MP4, the {@code EXT-X-MAP} of its playlist. */
     static final String FMP4_INIT = "seg_video_fmp4_init.mp4";
 
@@ -160,15 +164,76 @@ public class HlsPlaylistBuilder {
     public String buildMasterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
                                       SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
                                       boolean fmp4, java.util.UUID burnSubtitle) {
-        return burnSubtitle == null
-                ? masterPlaylist(mediaFile, direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, null)
-                : masterPlaylist(mediaFile, false, true, subtitleFormat, copyAudio, false, false, burnSubtitle);
+        return buildMasterPlaylist(mediaFile, MasterRequest.builder().direct(direct).transcode(transcode)
+                .subtitleFormat(subtitleFormat).copyAudio(copyAudio).convertAudio(convertAudio).fmp4(fmp4)
+                .burnSubtitle(burnSubtitle).build());
     }
 
-    @SuppressWarnings("java:S107") // one request, described once
-    private String masterPlaylist(MediaFileEntity mediaFile, boolean direct, boolean transcode,
-                                  SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
-                                  boolean fmp4, java.util.UUID burnSubtitle) {
+    /** The sound renditions a variant can point at; each audio stream of the file has one in every group. */
+    enum AudioGroup {
+        /** The sound as it is in the file. */
+        COPY("copy"),
+        /** Sound every player that decodes Dolby Digital plays, with its channels: see {@link #qualityOf}. */
+        AC3("ac3"),
+        AAC("192k");
+
+        private final String id;
+
+        AudioGroup(String label) {
+            this.id = "audio-" + label;
+        }
+
+        String id() {
+            return id;
+        }
+
+        /**
+         * What an audio stream is served as in this group. In {@link #AC3} a stream such a player
+         * reads as it is stays that way; only the others are converted.
+         *
+         * @param fmp4Audio the player takes Dolby Digital Plus in fragmented MP4
+         */
+        AudioQuality qualityOf(MediaFileStreamEntity stream, boolean fmp4Audio) {
+            if (this == AAC) return AudioQuality.Q192K;
+            if (fmp4Audio && HlsCodecs.fmp4Audio(stream)) return AudioQuality.COPY_FMP4;
+            return this == COPY || HlsCodecs.readFromMpegTs(stream) ? AudioQuality.COPY : AudioQuality.AC3;
+        }
+    }
+
+    /** The group the copied video points at. */
+    static AudioGroup groupOfCopy(MasterRequest request) {
+        if (!request.convertAudio()) return AudioGroup.COPY;
+        return request.convertToAc3() ? AudioGroup.AC3 : AudioGroup.AAC;
+    }
+
+    /** The groups a master with video holds, the one of its first variant first. */
+    static Set<AudioGroup> groupsOf(MasterRequest request) {
+        Set<AudioGroup> groups = new LinkedHashSet<>();
+        if (request.direct()) groups.add(groupOfCopy(request));
+        if (request.transcode()) groups.add(request.copyAudio() ? AudioGroup.COPY : AudioGroup.AAC);
+        return groups;
+    }
+
+    static String audioPlaylistName(MediaFileStreamEntity stream, AudioQuality quality) {
+        return PREFIX_STREAM_AUDIO + stream.getStreamIndex() + "_" + quality.getLabel() + EXT_M3U8;
+    }
+
+    /** The audio stream a player is to start with: the one asked for, else the first; null without any. */
+    private static MediaFileStreamEntity startingAudio(List<MediaFileStreamEntity> audioStreams, MasterRequest request) {
+        return audioStreams.stream()
+                .filter(s -> request.defaultAudio() != null && request.defaultAudio().equals(s.getId()))
+                .findFirst()
+                .orElse(audioStreams.isEmpty() ? null : audioStreams.getFirst());
+    }
+
+    /**
+     * Builds the master playlist a player asked for. Whether the file can be given in fragmented
+     * MP4 is for the caller to know, who takes it out of the request when it cannot.
+     */
+    public String buildMasterPlaylist(MediaFileEntity mediaFile, MasterRequest asked) {
+        MasterRequest request = asked.effective();
+        SubtitleFormat subtitleFormat = request.subtitleFormat();
+        java.util.UUID burnSubtitle = request.burnSubtitle();
         List<MediaFileStreamEntity> streams = mediaFile.getMediaFileStreamEntity();
 
         MediaFileStreamEntity videoStream = streams.stream()
@@ -193,17 +258,12 @@ public class HlsPlaylistBuilder {
                         && !extractedIndexes.contains(s.getStreamIndex())))
                 .toList();
 
-        // Index mapping: 0=COPY/direct, 1=720p/transcode, 2=480p/transcode
-        boolean[] includeVideo = {direct, transcode, transcode};
-        // With copyAudio the re-encoded variants point at the copy group, and nothing is left
-        // that points at the AAC one.
-        boolean keepAudio = copyAudio && transcode && videoStream != null;
-        // With convertAudio the copy variant points at the AAC group, which then has to be there
-        // even when no re-encoded variant is.
-        boolean aacForCopy = convertAudio && direct && videoStream != null;
-        boolean wantsAac = (transcode && !keepAudio) || aacForCopy;
-        boolean[] includeAudio = {(direct && !aacForCopy) || keepAudio, wantsAac, wantsAac};
-        AudioQuality[] audioQualities = AudioQuality.values();
+        // Without video there is no variant to give other sound than its own: copyAudio and
+        // convertAudio have no meaning there.
+        if (videoStream == null) {
+            request = request.toBuilder().copyAudio(false).convertAudio(false).convertToAc3(false).build();
+        }
+        MediaFileStreamEntity startingAudio = startingAudio(audioStreams, request);
         StringBuilder sb = new StringBuilder();
         sb.append(TAG_M3U);
         sb.append(TAG_VERSION);
@@ -224,49 +284,35 @@ public class HlsPlaylistBuilder {
         // players that still hold an old master.
         List<MediaFileStreamEntity> advertisedSubtitles =
                 subtitleFormat == SubtitleFormat.SRT || burnSubtitle != null ? List.of() : subtitleStreams;
-        appendAudioMediaEntries(sb, audioStreams, audioQualities, includeAudio);
+        appendAudioMediaEntries(sb, audioStreams, startingAudio, request);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, keepAudio, aacForCopy, includeVideo, videoStream,
-                    audioStreams.isEmpty() ? null : audioStreams.getFirst(),
-                    fmp4 && HlsCodecs.fmp4Tag(videoStream) != null, advertisedSubtitles, burnSubtitle);
-        } else if (!audioStreams.isEmpty()) {
-            appendAudioOnlyVariants(sb, audioStreams, audioQualities, includeVideo);
+            appendVideoVariants(sb, request, videoStream, startingAudio, advertisedSubtitles);
+        } else if (startingAudio != null) {
+            appendAudioOnlyVariants(sb, startingAudio, request);
         }
 
         return sb.toString();
     }
 
-    private void appendAudioMediaEntries(StringBuilder sb, List<MediaFileStreamEntity> audioStreams,
-                                          AudioQuality[] audioQualities, boolean[] includeAudio) {
-        // Audio EXT-X-MEDIA: transcoded variants (720p and 480p) share a single audio group
-        // so that ABR switching does not reset hls.js's audio SourceBuffer.
-        boolean firstGroup = true;
-        boolean transcodedAudioEmitted = false;
-        for (int qi = 0; qi < audioQualities.length; qi++) {
-            AudioQuality aq = audioQualities[qi];
-            boolean isTranscoded = (aq == AudioQuality.Q192K || aq == AudioQuality.Q64K);
-            if (!includeAudio[qi] || (isTranscoded && transcodedAudioEmitted)) continue;
-            AudioQuality emitAq = isTranscoded ? AudioQuality.Q192K : aq;
-            appendAudioGroupEntries(sb, "audio-" + emitAq.getLabel(), audioStreams, emitAq, firstGroup);
-            firstGroup = false;
-            if (isTranscoded) transcodedAudioEmitted = true;
-        }
-    }
-
-    private void appendAudioGroupEntries(StringBuilder sb, String groupId,
-                                          List<MediaFileStreamEntity> audioStreams,
-                                          AudioQuality emitAq, boolean firstGroup) {
+    /**
+     * The renditions of every group. The transcoded variants (720p and 480p) share a single group
+     * so that ABR switching does not reset hls.js's audio SourceBuffer.
+     */
+    private static void appendAudioMediaEntries(StringBuilder sb, List<MediaFileStreamEntity> audioStreams,
+                                                MediaFileStreamEntity startingAudio, MasterRequest request) {
         List<String> names = renditionNames(audioStreams);
-        for (int ai = 0; ai < audioStreams.size(); ai++) {
-            MediaFileStreamEntity as = audioStreams.get(ai);
-            String lang = as.getLanguage() != null ? as.getLanguage() : "und";
-            String name = names.get(ai);
-            boolean isDefault = firstGroup && (ai == 0);
-            sb.append(String.format(
-                    "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"%s\",LANGUAGE=\"%s\",NAME=\"%s\",DEFAULT=%s,AUTOSELECT=YES,URI=\"stream_audio_%d_%s" + EXT_M3U8 + "\"%n",
-                    groupId, lang, name, isDefault ? "YES" : "NO",
-                    as.getStreamIndex(), emitAq.getLabel()));
+        boolean firstGroup = true;
+        for (AudioGroup group : groupsOf(request)) {
+            for (int ai = 0; ai < audioStreams.size(); ai++) {
+                MediaFileStreamEntity as = audioStreams.get(ai);
+                String lang = as.getLanguage() != null ? as.getLanguage() : "und";
+                sb.append(String.format(
+                        "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"%s\",LANGUAGE=\"%s\",NAME=\"%s\",DEFAULT=%s,AUTOSELECT=YES,URI=\"%s\"%n",
+                        group.id(), lang, names.get(ai), firstGroup && as == startingAudio ? "YES" : "NO",
+                        audioPlaylistName(as, group.qualityOf(as, request.fmp4Audio()))));
+            }
+            firstGroup = false;
         }
     }
 
@@ -334,11 +380,12 @@ public class HlsPlaylistBuilder {
         }
     }
 
-    @SuppressWarnings("java:S107") // one variant list, described once
-    private void appendVideoVariants(StringBuilder sb, boolean keepAudio,
-                                      boolean aacForCopy, boolean[] includeVideo, MediaFileStreamEntity video,
-                                      MediaFileStreamEntity firstAudio, boolean fmp4,
-                                      List<MediaFileStreamEntity> subtitleStreams, java.util.UUID burnSubtitle) {
+    private void appendVideoVariants(StringBuilder sb, MasterRequest request, MediaFileStreamEntity video,
+                                      MediaFileStreamEntity startingAudio,
+                                      List<MediaFileStreamEntity> subtitleStreams) {
+        // Index 0 is the copy variant, the others are re-encoded.
+        boolean[] includeVideo = {request.direct(), request.transcode(), request.transcode()};
+        boolean fmp4 = request.fmp4() && HlsCodecs.fmp4Tag(video) != null;
         VideoQuality[] videoQualities = VideoQuality.values();
         long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
         int[] resWidths = {video.getWidth(), 1280, 854};
@@ -348,25 +395,23 @@ public class HlsPlaylistBuilder {
         sb.append("\n");
         for (int i = 0; i < videoQualities.length; i++) {
             if (!includeVideo[i]) continue;
-            // Index 0 is the copy variant; 720p and 480p share one AAC group (192k), which the
-            // copy variant joins when its audio is to be converted.
             boolean copyVideo = i == 0;
-            boolean copied = copyVideo ? !aacForCopy : keepAudio;
-            AudioQuality resolvedAq = copied ? AudioQuality.COPY : AudioQuality.Q192K;
-            String audioGroup = "audio-" + resolvedAq.getLabel();
+            AudioGroup encodedGroup = request.copyAudio() ? AudioGroup.COPY : AudioGroup.AAC;
+            AudioGroup audioGroup = copyVideo ? groupOfCopy(request) : encodedGroup;
             sb.append(String.format(Locale.ROOT, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d",
                     bandwidths[i], resWidths[i], resHeights[i]));
             appendAttribute(sb, "FRAME-RATE", frameRate, false);
             String videoCodec = copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO;
-            appendAttribute(sb, "CODECS", codecsOf(videoCodec, firstAudio, copied), true);
+            appendAttribute(sb, "CODECS", codecsOf(videoCodec, startingAudio,
+                    startingAudio == null ? null : audioGroup.qualityOf(startingAudio, request.fmp4Audio())), true);
             if (copyVideo) {
                 appendAttribute(sb, "SUPPLEMENTAL-CODECS", HlsCodecs.supplemental(video), true);
                 appendAttribute(sb, "VIDEO-RANGE", HlsCodecs.range(video), false);
             }
-            sb.append(",AUDIO=\"").append(audioGroup).append('"').append(subtitleAttr).append("\n");
+            sb.append(",AUDIO=\"").append(audioGroup.id()).append('"').append(subtitleAttr).append("\n");
             String label = copyVideo && fmp4 ? FMP4_LABEL : videoQualities[i].getLabel();
-            if (burnSubtitle != null) {
-                label = BurnIn.label(videoQualities[i], burnSubtitle);
+            if (request.burnSubtitle() != null) {
+                label = BurnIn.label(videoQualities[i], request.burnSubtitle());
             }
             sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
         }
@@ -384,38 +429,29 @@ public class HlsPlaylistBuilder {
     }
 
     /**
-     * The {@code CODECS} of a variant: its video and the sound a player starts with, the first
-     * audio stream. The other audio streams of the group are not named. A file commonly holds a
+     * The {@code CODECS} of a variant: its video and the sound a player starts with. The other audio streams of the group are not named. A file commonly holds a
      * lossless track beside one every device plays, and a player drops a variant as a whole on
      * the first codec it does not know — the picture as it is would be lost to a track nobody
      * chose. Null when either of the two has no known name.
      */
-    private static String codecsOf(String video, MediaFileStreamEntity firstAudio, boolean asItIs) {
+    private static String codecsOf(String video, MediaFileStreamEntity startingAudio, AudioQuality servedAs) {
         if (video == null) return null;
-        if (firstAudio == null) return video;
-        String audio = HlsCodecs.audio(firstAudio, asItIs);
+        if (startingAudio == null) return video;
+        String audio = HlsCodecs.audio(startingAudio, servedAs);
         return audio == null ? null : video + "," + audio;
     }
 
-    private void appendAudioOnlyVariants(StringBuilder sb, List<MediaFileStreamEntity> audioStreams,
-                                          AudioQuality[] audioQualities, boolean[] includeVideo) {
-        // For audio-only content (no video stream), emit EXT-X-STREAM-INF pointing to the audio playlist.
-        // Without these entries, HLS players won't know what to play.
-        long[] bandwidths = {256_000, 192_000, 64_000};
+    /**
+     * For audio-only content (no video stream), the variants are the audio playlists themselves:
+     * without an EXT-X-STREAM-INF HLS players won't know what to play.
+     */
+    private static void appendAudioOnlyVariants(StringBuilder sb, MediaFileStreamEntity startingAudio,
+                                                MasterRequest request) {
         sb.append("\n");
-        boolean transcodedEmitted = false;
-        for (int qi = 0; qi < audioQualities.length; qi++) {
-            AudioQuality aq = audioQualities[qi];
-            boolean isTranscoded = (aq == AudioQuality.Q192K || aq == AudioQuality.Q64K);
-            if (!includeVideo[qi] || (isTranscoded && transcodedEmitted)) continue;
-            AudioQuality emitAq = isTranscoded ? AudioQuality.Q192K : aq;
-            // Use the first audio stream as the default variant
-            MediaFileStreamEntity first = audioStreams.get(0);
-            sb.append(String.format(
-                    "#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS=\"mp4a.40.2\",AUDIO=\"audio-%s\"%n",
-                    bandwidths[qi], emitAq.getLabel()));
-            sb.append(String.format("%s%d_%s%s%n", PREFIX_STREAM_AUDIO, first.getStreamIndex(), emitAq.getLabel(), EXT_M3U8));
-            if (isTranscoded) transcodedEmitted = true;
+        for (AudioGroup group : groupsOf(request)) {
+            sb.append(String.format("#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS=\"mp4a.40.2\",AUDIO=\"%s\"%n",
+                    group == AudioGroup.COPY ? 256_000 : 192_000, group.id()));
+            sb.append(audioPlaylistName(startingAudio, group.qualityOf(startingAudio, request.fmp4Audio()))).append("\n");
         }
     }
 
@@ -462,6 +498,12 @@ public class HlsPlaylistBuilder {
             int sep = part.lastIndexOf('_');
             int audioIdx = Integer.parseInt(part.substring(0, sep));
             String bitrate = part.substring(sep + 1);
+            if (bitrate.equals(FMP4_LABEL)) {
+                String prefix = "seg_audio_" + audioIdx + "_" + FMP4_LABEL + "_";
+                return buildVodPlaylist(keyframes, totalDuration,
+                        (start, dur, idx) -> String.format(Locale.ROOT, "%s%05d.m4s", prefix, idx),
+                        "#EXT-X-MAP:URI=\"" + prefix + FMP4_INIT_SUFFIX + "\"\n");
+            }
             // Copy audio is segmented like every other quality. It used to be advertised as a
             // single whole-file segment, but generating that one giant .ts blocked the first
             // request for minutes on long files and starved the client's audio stream while

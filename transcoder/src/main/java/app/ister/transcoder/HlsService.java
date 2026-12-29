@@ -44,6 +44,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static app.ister.core.MessageQueue.APP_ISTER_SERVER_TRANSCODE_REQUESTED;
@@ -259,8 +260,19 @@ public class HlsService {
     public String getMasterPlaylist(UUID mediaFileId, boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
                                     boolean copyAudio, boolean convertAudio, boolean fmp4, UUID burnSubtitle)
             throws IOException {
-        Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, burnSubtitle));
+        return getMasterPlaylist(mediaFileId, MasterRequest.builder().direct(direct).transcode(transcode)
+                .subtitleFormat(subtitleFormat).copyAudio(copyAudio).convertAudio(convertAudio).fmp4(fmp4)
+                .burnSubtitle(burnSubtitle).build());
+    }
+
+    /**
+     * The master playlist a player asked for, from the cache or generated.
+     *
+     * @throws IllegalArgumentException when the subtitle to burn in is not one of this media file
+     * @throws BurnInUnavailableException when this server's FFmpeg cannot draw that subtitle
+     */
+    public String getMasterPlaylist(UUID mediaFileId, MasterRequest wanted) throws IOException {
+        Path cacheFile = cacheDir(mediaFileId).resolve(wanted.cacheFilename());
 
         sharedTmp.syncFromShared(mediaFileId, cacheFile);
         if (Files.exists(cacheFile)) {
@@ -273,30 +285,40 @@ public class HlsService {
             Files.delete(cacheFile);
         }
 
-        String directoryName = readOnlyTransaction.execute(status -> {
+        MasterContext context = readOnlyTransaction.execute(status -> {
             MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
             if (mediaFile.getMediaFileStreamEntity() == null || mediaFile.getMediaFileStreamEntity().isEmpty()) {
                 return null;
             }
-            requireBurnable(mediaFile, burnSubtitle);
-            return mediaFile.getDirectoryEntity().getName();
+            requireBurnable(mediaFile, wanted.burnSubtitle());
+            return new MasterContext(mediaFile.getDirectoryEntity().getName(),
+                    hasAudioStream(mediaFile, wanted.defaultAudio()));
         });
-        if (directoryName == null) {
+        if (context == null) {
             throw new IOException("Media file not yet analyzed, no stream entries for: " + mediaFileId);
         }
+        if (!context.knowsDefaultAudio()) {
+            // An id from before the file was analyzed again: it plays, from its first track.
+            log.debug("Stream {} is not an audio stream of {}, the first one is the default", wanted.defaultAudio(), mediaFileId);
+            return getMasterPlaylist(mediaFileId, wanted.toBuilder().defaultAudio(null).build());
+        }
+        String directoryName = context.directoryName();
         requireTranscodeQueue(directoryName, mediaFileId);
         log.debug("Master playlist cache miss for {}, sending TRANSCODE_REQUESTED to directory queue {}", mediaFileId, directoryName);
 
         TranscodeRequestedData request = TranscodeRequestedData.builder()
                 .eventType(EventType.TRANSCODE_REQUESTED)
                 .mediaFileId(mediaFileId)
-                .direct(direct)
-                .transcode(transcode)
-                .subtitleFormat(subtitleFormat)
-                .copyAudio(copyAudio)
-                .convertAudio(convertAudio)
-                .fmp4(fmp4)
-                .burnSubtitleStreamId(burnSubtitle)
+                .direct(wanted.direct())
+                .transcode(wanted.transcode())
+                .subtitleFormat(wanted.subtitleFormat())
+                .copyAudio(wanted.copyAudio())
+                .convertAudio(wanted.convertAudio())
+                .convertAudioTo(wanted.convertToAc3() ? MasterRequest.AC3 : null)
+                .fmp4(wanted.fmp4())
+                .fmp4Audio(wanted.fmp4Audio())
+                .burnSubtitleStreamId(wanted.burnSubtitle())
+                .defaultAudioStreamId(wanted.defaultAudio())
                 .requestingNodeUrl(uploads.ownUrl())
                 .build();
         messageSender.sendTranscodeRequested(request, directoryName);
@@ -309,6 +331,14 @@ public class HlsService {
             messageSender.sendTranscodeRequested(request, directoryName);
             return sharedTmp.waitForMasterPlaylist(mediaFileId, cacheFile, masterPlaylistTimeoutMs / 2);
         }
+    }
+
+    private record MasterContext(String directoryName, boolean knowsDefaultAudio) {
+    }
+
+    private static boolean hasAudioStream(MediaFileEntity mediaFile, UUID streamId) {
+        return streamId == null || mediaFile.getMediaFileStreamEntity().stream()
+                .anyMatch(s -> s.getCodecType() == StreamCodecType.AUDIO && streamId.equals(s.getId()));
     }
 
     /**
@@ -377,9 +407,20 @@ public class HlsService {
                                         String requestingNodeUrl, boolean copyAudio, boolean convertAudio,
                                         boolean fmp4, UUID burnSubtitle)
             throws IOException {
+        return generateAllPlaylists(mediaFileId, MasterRequest.builder().direct(direct).transcode(transcode)
+                .subtitleFormat(subtitleFormat).copyAudio(copyAudio).convertAudio(convertAudio).fmp4(fmp4)
+                .burnSubtitle(burnSubtitle).build(), requestingNodeUrl);
+    }
+
+    /**
+     * @param requestingNodeUrl see {@link TranscodeRequestedData#getRequestingNodeUrl()}
+     * @return false when nothing was generated because another thread is generating this very
+     *         master playlist: the playlists are then not there yet when this returns
+     */
+    public boolean generateAllPlaylists(UUID mediaFileId, MasterRequest wanted, String requestingNodeUrl)
+            throws IOException {
         uploads.rememberUploadTarget(mediaFileId, requestingNodeUrl);
-        Path cacheFile = cacheDir(mediaFileId).resolve(
-                masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4, burnSubtitle));
+        Path cacheFile = cacheDir(mediaFileId).resolve(wanted.cacheFilename());
 
         // Duplicate TRANSCODE_REQUESTED events are common (poll-timeout re-sends,
         // scan-time pre-generation); keep that path DB-free.
@@ -392,25 +433,14 @@ public class HlsService {
             return false;
         }
         try {
-            if (burnSubtitle == null) {
-                generatePlaylists(mediaFileId, cacheFile, direct, transcode, subtitleFormat, copyAudio, convertAudio,
-                        fmp4, null);
-            } else {
-                // The re-encoded variants only, whatever was asked beside it: see the builder.
-                generatePlaylists(mediaFileId, cacheFile, false, true, subtitleFormat, copyAudio, false, false,
-                        burnSubtitle);
-            }
+            generatePlaylists(mediaFileId, cacheFile, wanted.effective());
             return true;
         } finally {
             mastersInGeneration.remove(cacheFile);
         }
     }
 
-    @SuppressWarnings("java:S107") // one request, described once
-    private void generatePlaylists(UUID mediaFileId, Path cacheFile, boolean direct, boolean transcode,
-                                   SubtitleFormat subtitleFormat, boolean copyAudio, boolean convertAudio,
-                                   boolean fmp4, UUID burnSubtitle)
-            throws IOException {
+    private void generatePlaylists(UUID mediaFileId, Path cacheFile, MasterRequest wanted) throws IOException {
 
         MediaFileEntity mediaFile = readOnlyTransaction.execute(status -> {
             MediaFileEntity entity = mediaFileRepository.findById(mediaFileId).orElseThrow();
@@ -428,20 +458,27 @@ public class HlsService {
         Files.createDirectories(cacheFile.getParent());
         // Fragmented MP4 only for a file whose passes sit on the timeline of the file itself:
         // that is what the video in MP4 and the sound in MPEG-TS have in common.
-        boolean fmp4Video = fmp4 && direct && fmp4TagOf(mediaFile) != null
-                && transcodeService.mayStartHalfway(resolveInputPath(mediaFile), cacheFile.getParent(), false);
+        // The same goes for sound in it.
+        boolean fmp4Video = wanted.fmp4() && wanted.direct() && fmp4TagOf(mediaFile) != null;
+        boolean fmp4Audio = wanted.fmp4Audio()
+                && mediaFile.getMediaFileStreamEntity().stream().anyMatch(HlsCodecs::fmp4Audio);
+        if ((fmp4Video || fmp4Audio)
+                && !transcodeService.mayStartHalfway(resolveInputPath(mediaFile), cacheFile.getParent(), false)) {
+            fmp4Video = false;
+            fmp4Audio = false;
+        }
+        MasterRequest request = wanted.toBuilder().fmp4(fmp4Video).fmp4Audio(fmp4Audio).build();
+        UUID burnSubtitle = request.burnSubtitle();
         if (burnSubtitle != null && BurnIn.resolve(mediaFile.getMediaFileStreamEntity(), burnSubtitle) == null) {
             log.warn("Stream {} is not a subtitle of {}, no burned-in playlists written", burnSubtitle, mediaFileId);
             return;
         }
-        String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, direct, transcode, subtitleFormat,
-                copyAudio, convertAudio, fmp4Video, burnSubtitle);
+        String masterContent = playlistBuilder.buildMasterPlaylist(mediaFile, request);
         if (!masterContent.contains(EXT_X_MEDIA) && !masterContent.contains(EXT_X_STREAM_INF)) {
             log.warn("Master playlist for {} has no stream entries (streams not yet analyzed?), skipping cache write", mediaFileId);
             return;
         }
-        preGenerateStreamPlaylists(mediaFile, mediaFileId, direct, transcode, subtitleFormat, copyAudio, convertAudio,
-                burnSubtitle);
+        preGenerateStreamPlaylists(mediaFile, mediaFileId, request);
         if (fmp4Video) {
             String filePath = resolveInputPath(mediaFile);
             writeStreamPlaylistIfAbsent(mediaFileId, filePath, FMP4_PLAYLIST,
@@ -543,7 +580,7 @@ public class HlsService {
         } else {
             AudioQuality aq = AudioQuality.fromLabel(data.getQualityLabel());
             int audioStreamIndex = data.getAudioStreamIndex();
-            segmentPrefix = SEG_AUDIO_PREFIX + audioStreamIndex + "_" + data.getQualityLabel() + "_";
+            segmentPrefix = SEG_AUDIO_PREFIX + audioStreamIndex + "_" + aq.getLabel() + "_";
             String sourceCodec = mediaFile.getMediaFileStreamEntity().stream()
                     .filter(s -> s.getStreamIndex() == audioStreamIndex)
                     .map(MediaFileStreamEntity::getCodecName)
@@ -642,7 +679,7 @@ public class HlsService {
 
         boolean[] includeQuality = {request.direct(), request.transcode(), request.transcode()};
         VideoQuality[] videoQualities = VideoQuality.values();
-        AudioQuality[] audioQualities = AudioQuality.values();
+        List<AudioQuality> audioQualities = AudioQuality.BESIDE_VIDEO;
 
         List<MediaFileStreamEntity> audioStreams = audioStreamsToTranscode(mediaFile, filter);
 
@@ -656,8 +693,8 @@ public class HlsService {
             }
         }
 
-        for (int qi = 0; qi < audioQualities.length; qi++) {
-            AudioQuality aq = audioQualities[qi];
+        for (int qi = 0; qi < audioQualities.size(); qi++) {
+            AudioQuality aq = audioQualities.get(qi);
             if (includeQuality[qi] && producesAudioPass(aq, filter)) {
                 String qualityLabel = aq.getLabel();
                 for (MediaFileStreamEntity audioStream : audioStreams) {
@@ -856,18 +893,40 @@ public class HlsService {
                 out -> transcodeService.generateFmp4Init(ctx.filePath(), out, ctx.codecName()));
     }
 
+    /** The initialization segment of an audio stream in fragmented MP4, made on the spot like that of the video. */
+    public Path getFmp4AudioInit(UUID mediaFileId, int streamIdx) throws IOException {
+        Path cacheFile = cacheDir(mediaFileId).resolve(SEG_AUDIO_PREFIX + streamIdx + "_"
+                + HlsPlaylistBuilder.FMP4_LABEL + "_" + HlsPlaylistBuilder.FMP4_INIT_SUFFIX);
+        sharedTmp.syncFromShared(mediaFileId, cacheFile);
+        if (Files.exists(cacheFile)) {
+            Files.setLastModifiedTime(cacheFile, FileTime.fromMillis(System.currentTimeMillis()));
+            return cacheFile;
+        }
+        String filePath = readOnlyTransaction.execute(status -> {
+            MediaFileEntity mediaFile = mediaFileRepository.findById(mediaFileId).orElseThrow();
+            return mediaFile.getMediaFileStreamEntity().stream()
+                    .anyMatch(s -> s.getStreamIndex() == streamIdx && HlsCodecs.fmp4Audio(s))
+                    ? resolveInputPath(mediaFile) : null;
+        });
+        if (filePath == null) {
+            throw new SegmentUnavailableException("No fragmented MP4 for audio stream " + streamIdx + " of " + mediaFileId);
+        }
+        return getCachedOrGenerateBinary(cacheFile,
+                out -> transcodeService.generateFmp4AudioInit(filePath, out, streamIdx));
+    }
+
     /**
-     * Returns path to (cached) audio-only .ts segment.
+     * Returns path to (cached) audio-only segment.
      * <p>
-     * All qualities (including {@code copy}) use {@code seg_audio_{streamIdx}_{bitrate}_%05d.ts},
-     * produced by a background FFmpeg pass; the first request for a quality sends a
+     * All qualities (including {@code copy}) use {@code seg_audio_{streamIdx}_{bitrate}_%05d.ts}
+     * ({@code .m4s} for the copy in fragmented MP4), produced by a background FFmpeg pass; the first request for a quality sends a
      * {@code TRANSCODE_PASS_REQUESTED} event.
      * Legacy format {@code seg_audio_{start}_{duration}_{streamIdx}_copy.ts} (one segment spanning
      * the whole file) is still generated on demand for playlists cached before copy audio became
      * segmented; the cache retention window retires those.
      */
     public Path getAudioSegment(UUID mediaFileId, String segmentFilename) throws IOException {
-        String[] parts = segmentFilename.replace(".ts", "").split("_");
+        String[] parts = segmentFilename.replace(".ts", "").replace(PassWorkDir.FMP4_SUFFIX, "").split("_");
         Path cacheFile = cacheDir(mediaFileId).resolve(segmentFilename);
 
         if ("copy".equals(parts[parts.length - 1])) {
@@ -1278,10 +1337,12 @@ public class HlsService {
 
     // ========== Stream playlist pre-generation ==========
 
-    private void preGenerateStreamPlaylists(MediaFileEntity mediaFile, UUID mediaFileId,
-                                             boolean direct, boolean transcode,
-                                             SubtitleFormat subtitleFormat, boolean copyAudio,
-                                             boolean convertAudio, UUID burnSubtitle) throws IOException {
+    private void preGenerateStreamPlaylists(MediaFileEntity mediaFile, UUID mediaFileId, MasterRequest request)
+            throws IOException {
+        boolean direct = request.direct();
+        boolean transcode = request.transcode();
+        SubtitleFormat subtitleFormat = request.subtitleFormat();
+        UUID burnSubtitle = request.burnSubtitle();
         String filePath = resolveInputPath(mediaFile);
         boolean audioOnly = isAudioOnly(mediaFile);
         seedProbeCachesForAudioOnly(new StreamPlaylistContext(filePath, audioOnly,
@@ -1307,7 +1368,6 @@ public class HlsService {
         boolean[] includeVideo = audioOnly
                 ? new boolean[]{true, true, true}
                 : new boolean[]{direct, transcode, transcode};
-        AudioQuality[] audioQualities = AudioQuality.values();
 
         boolean hasVideoStream = streams.stream().anyMatch(HlsPlaylistBuilder::isRealVideoStream);
         if (transcodeService.getCachedKeyframes(filePath).isEmpty() && !audioOnly) {
@@ -1320,12 +1380,17 @@ public class HlsService {
             preGenerateVideoPlaylists(mediaFileId, filePath, includeVideo);
         }
 
-        // The copy audio also goes with re-encoded video when the master was asked for that way.
-        // And the AAC audio goes with copied video when it was asked for that way.
-        boolean aacForCopy = convertAudio && direct && hasVideoStream;
-        boolean[] includeAudio = {includeVideo[0] || (copyAudio && transcode), includeVideo[1] || aacForCopy,
-                includeVideo[2]};
-        preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams, audioQualities, includeAudio);
+        // Every rendition the master names, and beside them the copy, 192k and 64k ones that go
+        // with the video qualities asked for: a player that still holds an older master asks for those.
+        for (int i = 0; i < includeVideo.length; i++) {
+            if (!includeVideo[i]) continue;
+            AudioQuality quality = AudioQuality.BESIDE_VIDEO.get(i);
+            preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams, _ -> quality);
+        }
+        for (HlsPlaylistBuilder.AudioGroup group : HlsPlaylistBuilder.groupsOf(request)) {
+            preGenerateAudioPlaylists(mediaFileId, filePath, audioStreams,
+                    stream -> group.qualityOf(stream, request.fmp4Audio()));
+        }
         if (burnSubtitle != null) {
             // The one subtitle is in the picture: no renditions, and no sprite sheets to warm up.
             return;
@@ -1410,21 +1475,11 @@ public class HlsService {
         }
     }
 
-    private void preGenerateAudioPlaylists(UUID mediaFileId, String filePath,
-                                            List<MediaFileStreamEntity> audioStreams,
-                                            AudioQuality[] audioQualities, boolean[] includeVideo) throws IOException {
-        for (int qi = 0; qi < audioQualities.length; qi++) {
-            if (!includeVideo[qi]) continue;
-            AudioQuality aq = audioQualities[qi];
-            for (MediaFileStreamEntity as : audioStreams) {
-                // Copy audio is segmented like every other quality — see HlsPlaylistBuilder.
-                String filename = String.format(Locale.ROOT, "stream_audio_%d_%s" + EXT_M3U8, as.getStreamIndex(), aq.getLabel());
-                int streamIndex = as.getStreamIndex();
-                String bitrateLabel = aq.getLabel();
-                SegmentGrid grid = transcodeService.gridFor(filePath, StreamRole.audio(streamIndex));
-                writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
-                        (start, dur, idx) -> String.format(Locale.ROOT, "seg_audio_%d_%s_%05d.ts", streamIndex, bitrateLabel, idx));
-            }
+    private void preGenerateAudioPlaylists(UUID mediaFileId, String filePath, List<MediaFileStreamEntity> audioStreams,
+                                           Function<MediaFileStreamEntity, AudioQuality> servedAs) throws IOException {
+        for (MediaFileStreamEntity as : audioStreams) {
+            writeStreamPlaylistIfAbsent(mediaFileId, filePath, HlsPlaylistBuilder.audioPlaylistName(as, servedAs.apply(as)),
+                    transcodeService.gridFor(filePath, StreamRole.audio(as.getStreamIndex())));
         }
     }
 
@@ -1461,7 +1516,8 @@ public class HlsService {
         boolean[][] directTranscodeCombos = {{true, false}, {false, true}, {true, true}};
         for (boolean[] combo : directTranscodeCombos) {
             for (SubtitleFormat format : SubtitleFormat.values()) {
-                Path variantFile = cacheDir(mediaFileId).resolve(masterCacheFilename(combo[0], combo[1], format, false, false));
+                Path variantFile = cacheDir(mediaFileId).resolve(MasterRequest.builder()
+                        .direct(combo[0]).transcode(combo[1]).subtitleFormat(format).build().cacheFilename());
                 if (Files.exists(variantFile)) {
                     continue;
                 }
@@ -1705,36 +1761,6 @@ public class HlsService {
     private static boolean isCurrentMaster(String cached) {
         return (cached.contains(EXT_X_MEDIA) || cached.contains(EXT_X_STREAM_INF))
                 && cached.contains(HlsPlaylistBuilder.MASTER_TAG);
-    }
-
-    /**
-     * Single source of the master-playlist cache key: getMasterPlaylist polls for the
-     * exact filename generateAllPlaylists writes, so the format must never drift.
-     */
-    private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
-                                              boolean copyAudio, boolean convertAudio) {
-        return masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, false);
-    }
-
-    private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
-                                              boolean copyAudio, boolean convertAudio, boolean fmp4) {
-        return String.format(Locale.ROOT, "master_d%d_t%d_s%s%s%s%s" + EXT_M3U8,
-                direct ? 1 : 0, transcode ? 1 : 0, subtitleFormat.name(), copyAudio ? "_acopy" : "",
-                convertAudio ? "_aconv" : "", fmp4 ? "_fmp4" : "");
-    }
-
-    /**
-     * With a subtitle burned in only the audio choice is left of the request: one cache entry
-     * for whatever {@code direct}, {@code transcode}, the subtitle format and the rest said.
-     */
-    @SuppressWarnings("java:S107") // one request, described once
-    private static String masterCacheFilename(boolean direct, boolean transcode, SubtitleFormat subtitleFormat,
-                                              boolean copyAudio, boolean convertAudio, boolean fmp4,
-                                              UUID burnSubtitle) {
-        if (burnSubtitle == null) {
-            return masterCacheFilename(direct, transcode, subtitleFormat, copyAudio, convertAudio, fmp4);
-        }
-        return "master_burn-" + burnSubtitle + (copyAudio ? "_acopy" : "") + EXT_M3U8;
     }
 
     /**

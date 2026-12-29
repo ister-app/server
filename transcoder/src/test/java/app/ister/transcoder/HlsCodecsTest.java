@@ -82,11 +82,12 @@ class HlsCodecsTest {
 
     @Test
     void audioThatIsPassedOnKeepsItsNameAndEverythingElseIsAac() {
-        assertEquals("ac-3", HlsCodecs.audio(video("ac3"), true));
-        assertEquals("ec-3", HlsCodecs.audio(video("EAC3"), true));
-        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video("ac3"), false));
-        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video("flac"), true));
-        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video(null), true));
+        assertEquals("ac-3", HlsCodecs.audio(video("ac3"), AudioQuality.COPY));
+        assertEquals("ec-3", HlsCodecs.audio(video("EAC3"), AudioQuality.COPY_FMP4));
+        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video("ac3"), AudioQuality.Q192K));
+        assertEquals("ac-3", HlsCodecs.audio(video("dts"), AudioQuality.AC3));
+        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video("flac"), AudioQuality.COPY));
+        assertEquals(HlsCodecs.AAC, HlsCodecs.audio(video(null), AudioQuality.COPY));
     }
 
     @Test

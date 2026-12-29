@@ -651,6 +651,8 @@ class HlsTranscodeServiceTest {
         assertTrue(HlsTranscodeService.copiesItsStream("id_video_copy@40"));
         assertTrue(HlsTranscodeService.copiesItsStream("id_video_fmp4"));
         assertTrue(HlsTranscodeService.copiesItsStream("id_audio_3_copy@7"));
+        assertTrue(HlsTranscodeService.copiesItsStream("id_audio_3_fmp4@7"));
+        assertFalse(HlsTranscodeService.copiesItsStream("id_audio_3_ac3"));
         assertFalse(HlsTranscodeService.copiesItsStream("id_video_720p"));
         assertFalse(HlsTranscodeService.copiesItsStream("id_audio_3_192k"));
         assertFalse(HlsTranscodeService.copiesItsStream("nothing"));

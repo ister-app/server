@@ -186,6 +186,49 @@ class HlsSeekPassFfmpegTest {
     }
 
     @Test
+    void surroundSoundBecomesAc3WithItsChannelsAndMatchesFromHalfway() throws IOException {
+        Path src = FfmpegTestMedia.withSound(jaffree, matroska(), tempDir.resolve("surround.mkv"), "truehd", "5.1");
+        int count = service.gridFor(src.toString(), StreamRole.audio(1)).segmentCount();
+
+        service.startAudioPass(src.toString(), fromZero, 1, AudioQuality.AC3, "truehd");
+        service.startAudioPass(src.toString(), fromHalfway, 1, AudioQuality.AC3, "truehd", false, from(HALFWAY));
+
+        Path first = fromZero.resolve("seg_audio_1_ac3_00000.ts");
+        assertEquals("ac3", FfmpegTestMedia.audioCodec(jaffree, first));
+        assertEquals(6, FfmpegTestMedia.channels(jaffree, first));
+        assertEquals(count, FfmpegTestMedia.segments(fromZero, "seg_audio_1_ac3_").size());
+        // Exactly the segments from HALFWAY: the warm-up frames in front must not surface as a segment.
+        assertSameSegmentsFrom(HALFWAY, "seg_audio_1_ac3_", count);
+        assertFalse(Files.exists(fromHalfway.resolve(HlsTranscodeService.LEGACY_TIMING_MARKER)));
+    }
+
+    @Test
+    void ac3KeepsStereoAndBringsSevenOneDownToFiveOne() {
+        for (var expected : java.util.Map.of("stereo", 2, "7.1", 6).entrySet()) {
+            Path src = FfmpegTestMedia.withSound(jaffree, matroska(), tempDir.resolve(expected.getKey() + ".mkv"),
+                    "pcm_s16le", expected.getKey());
+            Path dir = tempDir.resolve("out-" + expected.getKey());
+            service.startAudioPass(src.toString(), dir, 1, AudioQuality.AC3, "pcm_s16le");
+            assertEquals(expected.getValue(), FfmpegTestMedia.channels(jaffree, dir.resolve("seg_audio_1_ac3_00000.ts")));
+        }
+    }
+
+    @Test
+    void ac3ThatStartsLaterThanTheVideoKeepsItsOffsetFromHalfway() throws IOException {
+        // Not twenty seconds: that is exactly 625 frames, and one sample of rounding in the
+        // container then decides whether the encoder closes with one more.
+        Path plain = FfmpegTestMedia.source(jaffree, tempDir, 20.0, 19.71, "plain.mkv", "ac3", 2);
+        Path src = FfmpegTestMedia.remux(jaffree, plain, tempDir.resolve("late-ac3.mkv"), 0.337);
+        Path other = FfmpegTestMedia.withCodec(jaffree, src, tempDir.resolve("late-flac.mkv"), "flac");
+        int count = service.gridFor(other.toString(), StreamRole.audio(1)).segmentCount();
+
+        service.startAudioPass(other.toString(), fromZero, 1, AudioQuality.AC3, "flac");
+        service.startAudioPass(other.toString(), fromHalfway, 1, AudioQuality.AC3, "flac", false, from(HALFWAY));
+
+        assertSameSegmentsFrom(HALFWAY, "seg_audio_1_ac3_", count);
+    }
+
+    @Test
     void aacInMp4IsCopiedFromHalfwayOnTheSamePackets() throws IOException {
         // AAC is the codec the transcode qualities target, so it is stream-copied; MP4 stores
         // its timestamps in 1/sample-rate units rather than milliseconds.

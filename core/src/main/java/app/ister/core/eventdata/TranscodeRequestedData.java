@@ -36,10 +36,19 @@ public class TranscodeRequestedData extends MessageData {
      */
     private Boolean convertAudio;
     /**
+     * What {@link #convertAudio} converts to: {@code ac3} for Dolby Digital with the channels of
+     * the source. Null (the rule, and any message from an older node) = AAC stereo.
+     */
+    private String convertAudioTo;
+    /**
      * Give the stream-copy (direct) video variant in fragmented MP4 instead of MPEG-TS, where the
      * video can be held that way. Null (a message from an older node) counts as false.
      */
     private Boolean fmp4;
+    /** Give Dolby Digital Plus that is passed on as it is in fragmented MP4 as well. Null counts as false. */
+    private Boolean fmp4Audio;
+    /** The audio stream the player is to start with. Null (also from an older node) = the first. */
+    private UUID defaultAudioStreamId;
     /**
      * The subtitle stream to draw into the picture of the re-encoded variants, for a player that
      * cannot show subtitles itself. Null (the rule, and any message from an older node) = none.

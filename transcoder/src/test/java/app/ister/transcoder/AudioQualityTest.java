@@ -22,6 +22,13 @@ class AudioQualityTest {
     }
 
     @Test
+    void whatIsMadeBesideTheVideoQualitiesIsOnePerVideoQuality() {
+        assertEquals(VideoQuality.values().length, AudioQuality.BESIDE_VIDEO.size());
+        assertEquals(AudioQuality.AC3, AudioQuality.fromLabel("ac3"));
+        assertEquals(AudioQuality.COPY_FMP4, AudioQuality.fromLabel("fmp4"));
+    }
+
+    @Test
     void fromLabelUnknownThrows() {
         assertThrows(IllegalArgumentException.class, () -> AudioQuality.fromLabel("999k"));
     }

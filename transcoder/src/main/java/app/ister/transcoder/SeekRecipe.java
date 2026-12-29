@@ -22,8 +22,9 @@ import java.util.stream.Collectors;
  *   <li>With {@code -ss} before the input FFmpeg rebases timestamps to the seek point;
  *       {@code -initial_offset} puts them back. For a stream copy {@code -copypriorss 0} drops
  *       what the demuxer returns before the seek point (it lands on a keyframe earlier).</li>
- *   <li>The AAC encoder emits one priming packet before the first real one, and its frames sit
- *       on a 1024-sample grid counted from where decoding began. A pass that starts halfway
+ *   <li>An audio encoder starts its first packet earlier than the first sample it was given (AAC
+ *       by a whole frame, AC-3 by 256 samples), and its frames sit on a grid (1024 samples for
+ *       AAC, 1536 for AC-3) counted from where decoding began. A pass that starts halfway
  *       therefore begins decoding <i>on that grid</i>, a few frames early, and lets the priming
  *       packet and the warm-up frames fall into a throwaway segment {@code k-1}.</li>
  * </ul>
@@ -47,11 +48,17 @@ public record SeekRecipe(double seekTo, boolean dropPriorPackets, double initial
     /** How far before a grid time a packet may sit and still open that segment. */
     static final double CUT_TOLERANCE = 0.05;
 
-    /** Sample rate every AAC re-encode produces. */
+    /** Sample rate every audio re-encode produces. */
     static final double AAC_SAMPLE_RATE = 48000.0;
 
     /** One AAC frame. */
     static final double AAC_FRAME = 1024.0 / AAC_SAMPLE_RATE;
+
+    /** One AC-3 frame. */
+    static final double AC3_FRAME = 1536.0 / AAC_SAMPLE_RATE;
+
+    /** How much earlier than its first sample FFmpeg's AC-3 encoder starts its first packet. */
+    static final double AC3_PRIMING = 256.0 / AAC_SAMPLE_RATE;
 
     /**
      * Frames encoded and discarded before the first one that is kept. AAC frames overlap their
@@ -111,29 +118,46 @@ public record SeekRecipe(double seekTo, boolean dropPriorPackets, double initial
      *               time) — the zero point of the encoder's frame grid
      */
     static SeekRecipe aacEncode(SegmentGrid grid, int k, double origin) {
+        return audioEncode(grid, k, origin, AAC_FRAME, AAC_FRAME);
+    }
+
+    /** Audio, re-encoded to AC-3; {@code origin} as in {@link #aacEncode}. */
+    static SeekRecipe ac3Encode(SegmentGrid grid, int k, double origin) {
+        return audioEncode(grid, k, origin, AC3_FRAME, AC3_PRIMING);
+    }
+
+    /**
+     * @param frame   the duration of one frame of the encoder
+     * @param priming how much earlier than the first sample its first packet starts
+     */
+    private static SeekRecipe audioEncode(SegmentGrid grid, int k, double origin, double frame, double priming) {
         List<Double> starts = grid.starts();
         if (k <= 0) {
-            double priming = origin - AAC_FRAME;
+            double firstWritten = origin - priming;
             return new SeekRecipe(Double.NaN, false, Double.NaN,
-                    relative(starts, 0, priming), null, 0, 0, priming);
+                    relative(starts, 0, firstWritten), null, 0, 0, firstWritten);
         }
-        double firstKept = firstAacFrame(starts.get(k), origin);
-        double decodeFrom = firstKept - AAC_WARM_UP_FRAMES * AAC_FRAME;
-        double priming = decodeFrom - AAC_FRAME;
+        double firstKept = firstFrame(starts.get(k), origin - priming, frame);
+        double firstWritten = firstKept - (AAC_WARM_UP_FRAMES + (priming < frame ? 0 : 1)) * frame;
+        double decodeFrom = firstWritten + priming;
         List<Double> times = new ArrayList<>();
         // The throwaway segment ends where the first kept frame begins. Half a frame of slack
         // either side: the muxer cuts on "at or after", and the frame times are not exact in
         // floating point.
-        times.add(firstKept - AAC_FRAME / 2 + CUT_TOLERANCE - priming);
-        times.addAll(relative(starts, k, priming));
+        times.add(firstKept - frame / 2 + CUT_TOLERANCE - firstWritten);
+        times.addAll(relative(starts, k, firstWritten));
         return new SeekRecipe(decodeFrom, false, decodeFrom, times, null, k - 1, k, firstKept);
     }
 
     /** The first frame on the encoder's grid that a from-zero pass puts in the segment at {@code gridTime}. */
     static double firstAacFrame(double gridTime, double origin) {
+        return firstFrame(gridTime, origin, AAC_FRAME);
+    }
+
+    private static double firstFrame(double gridTime, double origin, double frame) {
         double threshold = gridTime - CUT_TOLERANCE;
-        long frames = (long) Math.ceil((threshold - origin) / AAC_FRAME - 1e-9);
-        return origin + frames * AAC_FRAME;
+        long frames = (long) Math.ceil((threshold - origin) / frame - 1e-9);
+        return origin + frames * frame;
     }
 
     /** {@code grid[i] - reference} for every {@code i > from}. */
