@@ -30,11 +30,16 @@ import java.util.Set;
  * <p>The public host is derived from {@code app.ister.server.url} — already required config — in
  * both schemes and on any port. {@code app.ister.server.websocket.allowed-origins} adds further
  * origins (or patterns, {@code *} for all) for deployments served under more than one name.
+ * The app on a television is always allowed: it is no page of any host, and its origin is a name
+ * no website can take.
  * Clients that send no {@code Origin} at all (the Dart client) are unaffected: the check only
  * looks at an Origin header when there is one.
  */
 @Configuration
 public class GraphQlWebSocketOriginConfig {
+
+    /** What the webOS app of Girens sends as its origin. */
+    static final String WEBOS_APP = "file://nl.g4d.girens-webos";
 
     /**
      * Static so the post-processor is created before the beans it inspects; the properties are
@@ -53,6 +58,7 @@ public class GraphQlWebSocketOriginConfig {
         if (patterns.contains("*")) {
             return List.of("*");
         }
+        patterns.add(WEBOS_APP);
         String host = publicHost(serverUrl);
         if (host != null) {
             patterns.add("http://" + host);

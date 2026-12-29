@@ -81,7 +81,8 @@ origin" betekent. Achter een proxy die TLS termineert spreekt de app zelf gewoon
 browser op `https://<publieke host>` is niet dezelfde origin als het `http://…:8080`-verzoek dat de
 app ziet en de handshake krijgt een 403 — terwijl alle gewone HTTP-aanroepen blijven werken. We
 bouwen die interceptor daarom opnieuw op met de publieke host uit `app.ister.server.url` (beide
-schema's, elke poort), aangevuld met wat `app.ister.server.websocket.allowed-origins` toevoegt. Op
+schema's, elke poort), aangevuld met wat `app.ister.server.websocket.allowed-origins` toevoegt. De webOS-app van
+Girens mag er altijd in: haar origin, `file://nl.g4d.girens-webos`, is geen host die een website kan hebben. Op
 forwarded headers leunen we niet: die helpen alleen als de proxy ze stuurt *én*
 `server.forward-headers-strategy` aanstaat. Een client die geen `Origin` stuurt (de Dart-client)
 had er nooit last van.
