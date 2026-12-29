@@ -5,6 +5,7 @@ import com.github.kokorin.jaffree.LogLevel;
 import com.github.kokorin.jaffree.StreamType;
 import com.github.kokorin.jaffree.ffprobe.FFprobe;
 import com.github.kokorin.jaffree.ffprobe.FFprobeResult;
+import com.github.kokorin.jaffree.ffprobe.Frame;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -518,16 +519,24 @@ public class FfprobeService {
         }
     }
 
-    /** How the colours of the video are to be read ({@code smpte2084}); null when the file does not say. */
+    /**
+     * How the colours of the video are to be read ({@code smpte2084}); null when the file does not say.
+     * Some files say it of the picture alone and not of the stream, so the first one is looked at as well.
+     */
     public String getColorTransfer(String filePath) {
         FFprobeResult result = jaffree.getFFPROBE()
-                .setShowEntries("stream=index,color_transfer")
+                .setShowEntries("stream=index,color_transfer:frame=color_transfer")
                 .setSelectStreams("v:0")
+                .setReadIntervals("%+#1")
                 .setInput(filePath)
                 .setLogLevel(LogLevel.ERROR)
                 .execute();
-        if (result.getStreams() == null || result.getStreams().isEmpty()) return null;
-        return result.getStreams().getFirst().getColorTransfer();
+        String ofStream = result.getStreams() == null || result.getStreams().isEmpty() ? null
+                : result.getStreams().getFirst().getColorTransfer();
+        if (ofStream != null && !"unknown".equals(ofStream)) return ofStream;
+        return result.getFrames() != null && !result.getFrames().isEmpty()
+                && result.getFrames().getFirst() instanceof Frame picture
+                ? picture.getProbeData().getString("color_transfer") : null;
     }
 
     /**

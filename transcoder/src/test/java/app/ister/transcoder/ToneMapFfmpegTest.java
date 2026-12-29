@@ -68,6 +68,20 @@ class ToneMapFfmpegTest {
         return file;
     }
 
+    @Test
+    void hdrIsFoundWhereOnlyThePictureSaysIt() {
+        Path file = tempDir.resolve("picture.mkv");
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromUrl("color=c=red:size=320x180:rate=24:duration=1").setFormat("lavfi"))
+                .addOutput(UrlOutput.toPath(file).addArguments("-pix_fmt", "yuv420p10le")
+                        .addArguments("-c:v", "libx265").addArguments("-x265-params",
+                                "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+                        .addArguments("-colorspace", "bt2020nc"))
+                .setOverwriteOutput(true).setLogLevel(LogLevel.ERROR).execute();
+
+        assertEquals("smpte2084", new FfprobeService(jaffree).getColorTransfer(file.toString()));
+    }
+
     /** The mean saturation of the first picture of {@code video}. */
     private static double saturation(Path video) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(FfmpegTestMedia.FFMPEG_DIR + "/ffmpeg", "-v", "error", "-i", video.toString(),
