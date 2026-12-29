@@ -46,7 +46,7 @@ class GraphQlWebSocketOriginConfigTest {
 
     @Test
     void withoutAPublicUrlOnlyTheTelevisionAppIsAdded() {
-        assertEquals(List.of("file://nl.g4d.girens-webos"),
+        assertEquals(List.of("null"),
                 GraphQlWebSocketOriginConfig.allowedOriginPatterns("", new String[0]));
     }
 
@@ -56,11 +56,11 @@ class GraphQlWebSocketOriginConfigTest {
         interceptor.setAllowedOriginPatterns(
                 GraphQlWebSocketOriginConfig.allowedOriginPatterns("https://media.droogers.cloud", new String[0]));
 
-        assertTrue(allows(interceptor, "file://nl.g4d.girens-webos"));
+        // What a television sends: its app is a page from a file, which has no origin to name.
+        assertTrue(allows(interceptor, "null"));
         assertTrue(allows(interceptor, "https://media.droogers.cloud"));
         assertFalse(allows(interceptor, "file://nl.example.other"));
-        assertFalse(allows(interceptor, "https://nl.g4d.girens-webos"));
-        assertFalse(allows(interceptor, "null"));
+        assertFalse(allows(interceptor, "https://example.org"));
     }
 
     private static boolean allows(OriginHandshakeInterceptor interceptor, String origin) throws Exception {

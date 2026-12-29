@@ -82,7 +82,8 @@ browser op `https://<publieke host>` is niet dezelfde origin als het `http://…
 app ziet en de handshake krijgt een 403 — terwijl alle gewone HTTP-aanroepen blijven werken. We
 bouwen die interceptor daarom opnieuw op met de publieke host uit `app.ister.server.url` (beide
 schema's, elke poort), aangevuld met wat `app.ister.server.websocket.allowed-origins` toevoegt. De webOS-app van
-Girens mag er altijd in: haar origin, `file://nl.g4d.girens-webos`, is geen host die een website kan hebben. Op
+Girens mag er altijd in: als pagina uit een bestand stuurt zij de origin `null`. Een afgeschermd frame van een
+website stuurt dat ook, maar heeft er niets aan: wie er vraagt blijkt uit het token in `connection_init`, nooit uit een cookie. Op
 forwarded headers leunen we niet: die helpen alleen als de proxy ze stuurt *én*
 `server.forward-headers-strategy` aanstaat. Een client die geen `Origin` stuurt (de Dart-client)
 had er nooit last van.

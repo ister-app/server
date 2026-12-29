@@ -80,7 +80,8 @@ only". Behind a TLS-terminating proxy the app itself speaks plain HTTP, so a bro
 handshake gets a 403 — while every plain HTTP call keeps working. We therefore rebuild that
 interceptor with the public host from `app.ister.server.url` (both schemes, any port), plus
 whatever `app.ister.server.websocket.allowed-origins` adds. The webOS app of Girens is always let in:
-its origin, `file://nl.g4d.girens-webos`, is no host a website can have. Forwarded headers are not relied on:
+a page from a file, it sends the origin `null`. A sandboxed frame of a website sends that too, which gives it
+nothing: who asks is told by the token in `connection_init`, never by a cookie. Forwarded headers are not relied on:
 they only help when the proxy sends them *and* `server.forward-headers-strategy` is set. A client
 that sends no `Origin` (the Dart client) was never affected.
 
