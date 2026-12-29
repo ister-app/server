@@ -317,6 +317,7 @@ public class HlsService {
                 .convertAudioTo(wanted.convertToAc3() ? MasterRequest.AC3 : null)
                 .fmp4(wanted.fmp4())
                 .fmp4Audio(wanted.fmp4Audio())
+                .maxHeight(wanted.fullHd() ? VideoQuality.Q1080P.getHeight() : null)
                 .burnSubtitleStreamId(wanted.burnSubtitle())
                 .defaultAudioStreamId(wanted.defaultAudio())
                 .requestingNodeUrl(uploads.ownUrl())
@@ -678,7 +679,7 @@ public class HlsService {
         List<TranscodePassRequestedData> pending = new ArrayList<>();
 
         boolean[] includeQuality = {request.direct(), request.transcode(), request.transcode()};
-        VideoQuality[] videoQualities = VideoQuality.values();
+        List<VideoQuality> videoQualities = VideoQuality.ORDINARY;
         List<AudioQuality> audioQualities = AudioQuality.BESIDE_VIDEO;
 
         List<MediaFileStreamEntity> audioStreams = audioStreamsToTranscode(mediaFile, filter);
@@ -687,9 +688,9 @@ public class HlsService {
         // -map 0:v:0 would grab embedded cover art and fail (or transcode a JPEG).
         boolean hasVideo = mediaFile.getMediaFileStreamEntity().stream()
                 .anyMatch(HlsPlaylistBuilder::isRealVideoStream);
-        for (int i = 0; hasVideo && i < videoQualities.length; i++) {
-            if (includeQuality[i] && !exceedsQualityCap(videoQualities[i], filter)) {
-                pendingVideoPass(mediaFileId, inputPath, videoQualities[i], request.resumeMilliseconds()).ifPresent(pending::add);
+        for (int i = 0; hasVideo && i < videoQualities.size(); i++) {
+            if (includeQuality[i] && !exceedsQualityCap(videoQualities.get(i), filter)) {
+                pendingVideoPass(mediaFileId, inputPath, videoQualities.get(i), request.resumeMilliseconds()).ifPresent(pending::add);
             }
         }
 
@@ -1378,6 +1379,9 @@ public class HlsService {
             preGenerateBurnInPlaylists(mediaFileId, filePath, burnSubtitle);
         } else if (hasVideoStream) {
             preGenerateVideoPlaylists(mediaFileId, filePath, includeVideo);
+            if (HlsPlaylistBuilder.offersFullHd(request, streams)) {
+                preGenerateVideoPlaylist(mediaFileId, filePath, VideoQuality.Q1080P);
+            }
         }
 
         // Every rendition the master names, and beside them the copy, 192k and 64k ones that go
@@ -1402,7 +1406,7 @@ public class HlsService {
     /** The playlists of the re-encoded variants with a subtitle burned in; they share the grid of the ordinary ones. */
     private void preGenerateBurnInPlaylists(UUID mediaFileId, String filePath, UUID burnSubtitle) throws IOException {
         SegmentGrid grid = transcodeService.gridFor(filePath, StreamRole.videoEncode());
-        for (VideoQuality vq : VideoQuality.values()) {
+        for (VideoQuality vq : VideoQuality.ORDINARY) {
             if (vq == VideoQuality.COPY) continue;
             String label = BurnIn.label(vq, burnSubtitle);
             writeStreamPlaylistIfAbsent(mediaFileId, filePath, STREAM_VIDEO_PREFIX + label + EXT_M3U8, grid,
@@ -1462,17 +1466,17 @@ public class HlsService {
     }
 
     private void preGenerateVideoPlaylists(UUID mediaFileId, String filePath, boolean[] includeVideo) throws IOException {
-        VideoQuality[] videoQualities = VideoQuality.values();
-        for (int i = 0; i < videoQualities.length; i++) {
-            if (!includeVideo[i]) continue;
-            VideoQuality vq = videoQualities[i];
-            String filename = STREAM_VIDEO_PREFIX + vq.getLabel() + EXT_M3U8;
-            String qualityLabel = vq.getLabel();
-            SegmentGrid grid = transcodeService.gridFor(filePath,
-                    vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
-            writeStreamPlaylistIfAbsent(mediaFileId, filePath, filename, grid,
-                    (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", qualityLabel, idx));
+        for (int i = 0; i < includeVideo.length; i++) {
+            if (includeVideo[i]) preGenerateVideoPlaylist(mediaFileId, filePath, VideoQuality.ORDINARY.get(i));
         }
+    }
+
+    private void preGenerateVideoPlaylist(UUID mediaFileId, String filePath, VideoQuality vq) throws IOException {
+        String qualityLabel = vq.getLabel();
+        SegmentGrid grid = transcodeService.gridFor(filePath,
+                vq == VideoQuality.COPY ? StreamRole.videoCopy() : StreamRole.videoEncode());
+        writeStreamPlaylistIfAbsent(mediaFileId, filePath, STREAM_VIDEO_PREFIX + qualityLabel + EXT_M3U8, grid,
+                (start, dur, idx) -> String.format(Locale.ROOT, "seg_video_%s_%05d.ts", qualityLabel, idx));
     }
 
     private void preGenerateAudioPlaylists(UUID mediaFileId, String filePath, List<MediaFileStreamEntity> audioStreams,

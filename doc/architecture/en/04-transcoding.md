@@ -126,7 +126,7 @@ Three parameters of `master.m3u8` are for such a player:
   (`stream_audio_<n>_copy`), every other one becomes Dolby Digital at 640 kbit/s
   (`stream_audio_<n>_ac3`) with the channels it has: stereo stays stereo, 7.1 becomes 5.1. A server
   from before this ignores `convertAudioTo` and answers with `audio-192k`, by which a player tells
-  the two apart. The re-encoded variants keep AAC.
+  the two apart. Beside a copy variant the re-encoded ones keep AAC.
 - **`fmp4Audio=true`**: Dolby Digital Plus (and the Atmos in it) that is passed on as it is comes in
   fragmented MP4, the only form hls.js reads it in: `stream_audio_<n>_fmp4.m3u8`, with
   `seg_audio_<n>_fmp4_init.mp4` as its `EXT-X-MAP`. Other sound stays MPEG-TS. As for the video
@@ -137,6 +137,25 @@ Three parameters of `master.m3u8` are for such a player:
 
 An AC-3 pass may begin halfway like an AAC one, on the encoder's own grid of 1536 samples
 (`SeekRecipe.ac3Encode`).
+
+### A player that cannot show the video as it is
+
+Such a player asks for `direct=false&transcode=true`, and may still ask for as much of the file as
+it plays:
+
+- **`maxHeight=1080`** adds a 1080p variant (5 Mbit/s) above the 720p one, for a file that is larger
+  than 720p. It is never there unasked, never made ahead, and not for a burned-in subtitle: on the
+  CPU it costs about twice what 720p does. A server from before this ignores it and stops at 720p.
+- **`convertAudio=true&convertAudioTo=ac3`** without `direct` gives the re-encoded variants the group
+  `audio-ac3` described above, so that a film in a video format the player lacks keeps its surround
+  sound.
+
+A picture in HDR (`smpte2084` or `arib-std-b67`) is tone mapped to BT.709 when it is re-encoded
+(`ToneMap`): the variants are 8-bit H.264, which a player shows as an ordinary picture, and
+untouched the colours of HDR come out washed out. FFmpeg does this on the CPU, after scaling down,
+with the `zscale` and `tonemap` filters; with `nvdec` the decoding and the scaling stay on the GPU.
+Without those filters the picture is as it was before, and the log says so. The picture of Dolby
+Vision profile 5 is not mapped: it has colours of its own, that only a decoder of Dolby Vision reads.
 
 ### The copied video in fragmented MP4
 

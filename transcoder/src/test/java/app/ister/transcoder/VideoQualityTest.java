@@ -22,8 +22,14 @@ class VideoQualityTest {
     }
 
     @Test
+    void fromLabel1080p() {
+        assertEquals(VideoQuality.Q1080P, VideoQuality.fromLabel("1080p"));
+        assertEquals("10000k", VideoQuality.Q1080P.getMaxRate());
+    }
+
+    @Test
     void fromLabelUnknownThrows() {
-        assertThrows(IllegalArgumentException.class, () -> VideoQuality.fromLabel("1080p"));
+        assertThrows(IllegalArgumentException.class, () -> VideoQuality.fromLabel("2160p"));
     }
 
     @Test

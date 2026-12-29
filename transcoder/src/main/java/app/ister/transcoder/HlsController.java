@@ -45,7 +45,8 @@ public class HlsController {
      *                  channels of the source, up to 5.1, for a player that hands it to a receiver.
      *                  Only what has to be is converted: a track in AAC, MP3 or AC-3 stays as it
      *                  is. The audio group is then called {@code audio-ac3}, by which a player
-     *                  tells it was understood. Anything else is AAC stereo (default)
+     *                  tells it was understood. Without {@code direct} it is the sound of the
+     *                  re-encoded variants. Anything else is AAC stereo (default)
      * @param fmp4      give the stream-copy (direct) video in fragmented MP4 instead of MPEG-TS,
      *                  where the video can be held that way: what Dolby Vision needs, and HEVC on
      *                  the players of Apple. Sound and re-encoded variants stay MPEG-TS
@@ -53,6 +54,10 @@ public class HlsController {
      * @param fmp4Audio give Dolby Digital Plus that is passed on as it is in fragmented MP4 too, for a
      *                  player that does not read it out of MPEG-TS, like hls.js. Its playlist is then
      *                  {@code stream_audio_<n>_fmp4.m3u8}. Other sound stays MPEG-TS (default: false)
+     * @param maxHeight the most lines a re-encoded variant may have. The rule is 720; from 1080 on
+     *                  there is a 1080p variant too, for a file that is larger than 720p. Costly on
+     *                  the CPU, so only for a player that cannot play the video as it is and has the
+     *                  screen for it
      * @param defaultAudio the id of the audio stream to start with: that one is {@code DEFAULT=YES}
      *                  and named in {@code CODECS}. The first one when it is left out, or when the
      *                  file has no such audio stream
@@ -79,11 +84,13 @@ public class HlsController {
             @RequestParam(required = false) String convertAudioTo,
             @RequestParam(defaultValue = "false") boolean fmp4,
             @RequestParam(defaultValue = "false") boolean fmp4Audio,
+            @RequestParam(required = false) Integer maxHeight,
             @RequestParam(required = false) UUID defaultAudio,
             @RequestParam(required = false) UUID burnSubtitle,
             @RequestParam(required = false) String token) throws IOException {
         String content = hlsService.getMasterPlaylist(mediaFileId, new MasterRequest(direct, transcode, subtitleFormat,
-                copyAudio, convertAudio, MasterRequest.isAc3(convertAudioTo), fmp4, fmp4Audio, burnSubtitle, defaultAudio));
+                copyAudio, convertAudio, MasterRequest.isAc3(convertAudioTo), fmp4, fmp4Audio,
+                MasterRequest.isFullHd(maxHeight), burnSubtitle, defaultAudio));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, M3U8_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_2H)

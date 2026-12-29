@@ -518,6 +518,18 @@ public class FfprobeService {
         }
     }
 
+    /** How the colours of the video are to be read ({@code smpte2084}); null when the file does not say. */
+    public String getColorTransfer(String filePath) {
+        FFprobeResult result = jaffree.getFFPROBE()
+                .setShowEntries("stream=index,color_transfer")
+                .setSelectStreams("v:0")
+                .setInput(filePath)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        if (result.getStreams() == null || result.getStreams().isEmpty()) return null;
+        return result.getStreams().getFirst().getColorTransfer();
+    }
+
     /**
      * Returns total duration of the media file in seconds.
      */

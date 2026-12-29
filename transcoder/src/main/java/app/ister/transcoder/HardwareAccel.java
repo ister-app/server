@@ -58,6 +58,27 @@ public enum HardwareAccel {
     };
 
     /**
+     * {@link #scaleFilter} for a picture in HDR: {@code toneMap} (see {@link ToneMap}) is worked out
+     * on the scaled frames, in system memory whatever the backend is.
+     */
+    public String toneMappedScaleFilter(String wh, String toneMap) {
+        return switch (this) {
+            case NVDEC -> "scale_cuda=" + wh + ":format=p010le,hwdownload,format=p010le," + toneMap + ",format=nv12";
+            default -> toneMappedSoftwareScaleFilter(wh, toneMap);
+        };
+    }
+
+    /** {@link #softwareScaleFilter} for a picture in HDR. */
+    public String toneMappedSoftwareScaleFilter(String wh, String toneMap) {
+        String scale = "scale=" + wh + "," + toneMap;
+        return switch (this) {
+            case VAAPI -> scale + ",format=nv12,hwupload";
+            case NVDEC -> scale + ",format=nv12";
+            case NONE -> scale + ",format=yuv420p";
+        };
+    }
+
+    /**
      * {@link #inputArgs} for a pass whose filters need the decoded frames in system memory
      * (burned-in subtitles): the same, unless the backend decodes onto the GPU.
      */

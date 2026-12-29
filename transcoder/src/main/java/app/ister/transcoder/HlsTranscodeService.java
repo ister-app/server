@@ -212,6 +212,8 @@ public class HlsTranscodeService {
 
     /** Cached container/stream start times per file path — what decides whether a file can be entered halfway. */
     private final ConcurrentHashMap<String, FfprobeService.SourceTiming> sourceTimingCache = new ConcurrentHashMap<>();
+    /** How the colours of a file are to be read, by its path; empty for one that does not say. */
+    private final ConcurrentHashMap<String, String> colorTransferCache = new ConcurrentHashMap<>();
 
     /** Cached first packet of an audio stream, keyed by file path and stream index. */
     private final ConcurrentHashMap<String, Double> firstAudioPacketCache = new ConcurrentHashMap<>();
@@ -989,7 +991,7 @@ public class HlsTranscodeService {
                 .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS);
         if (burnIn == null) {
             output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
-            addVideoCodec(output, quality, hw, copy ? null : hw.scaleFilter(quality.getScale()));
+            addVideoCodec(output, quality, hw, copy ? null : scaleFilter(hw, quality, inputPath));
         } else {
             log.info("Burning subtitle stream {} into {} of {}: a full encode for this one subtitle",
                     burnIn.source().streamId(), quality.getLabel(), inputPath);
@@ -1024,6 +1026,32 @@ public class HlsTranscodeService {
                 cacheDir, segmentPrefix, work, recipe, start, background);
     }
 
+    private String scaleFilter(HardwareAccel hw, VideoQuality quality, String inputPath) {
+        String toneMap = toneMapOf(inputPath);
+        return toneMap == null ? hw.scaleFilter(quality.getScale())
+                : hw.toneMappedScaleFilter(quality.getScale(), toneMap);
+    }
+
+    /**
+     * What brings the colours of this file back to those of an ordinary screen; null for a file
+     * that is not HDR, and on a server whose FFmpeg cannot do it.
+     */
+    private String toneMapOf(String inputPath) {
+        String transfer = colorTransferCache.computeIfAbsent(inputPath, path -> {
+            String told = ffprobeService.getColorTransfer(path);
+            return told == null ? "" : told;
+        });
+        String filter = ToneMap.filterFor(transfer);
+        if (filter == null) return null;
+        for (String needed : ToneMap.NEEDED_FILTERS) {
+            if (!jaffree.hasFilter(needed)) {
+                log.warn("This FFmpeg has no {} filter: the HDR colours of {} will look washed out", needed, inputPath);
+                return null;
+            }
+        }
+        return filter;
+    }
+
     private static String videoLabel(VideoQuality quality, boolean fmp4, BurnInRequest burnIn) {
         if (burnIn != null) {
             return BurnIn.label(quality, burnIn.source().streamId());
@@ -1040,7 +1068,9 @@ public class HlsTranscodeService {
     @SuppressWarnings("java:S107") // one pass, described once
     private void addBurnInVideo(UrlOutput output, VideoQuality quality, HardwareAccel hw, BurnInRequest burnIn,
                                 String inputPath, Path cacheDir, SeekRecipe recipe) {
-        String scale = hw.softwareScaleFilter(quality.getScale());
+        String toneMap = toneMapOf(inputPath);
+        String scale = toneMap == null ? hw.softwareScaleFilter(quality.getScale())
+                : hw.toneMappedSoftwareScaleFilter(quality.getScale(), toneMap);
         if (burnIn.source().bitmap()) {
             output.addArguments("-filter_complex", BurnIn.bitmapFilterGraph(burnIn.source(), scale))
                     .addArguments("-map", "[v]")
@@ -1940,7 +1970,7 @@ public class HlsTranscodeService {
             String preset = hw.preset();
             output.addArguments("-t", String.format(Locale.ROOT, "%.6f", duration))
                     .addArguments("-c:v", codec)
-                    .addArguments("-vf", hw.scaleFilter(quality.getScale()))
+                    .addArguments("-vf", scaleFilter(hw, quality, inputPath))
                     .addArguments("-b:v", quality.getBitrate())
                     .addArguments("-maxrate", quality.getMaxRate())
                     .addArguments("-bufsize", quality.getMaxRate());

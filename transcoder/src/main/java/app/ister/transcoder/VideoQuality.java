@@ -2,11 +2,18 @@ package app.ister.transcoder;
 
 import lombok.Getter;
 
+import java.util.List;
+
 @Getter
 public enum VideoQuality {
     COPY("copy", null, null, null, null),
     Q720P("720p", "1280:720", "libx264", "2000k", 720),
-    Q480P("480p", "854:480", "libx264", "1000k", 480);
+    Q480P("480p", "854:480", "libx264", "1000k", 480),
+    /** Only made for a player that asks for it: see {@link MasterRequest#fullHd}. */
+    Q1080P("1080p", "1920:1080", "libx264", "5000k", 1080);
+
+    /** The qualities every player is offered, in the order of {@link AudioQuality#BESIDE_VIDEO}. */
+    static final List<VideoQuality> ORDINARY = List.of(COPY, Q720P, Q480P);
 
     private final String label;
     private final String scale;
@@ -44,7 +51,7 @@ public enum VideoQuality {
 
     public AudioQuality getAudioQuality() {
         return switch (this) {
-            case Q720P -> AudioQuality.Q192K;
+            case Q1080P, Q720P -> AudioQuality.Q192K;
             case Q480P -> AudioQuality.Q64K;
             case COPY -> AudioQuality.COPY;
         };

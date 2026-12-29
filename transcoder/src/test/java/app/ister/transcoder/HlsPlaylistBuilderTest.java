@@ -794,6 +794,42 @@ class HlsPlaylistBuilderTest {
         assertEquals(1, master.split("DEFAULT=YES", -1).length - 1, master);
     }
 
+    private static MasterRequest.MasterRequestBuilder converted() {
+        return MasterRequest.builder().direct(false).transcode(true).subtitleFormat(SubtitleFormat.SRT);
+    }
+
+    @Test
+    void reEncodedVariantsAloneCanHaveDolbyDigital() {
+        String master = builder.buildMasterPlaylist(disc(), converted().convertAudio(true).convertToAc3(true).build());
+
+        assertTrue(variantOf(master, "stream_video_720p.m3u8").contains("AUDIO=\"audio-ac3\""), master);
+        renditionOf(master, "stream_audio_2_copy.m3u8");
+        renditionOf(master, "stream_audio_4_ac3.m3u8");
+        assertFalse(master.contains("audio-192k"), master);
+        // Sound as it is in the file, for a receiver, goes before it.
+        String copied = builder.buildMasterPlaylist(disc(),
+                converted().copyAudio(true).convertAudio(true).convertToAc3(true).build());
+        assertTrue(variantOf(copied, "stream_video_720p.m3u8").contains("AUDIO=\"audio-copy\""), copied);
+    }
+
+    @Test
+    void a1080pVariantIsOnlyThereWhenAskedForAndOfUse() {
+        MediaFileEntity film = disc();
+        assertFalse(builder.buildMasterPlaylist(film, converted().build()).contains("1080p"));
+        String master = builder.buildMasterPlaylist(film, converted().fullHd(true).build());
+        String variant = variantOf(master, "stream_video_1080p.m3u8");
+        assertTrue(variant.contains("RESOLUTION=1920x1080") && variant.contains("CODECS=\"avc1.640028"), variant);
+        assertTrue(master.indexOf("stream_video_1080p") < master.indexOf("stream_video_720p"), master);
+        // Nothing is re-encoded for the file as it is, nor for a burned-in subtitle at that size.
+        assertFalse(builder.buildMasterPlaylist(film, asItIs().fullHd(true).build()).contains("1080p"));
+        assertFalse(builder.buildMasterPlaylist(film,
+                converted().fullHd(true).burnSubtitle(UUID.randomUUID()).build()).contains("1080p"));
+        MediaFileStreamEntity small = MediaFileStreamEntity.builder().id(UUID.randomUUID()).streamIndex(0)
+                .codecType(StreamCodecType.VIDEO).codecName("av1").width(1280).height(720).path("").build();
+        assertFalse(builder.buildMasterPlaylist(mediaFile(small), converted().fullHd(true).build()).contains("1080p"));
+        assertEquals("master_d0_t1_sSRT_h1080.m3u8", converted().fullHd(true).build().cacheFilename());
+    }
+
     @Test
     void dolbyDigitalPlusComesInFragmentedMp4WhenAskedFor() {
         String copied = builder.buildMasterPlaylist(disc(), asItIs().fmp4Audio(true).build());

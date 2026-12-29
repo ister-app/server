@@ -47,7 +47,7 @@ class HlsControllerTest {
     void whatATelevisionAsksForReachesTheService() throws Exception {
         UUID track = UUID.randomUUID();
         MasterRequest asked = MasterRequest.builder().direct(true).subtitleFormat(SubtitleFormat.SRT)
-                .convertAudio(true).convertToAc3(true).fmp4Audio(true).defaultAudio(track).build();
+                .convertAudio(true).convertToAc3(true).fmp4Audio(true).fullHd(true).defaultAudio(track).build();
         when(hlsService.getMasterPlaylist(mediaFileId, asked)).thenReturn("#EXTM3U\n");
         Path file = Files.writeString(tempDir.resolve("file"), "content");
         when(hlsService.getFmp4AudioInit(mediaFileId, 3)).thenReturn(file);
@@ -57,7 +57,7 @@ class HlsControllerTest {
         String base = "/hls/" + mediaFileId + "/";
 
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base + "master.m3u8"
-                + "?direct=true&transcode=false&subtitleFormat=SRT&convertAudio=true&convertAudioTo=ac3&fmp4Audio=true"
+                + "?direct=true&transcode=false&subtitleFormat=SRT&convertAudio=true&convertAudioTo=ac3&fmp4Audio=true&maxHeight=1080"
                 + "&defaultAudio=" + track)).andExpect(ok);
         for (String name : java.util.List.of("seg_audio_3_fmp4_init.mp4", "seg_audio_3_fmp4_00001.m4s")) {
             mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(base + name)).andExpect(ok);
@@ -69,7 +69,7 @@ class HlsControllerTest {
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL))
                 .thenReturn("#EXTM3U\nstream_video_copy.m3u8\n");
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null);
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, null);
 
         assertEquals("application/vnd.apple.mpegurl", response.getHeaders().getFirst("Content-Type"));
     }
@@ -79,7 +79,7 @@ class HlsControllerTest {
         String content = "#EXTM3U\nstream_video_copy.m3u8\n";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null);
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, null);
 
         assertEquals(content, response.getBody());
     }
@@ -89,7 +89,7 @@ class HlsControllerTest {
         String content = "#EXTM3U\nstream_video_copy.m3u8\n";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "   ");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "   ");
 
         assertEquals(content, response.getBody());
     }
@@ -99,7 +99,7 @@ class HlsControllerTest {
         String content = "#EXTM3U\nstream_video_copy.m3u8\nstream_video_720p.m3u8";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "abc123");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "abc123");
 
         String body = response.getBody();
         assertNotNull(body);
@@ -112,7 +112,7 @@ class HlsControllerTest {
         String content = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio-copy\",URI=\"stream_audio_1_copy.m3u8\"";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "mytoken");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "mytoken");
 
         String body = response.getBody();
         assertNotNull(body);
@@ -124,7 +124,7 @@ class HlsControllerTest {
         String content = "#EXTM3U\n#EXT-X-VERSION:6";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "tok");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "tok");
 
         String body = response.getBody();
         assertNotNull(body);
@@ -243,7 +243,7 @@ class HlsControllerTest {
         String content = "#EXTM3U\n\nstream_video_copy.m3u8";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "tok");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "tok");
 
         String body = response.getBody();
         assertNotNull(body);
@@ -258,7 +258,7 @@ class HlsControllerTest {
         String content = "#EXT-X-SESSION-DATA:DATA-ID=\"test\",URI=\"test1.m3u8\"";
         when(hlsService.getMasterPlaylist(mediaFileId, USUAL)).thenReturn(content);
 
-        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, "tok");
+        ResponseEntity<String> response = controller.getMasterPlaylist(mediaFileId, true, true, SubtitleFormat.WEBVTT, false, false, null, false, false, null, null, null, "tok");
 
         String body = response.getBody();
         assertNotNull(body);

@@ -49,9 +49,10 @@ public class HlsPlaylistBuilder {
      * Same idea for the master playlist: a cached master written before a
      * generation bump is regenerated on the next request. Bump it whenever the
      * master's content changes for an unchanged request (generation 2 dropped
-     * the SRT subtitle renditions, generation 4 names the codecs a variant really holds).
+     * the SRT subtitle renditions, generation 4 names the codecs a variant really holds,
+     * generation 5 gives re-encoded variants Dolby Digital when that was asked).
      */
-    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:4";
+    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:5";
     private static final String PREFIX_STREAM_SUB = "stream_sub_";
     private static final String PREFIX_STREAM_AUDIO = "stream_audio_";
     private static final String TAG_M3U = "#EXTM3U\n";
@@ -206,11 +207,30 @@ public class HlsPlaylistBuilder {
         return request.convertToAc3() ? AudioGroup.AC3 : AudioGroup.AAC;
     }
 
+    /** The group the re-encoded variants point at; Dolby Digital only where no copied video is beside them. */
+    static AudioGroup groupOfEncoded(MasterRequest request) {
+        if (request.copyAudio()) return AudioGroup.COPY;
+        return !request.direct() && request.convertAudio() && request.convertToAc3() ? AudioGroup.AC3 : AudioGroup.AAC;
+    }
+
+    /**
+     * Whether a master has a 1080p variant: for who asked for it, of a file that has more to show
+     * than 720p does.
+     */
+    static boolean offersFullHd(MasterRequest request, List<MediaFileStreamEntity> streams) {
+        MasterRequest effective = request.effective();
+        return effective.fullHd() && effective.transcode() && streams.stream()
+                .filter(HlsPlaylistBuilder::isRealVideoStream)
+                .findFirst()
+                .filter(video -> video.getWidth() > 1280 || video.getHeight() > 720)
+                .isPresent();
+    }
+
     /** The groups a master with video holds, the one of its first variant first. */
     static Set<AudioGroup> groupsOf(MasterRequest request) {
         Set<AudioGroup> groups = new LinkedHashSet<>();
         if (request.direct()) groups.add(groupOfCopy(request));
-        if (request.transcode()) groups.add(request.copyAudio() ? AudioGroup.COPY : AudioGroup.AAC);
+        if (request.transcode()) groups.add(groupOfEncoded(request));
         return groups;
     }
 
@@ -287,7 +307,7 @@ public class HlsPlaylistBuilder {
         appendAudioMediaEntries(sb, audioStreams, startingAudio, request);
         appendSubtitleMediaEntries(sb, advertisedSubtitles, subtitleFormat);
         if (videoStream != null) {
-            appendVideoVariants(sb, request, videoStream, startingAudio, advertisedSubtitles);
+            appendVideoVariants(sb, request, offersFullHd(request, streams), videoStream, startingAudio, advertisedSubtitles);
         } else if (startingAudio != null) {
             appendAudioOnlyVariants(sb, startingAudio, request);
         }
@@ -380,26 +400,30 @@ public class HlsPlaylistBuilder {
         }
     }
 
-    private void appendVideoVariants(StringBuilder sb, MasterRequest request, MediaFileStreamEntity video,
+    private record Variant(VideoQuality quality, long bandwidth, int width, int height) {
+    }
+
+    private void appendVideoVariants(StringBuilder sb, MasterRequest request, boolean fullHd, MediaFileStreamEntity video,
                                       MediaFileStreamEntity startingAudio,
                                       List<MediaFileStreamEntity> subtitleStreams) {
-        // Index 0 is the copy variant, the others are re-encoded.
-        boolean[] includeVideo = {request.direct(), request.transcode(), request.transcode()};
+        List<Variant> variants = new ArrayList<>();
+        if (request.direct()) {
+            variants.add(new Variant(VideoQuality.COPY, 8_000_000, video.getWidth(), video.getHeight()));
+        }
+        if (fullHd) variants.add(new Variant(VideoQuality.Q1080P, 5_000_000, 1920, 1080));
+        if (request.transcode()) {
+            variants.add(new Variant(VideoQuality.Q720P, 2_000_000, 1280, 720));
+            variants.add(new Variant(VideoQuality.Q480P, 1_000_000, 854, 480));
+        }
         boolean fmp4 = request.fmp4() && HlsCodecs.fmp4Tag(video) != null;
-        VideoQuality[] videoQualities = VideoQuality.values();
-        long[] bandwidths = {8_000_000, 2_000_000, 1_000_000};
-        int[] resWidths = {video.getWidth(), 1280, 854};
-        int[] resHeights = {video.getHeight(), 720, 480};
         String subtitleAttr = subtitleStreams.isEmpty() ? "" : ",SUBTITLES=\"subs\"";
         String frameRate = HlsCodecs.frameRate(video);
         sb.append("\n");
-        for (int i = 0; i < videoQualities.length; i++) {
-            if (!includeVideo[i]) continue;
-            boolean copyVideo = i == 0;
-            AudioGroup encodedGroup = request.copyAudio() ? AudioGroup.COPY : AudioGroup.AAC;
-            AudioGroup audioGroup = copyVideo ? groupOfCopy(request) : encodedGroup;
+        for (Variant variant : variants) {
+            boolean copyVideo = variant.quality() == VideoQuality.COPY;
+            AudioGroup audioGroup = copyVideo ? groupOfCopy(request) : groupOfEncoded(request);
             sb.append(String.format(Locale.ROOT, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d",
-                    bandwidths[i], resWidths[i], resHeights[i]));
+                    variant.bandwidth(), variant.width(), variant.height()));
             appendAttribute(sb, "FRAME-RATE", frameRate, false);
             String videoCodec = copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO;
             appendAttribute(sb, "CODECS", codecsOf(videoCodec, startingAudio,
@@ -409,9 +433,9 @@ public class HlsPlaylistBuilder {
                 appendAttribute(sb, "VIDEO-RANGE", HlsCodecs.range(video), false);
             }
             sb.append(",AUDIO=\"").append(audioGroup.id()).append('"').append(subtitleAttr).append("\n");
-            String label = copyVideo && fmp4 ? FMP4_LABEL : videoQualities[i].getLabel();
+            String label = copyVideo && fmp4 ? FMP4_LABEL : variant.quality().getLabel();
             if (request.burnSubtitle() != null) {
-                label = BurnIn.label(videoQualities[i], request.burnSubtitle());
+                label = BurnIn.label(variant.quality(), request.burnSubtitle());
             }
             sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
         }

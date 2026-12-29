@@ -47,6 +47,11 @@ public class TranscodeRequestedData extends MessageData {
     private Boolean fmp4;
     /** Give Dolby Digital Plus that is passed on as it is in fragmented MP4 as well. Null counts as false. */
     private Boolean fmp4Audio;
+    /**
+     * The most lines of a re-encoded variant the player asked for: 1080 adds a variant of that size.
+     * Null (the rule, and any message from an older node) = 720.
+     */
+    private Integer maxHeight;
     /** The audio stream the player is to start with. Null (also from an older node) = the first. */
     private UUID defaultAudioStreamId;
     /**

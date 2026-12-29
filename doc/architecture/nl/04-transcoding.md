@@ -136,7 +136,7 @@ AC-3. Drie parameters van `master.m3u8` zijn voor zo'n speler:
   (`stream_audio_<n>_copy`), elke andere wordt Dolby Digital op 640 kbit/s (`stream_audio_<n>_ac3`)
   met de kanalen die ze heeft: stereo blijft stereo, 7.1 wordt 5.1. Een server van voor deze
   wijziging negeert `convertAudioTo` en antwoordt met `audio-192k`; daaraan ziet een speler het
-  verschil. De opnieuw gecodeerde varianten houden AAC.
+  verschil. Naast een copy-variant houden de opnieuw gecodeerde varianten AAC.
 - **`fmp4Audio=true`**: Dolby Digital Plus (met de Atmos erin) dat ongewijzigd wordt doorgegeven komt
   in gefragmenteerde MP4, de enige vorm waarin hls.js het leest: `stream_audio_<n>_fmp4.m3u8`, met
   `seg_audio_<n>_fmp4_init.mp4` als `EXT-X-MAP`. Ander geluid blijft MPEG-TS. Net als bij de video
@@ -148,6 +148,26 @@ AC-3. Drie parameters van `master.m3u8` zijn voor zo'n speler:
 
 Een AC-3-pass mag net als een AAC-pass halverwege beginnen, op het eigen raster van de encoder van
 1536 samples (`SeekRecipe.ac3Encode`).
+
+### Een speler die de video niet kan tonen zoals hij is
+
+Zo'n speler vraagt om `direct=false&transcode=true`, en kan dan nog steeds zoveel van het bestand
+vragen als hij wel afspeelt:
+
+- **`maxHeight=1080`** voegt een 1080p-variant (5 Mbit/s) toe boven die van 720p, voor een bestand
+  dat groter is dan 720p. Die is er nooit ongevraagd, wordt nooit vooraf gemaakt, en geldt niet voor
+  een ingebrande ondertitel: op de CPU kost hij ongeveer het dubbele van 720p. Een server van voor
+  deze wijziging negeert het en stopt bij 720p.
+- **`convertAudio=true&convertAudioTo=ac3`** zonder `direct` geeft de opnieuw gecodeerde varianten
+  de groep `audio-ac3` van hierboven, zodat een film in een videoformaat dat de speler mist zijn
+  surroundgeluid houdt.
+
+Beeld in HDR (`smpte2084` of `arib-std-b67`) wordt bij het opnieuw coderen teruggerekend naar
+BT.709 (`ToneMap`): de varianten zijn 8-bits H.264, die een speler als gewoon beeld toont, en
+onbewerkt worden de kleuren van HDR flets. FFmpeg doet dat op de CPU, na het verkleinen, met de
+filters `zscale` en `tonemap`; met `nvdec` blijven het decoderen en verkleinen op de GPU. Zonder die
+filters is het beeld zoals het was, en dat staat dan in de log. Het beeld van Dolby Vision-profiel 5
+wordt niet teruggerekend: dat heeft eigen kleuren, die alleen een decoder voor Dolby Vision leest.
 
 ### De gekopieerde video in gefragmenteerde MP4
 
