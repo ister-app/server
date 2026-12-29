@@ -29,6 +29,8 @@ class RetryClassificationTest {
         assertFalse(RabbitReliabilityConfig.isRetryable(badJson));
 
         assertFalse(RabbitReliabilityConfig.isRetryable(new IllegalArgumentException("wrong event type")));
+        // Already waited for, for minutes.
+        assertFalse(RabbitReliabilityConfig.isRetryable(new app.ister.core.ProviderBusyException("busy", null)));
     }
 
     @Test

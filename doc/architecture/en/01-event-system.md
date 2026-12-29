@@ -50,9 +50,13 @@ retried, the second attempt finds the row. Two kinds of failure never reach the 
 handler that fails because the **database cannot be reached** (no connection could be opened, or
 the one in use went away) is run again inside the same attempt after 10, 20, 30, 40 and 50
 seconds (`HandlerPatience`, called from `Handle.listener`): a database restart or failover
-outlasts the six seconds of the retries, and nothing is wrong with the event. Only the database
-is waited for; an unreachable metadata provider or search server can stay away for hours and
-would hold up its queue. And a failed **periodic** event (`PRE_TRANSCODE_RECENTLY_WATCHED`) is
+outlasts the six seconds of the retries, and nothing is wrong with the event. A metadata provider that
+answers that it is **too busy** (`ProviderBusyException`: a 503 or 429 of MusicBrainz, also after
+three quick attempts) is waited for in the same way; when it is still busy after that, the event is
+dead-lettered without further retries, so it is seen and can be replayed. A handler that can throw
+it opens its transaction inside `handle`, so that no database connection is held during the wait.
+An *unreachable* metadata provider or search server is not waited for: it can stay away for hours
+and would hold up its queue. And a failed **periodic** event (`PRE_TRANSCODE_RECENTLY_WATCHED`) is
 dropped with a warning, because its scheduler sends the next one within minutes. The recoverer
 also stamps the message with an id and
 a time (`x-ister-dead-letter-id`, `x-ister-dead-lettered-at`). `DeadLetterService` is the admin

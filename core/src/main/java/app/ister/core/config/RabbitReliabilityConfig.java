@@ -39,10 +39,12 @@ public class RabbitReliabilityConfig {
      * response the client cannot parse, a message with the wrong event type. Retrying those only
      * costs the backoff and three stack traces per message. Unique-constraint races between
      * parallel handlers are deliberately <em>not</em> here: the second attempt finds the row.
+     * A busy metadata provider is: HandlerPatience has waited minutes for it by then.
      */
     private static final List<Class<? extends Throwable>> NON_RETRYABLE = List.of(
             org.hibernate.PropertyValueException.class,
-            IllegalArgumentException.class);
+            IllegalArgumentException.class,
+            app.ister.core.ProviderBusyException.class);
     // Parse failures from either Jackson generation: Spring itself (and with it the TMDB client)
     // uses Jackson 3, some libraries still Jackson 2. Matched by package so core needs neither on
     // its compile classpath.

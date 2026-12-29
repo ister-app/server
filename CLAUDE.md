@@ -102,7 +102,10 @@ All significant work is done asynchronously through RabbitMQ message queues. The
 
 **Failure handling** (`RabbitReliabilityConfig`, `HandlerPatience`): 3 attempts in ~6 s, then the
 dead-letter queue. A handler failing on an unreachable database is first re-run in place for up
-to 2.5 minutes (database only, never an external service); a failed periodic event
+to 2.5 minutes, and so is one whose metadata provider says it is busy (`ProviderBusyException`,
+MusicBrainz 503/429; then dead-lettered, never "nothing found"; such a handler opens its
+transaction inside `handle`, not with `@Transactional` on the class). An unreachable external
+service is not waited for; a failed periodic event
 (`PRE_TRANSCODE_RECENTLY_WATCHED`) is dropped; a failure no retry or replay can cure (a podcast
 enclosure that answers 404) must be handled in the handler, not dead-lettered. A failed
 `@Scheduled` method is recorded in `maintenance_run` (`ScheduledFailureRecorder`, job

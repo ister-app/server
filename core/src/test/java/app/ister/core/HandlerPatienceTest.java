@@ -54,6 +54,20 @@ class HandlerPatienceTest {
     }
 
     @Test
+    void aBusyMetadataProviderIsWaitedForAsWell() {
+        AtomicInteger calls = new AtomicInteger();
+
+        HandlerPatience.run(() -> {
+            if (calls.incrementAndGet() < 2) {
+                throw new ProviderBusyException("too busy", null);
+            }
+        }, WAITS, slept::add);
+
+        assertEquals(2, calls.get());
+        assertEquals(List.of(1000L), slept);
+    }
+
+    @Test
     void anyOtherFailureIsNotWaitedFor() {
         AtomicInteger calls = new AtomicInteger();
 

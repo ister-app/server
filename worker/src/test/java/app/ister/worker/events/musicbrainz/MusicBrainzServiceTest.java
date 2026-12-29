@@ -1,5 +1,6 @@
 package app.ister.worker.events.musicbrainz;
 
+import app.ister.core.ProviderBusyException;
 import app.ister.core.enums.MetadataSource;
 import app.ister.worker.events.wikipedia.WikipediaService;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,11 +17,13 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
+import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -396,15 +399,12 @@ class MusicBrainzServiceTest {
 
     @Test
     void getCoverArtUrlGivesUpAfterRepeatedRateLimit() {
-        // Three attempts on the release-group endpoint, then three on the release fallback.
+        // The release fallback is for an answer without a match, not for no answer.
         for (int i = 0; i < 3; i++) {
             server.expect(requestTo(startsWith(RELEASE_GROUP_ENDPOINT))).andRespond(withStatus(SERVICE_UNAVAILABLE));
         }
-        for (int i = 0; i < 3; i++) {
-            server.expect(requestTo(startsWith(RELEASE_ENDPOINT))).andRespond(withStatus(SERVICE_UNAVAILABLE));
-        }
 
-        assertEquals(Optional.empty(), subject.getCoverArtUrl("Radiohead", "OK Computer"));
+        assertThrows(ProviderBusyException.class, () -> subject.getCoverArtUrl("Radiohead", "OK Computer"));
         server.verify();
     }
 
@@ -443,7 +443,18 @@ class MusicBrainzServiceTest {
             server.expect(requestTo(startsWith(ARTIST_ENDPOINT))).andRespond(withStatus(SERVICE_UNAVAILABLE));
         }
 
-        assertEquals(Optional.empty(), subject.getArtistInfo("Radiohead", EN));
+        assertThrows(ProviderBusyException.class, () -> subject.getArtistInfo("Radiohead", EN));
+        server.verify();
+    }
+
+    @Test
+    void getAlbumInfoRetriesAndThenTellsThatMusicBrainzIsBusy() {
+        server.expect(requestTo(startsWith(RELEASE_GROUP_ENDPOINT))).andRespond(withStatus(SERVICE_UNAVAILABLE));
+        for (int i = 0; i < 2; i++) {
+            server.expect(requestTo(startsWith(RELEASE_GROUP_ENDPOINT))).andRespond(withStatus(TOO_MANY_REQUESTS));
+        }
+
+        assertThrows(ProviderBusyException.class, () -> subject.getAlbumInfo("Radiohead", "OK Computer"));
         server.verify();
     }
 

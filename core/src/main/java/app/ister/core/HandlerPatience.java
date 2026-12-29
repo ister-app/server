@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.function.LongConsumer;
 
 /**
- * Waits out a database that cannot be reached before a failed handler is handed to the retry
- * layer.
+ * Waits out a database that cannot be reached, or a metadata provider that says it is busy,
+ * before a failed handler is handed to the retry layer.
  * <p>
  * The listener retry is three attempts within about six seconds, which is right for a race
  * between two handlers and far too short for a database restart or failover: every event that
@@ -15,8 +15,12 @@ import java.util.function.LongConsumer;
  * admin although nothing was wrong with it. While the database is away no handler can do
  * anything useful, so the thread may as well wait here.
  * <p>
- * Only the database counts. An unreachable metadata provider or search server can stay
- * unreachable for hours (a wrong address), and waiting on it would hold up its whole queue.
+ * An unreachable metadata provider or search server is not waited for: it can stay unreachable
+ * for hours (a wrong address), and waiting on it would hold up its whole queue. One that answers
+ * that it is too busy ({@link ProviderBusyException}) is there, and usually has room within
+ * minutes. The wait must not hold a database connection, so a handler that can throw that
+ * opens its transaction inside {@code handle}, not with {@code @Transactional} on the class:
+ * that one would be open around this wait.
  */
 public final class HandlerPatience {
 
@@ -35,7 +39,7 @@ public final class HandlerPatience {
     private HandlerPatience() {
     }
 
-    /** Runs the handler, again after each wait for as long as it fails on an unreachable database. */
+    /** Runs the handler, again after each wait for as long as it fails on an unreachable database or a busy provider. */
     public static void run(Runnable handler) {
         run(handler, WAITS, HandlerPatience::sleep);
     }
@@ -47,16 +51,29 @@ public final class HandlerPatience {
                 handler.run();
                 return;
             } catch (RuntimeException e) {
-                if (waited >= waits.size() || !isDatabaseUnavailable(e) || Thread.currentThread().isInterrupted()) {
+                if (waited >= waits.size() || !isWorthWaitingFor(e) || Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
                 Duration wait = waits.get(waited++);
                 org.slf4j.LoggerFactory.getLogger(HandlerPatience.class).warn(
-                        "The database cannot be reached ({}); trying the handler again in {} s ({}/{})",
-                        e.toString(), wait.toSeconds(), waited, waits.size());
+                        "{} ({}); trying the handler again in {} s ({}/{})",
+                        isProviderBusy(e) ? "A metadata provider is busy" : "The database cannot be reached", e.toString(), wait.toSeconds(), waited, waits.size());
                 sleeper.accept(wait.toMillis());
             }
         }
+    }
+
+    private static boolean isWorthWaitingFor(Throwable failure) {
+        return isProviderBusy(failure) || isDatabaseUnavailable(failure);
+    }
+
+    private static boolean isProviderBusy(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ProviderBusyException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

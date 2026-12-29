@@ -25,7 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.util.Map;
@@ -40,7 +40,6 @@ import static app.ister.core.MessageQueue.APP_ISTER_SERVER_PERSON_FOUND;
  */
 @Slf4j
 @Service("workerHandlePersonFound")
-@Transactional
 @RequiredArgsConstructor
 public class HandlePersonFound implements Handle<PersonFoundData> {
 
@@ -51,6 +50,7 @@ public class HandlePersonFound implements Handle<PersonFoundData> {
     private final OpenLibraryService openLibraryService;
     private final ImageDownloadService imageDownloadService;
     private final ServerEventService serverEventService;
+    private final TransactionTemplate transactionTemplate;
     private final LanguageProperties languageProperties;
 
     @Override
@@ -64,8 +64,14 @@ public class HandlePersonFound implements Handle<PersonFoundData> {
         Handle.super.listener(data);
     }
 
+    /** The transaction is opened here and not around the listener: a busy MusicBrainz is waited for
+     * in between two attempts (HandlerPatience), without a database connection. */
     @Override
     public void handle(PersonFoundData data) {
+        transactionTemplate.executeWithoutResult(_ -> enrich(data));
+    }
+
+    private void enrich(PersonFoundData data) {
         personRepository.findById(data.getPersonId()).ifPresent(person -> {
             ActivityContext.subject(person.getName());
             ActivityContext.context(ActivitySubjects.PERSON, person.getId().toString(), person.getName());

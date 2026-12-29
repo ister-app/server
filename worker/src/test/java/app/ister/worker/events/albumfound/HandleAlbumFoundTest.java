@@ -1,5 +1,13 @@
 package app.ister.worker.events.albumfound;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.mockito.Spy;
+import app.ister.core.ProviderBusyException;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import app.ister.core.entity.AlbumEntity;
 import app.ister.core.entity.PersonEntity;
 import app.ister.core.entity.ImageEntity;
@@ -47,6 +55,17 @@ class HandleAlbumFoundTest {
     @Mock
     private ServerEventService serverEventServiceMock;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
+    @Spy
+    private TransactionTemplate transactionTemplate = new TransactionTemplate();
+
+    @BeforeEach
+    void setUpTransactions() {
+        transactionTemplate.setTransactionManager(transactionManager);
+    }
+
     @InjectMocks
     private HandleAlbumFound subject;
 
@@ -75,6 +94,19 @@ class HandleAlbumFoundTest {
             .eventType(EventType.ALBUM_FOUND)
             .albumId(albumId)
             .build();
+
+    /** The wait of HandlerPatience comes after this: no transaction, so no connection, is open then. */
+    @Test
+    void aBusyMusicBrainzRollsBackAndIsNotTakenForNothingFound() {
+        when(albumRepository.findById(albumId)).thenReturn(Optional.of(album));
+        when(musicBrainzService.getCoverArtUrl("Artist", "Album")).thenThrow(new ProviderBusyException("busy", null));
+
+        assertThrows(ProviderBusyException.class, () -> subject.handle(data));
+
+        verify(transactionManager).rollback(any());
+        verify(transactionManager, never()).commit(any());
+        assertFalse(AnnotatedElementUtils.hasAnnotation(HandleAlbumFound.class, Transactional.class));
+    }
 
     @Test
     void handles() {

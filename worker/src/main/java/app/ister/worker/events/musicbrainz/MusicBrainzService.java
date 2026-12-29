@@ -1,5 +1,6 @@
 package app.ister.worker.events.musicbrainz;
 
+import app.ister.core.ProviderBusyException;
 import app.ister.core.enums.MetadataSource;
 import app.ister.worker.events.wikipedia.WikipediaService;
 import app.ister.worker.http.MetadataRestClients;
@@ -7,6 +8,7 @@ import app.ister.worker.http.RequestPacer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -106,35 +108,12 @@ public class MusicBrainzService {
      * Runs a MusicBrainz search and returns the id of the first result whose title matches
      * {@code expectedTitle} after normalisation (case, punctuation and stylisation removed), so a
      * loose phrase query can surface stylized titles without accepting an unrelated near-match.
-     * Retries on HTTP 503 (MusicBrainz rate limiting) instead of giving up on the first hiccup.
      */
     private Optional<String> findMatchingId(String uriTemplate, String resultsKey, String query,
                                             String artistName, String expectedTitle) {
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            try {
-                pacer.acquire();
-                @SuppressWarnings("unchecked")
-                Map<String, Object> response = restClient.get()
-                        .uri(musicBrainzBase + uriTemplate, query)
-                        .retrieve()
-                        .body(Map.class);
-                if (response == null) {
-                    return Optional.empty();
-                }
-                return matchOnTitle(response, resultsKey, artistName, expectedTitle);
-            } catch (HttpServerErrorException.ServiceUnavailable _) {
-                // MusicBrainz throttles with HTTP 503; the retry re-enters the pacer for a new slot.
-                log.warn("MusicBrainz {} rate-limited (attempt {}/{}) for artist={} album={}",
-                        resultsKey, attempt, MAX_ATTEMPTS, artistName, expectedTitle);
-                if (attempt == MAX_ATTEMPTS) {
-                    return Optional.empty();
-                }
-            } catch (RestClientException e) {
-                log.warn("MusicBrainz {} error for artist={} album={}: {}", resultsKey, artistName, expectedTitle, e.getMessage());
-                return Optional.empty();
-            }
-        }
-        return Optional.empty();
+        Map<String, Object> response = musicBrainzGet(uriTemplate, query, resultsKey,
+                "artist=" + artistName + " album=" + expectedTitle);
+        return response.isEmpty() ? Optional.empty() : matchOnTitle(response, resultsKey, artistName, expectedTitle);
     }
 
     /** Id of the first result in {@code response} whose title equals {@code expectedTitle} after
@@ -283,57 +262,44 @@ public class MusicBrainzService {
         return musicBrainzGet("/artist/{mbid}?fmt=json&inc=annotation+url-rels+tags", mbid, "artist lookup", mbid);
     }
 
-    /** GETs a MusicBrainz JSON document, retrying on HTTP 503 (rate limiting). Returns an empty
-     * map on repeated rate limiting, other client/server errors, or a null body. */
-    private Map<String, Object> musicBrainzGet(String uriTemplate, String pathArg, String what, String context) {
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    /** GETs a MusicBrainz JSON document. A 503 or 429 is how MusicBrainz sheds load, on a first
+     * request too: a few quick attempts, then a {@link ProviderBusyException}, so that the event is
+     * tried again later instead of passing for "nothing found". Returns an empty map on other
+     * client/server errors or a null body. */
+    private Map<String, Object> musicBrainzGet(String uriTemplate, String argument, String what, String context) {
+        for (int attempt = 1; ; attempt++) {
             try {
+                // Every attempt waits for a slot of its own.
                 pacer.acquire();
                 @SuppressWarnings("unchecked")
                 Map<String, Object> response = restClient.get()
-                        .uri(musicBrainzBase + uriTemplate, pathArg)
+                        .uri(musicBrainzBase + uriTemplate, argument)
                         .retrieve()
                         .body(Map.class);
                 return response == null ? Map.of() : response;
-            } catch (HttpServerErrorException.ServiceUnavailable _) {
-                log.warn("MusicBrainz {} rate-limited (attempt {}/{}) for {}", what, attempt, MAX_ATTEMPTS, context);
+            } catch (HttpServerErrorException.ServiceUnavailable | HttpClientErrorException.TooManyRequests e) {
+                log.warn("MusicBrainz {} refused as too busy (attempt {}/{}) for {}", what, attempt, MAX_ATTEMPTS, context);
                 if (attempt == MAX_ATTEMPTS) {
-                    return Map.of();
+                    throw new ProviderBusyException("MusicBrainz is too busy for the " + what + " of " + context, e);
                 }
             } catch (RestClientException e) {
                 log.warn("MusicBrainz {} error for {}: {}", what, context, e.getMessage());
                 return Map.of();
             }
         }
-        return Map.of();
     }
 
     public Optional<AlbumInfo> getAlbumInfo(String artistName, String albumName) {
-        try {
-            pacer.acquire();
-            String query = ARTIST_QUERY_PREFIX + encode(artistName) + " AND releasegroup:" + encode(albumName);
-            @SuppressWarnings("unchecked")
-            Map<String, Object> response = restClient.get()
-                    .uri(musicBrainzBase + "/release-group?query={query}&fmt=json&limit=1&inc=annotation", query)
-                    .retrieve()
-                    .body(Map.class);
-
-            if (response == null) return Optional.empty();
-
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> groups = (List<Map<String, Object>>) response.get("release-groups");
-            if (groups == null || groups.isEmpty()) {
-                log.debug("No MusicBrainz release-group found for artist={} album={}", artistName, albumName);
-                return Optional.empty();
-            }
-
-            String description = extractAnnotation(groups.getFirst());
-            if (description == null) return Optional.empty();
-            return Optional.of(new AlbumInfo(description));
-        } catch (RestClientException e) {
-            log.warn("MusicBrainz API error for artist={} album={}: {}", artistName, albumName, e.getMessage());
+        String query = ARTIST_QUERY_PREFIX + encode(artistName) + " AND releasegroup:" + encode(albumName);
+        Map<String, Object> response = musicBrainzGet("/release-group?query={query}&fmt=json&limit=1&inc=annotation",
+                query, "album search", "artist=" + artistName + " album=" + albumName);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) response.get("release-groups");
+        if (groups == null || groups.isEmpty()) {
+            log.debug("No MusicBrainz release-group found for artist={} album={}", artistName, albumName);
             return Optional.empty();
         }
+        return Optional.ofNullable(extractAnnotation(groups.getFirst())).map(AlbumInfo::new);
     }
 
     @SuppressWarnings("unchecked")

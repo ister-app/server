@@ -52,8 +52,13 @@ niet. Een handler die faalt omdat de **database onbereikbaar** is (er kon geen c
 worden, of de gebruikte viel weg) wordt binnen dezelfde poging opnieuw gedraaid na 10, 20, 30, 40
 en 50 seconden (`HandlerPatience`, aangeroepen vanuit `Handle.listener`): een herstart of
 failover van de database duurt langer dan de zes seconden van de retries, en met het event is
-niets mis. Alleen op de database wordt gewacht; een onbereikbare metadata-provider of
-zoekserver kan uren wegblijven en zou zijn queue ophouden. En een mislukt **periodiek** event
+niets mis. Op een metadata-provider die antwoordt dat hij **te druk** is
+(`ProviderBusyException`: een 503 of 429 van MusicBrainz, ook na drie snelle pogingen) wordt op
+dezelfde manier gewacht; is hij daarna nog te druk, dan gaat het event zonder verdere retries naar
+de dead-letter-queue, zodat het zichtbaar is en opnieuw verstuurd kan worden. Een handler die deze
+fout kan geven opent zijn transactie binnen `handle`, zodat er tijdens het wachten geen
+databaseconnectie bezet is. Op een *onbereikbare* metadata-provider of zoekserver wordt niet
+gewacht: die kan uren wegblijven en zou zijn queue ophouden. En een mislukt **periodiek** event
 (`PRE_TRANSCODE_RECENTLY_WATCHED`) wordt met een waarschuwing weggegooid, omdat de scheduler
 binnen enkele minuten het volgende stuurt. De recoverer stempelt het bericht ook met een id en een
 tijdstip (`x-ister-dead-letter-id`, `x-ister-dead-lettered-at`). `DeadLetterService` is de

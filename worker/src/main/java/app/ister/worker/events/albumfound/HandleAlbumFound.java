@@ -20,16 +20,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 
 import static app.ister.core.MessageQueue.APP_ISTER_SERVER_ALBUM_FOUND;
 
 @Slf4j
 @Service("workerHandleAlbumFound")
-@Transactional
 @RequiredArgsConstructor
 public class HandleAlbumFound implements Handle<AlbumFoundData> {
 
@@ -39,6 +39,7 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
     private final MusicBrainzService musicBrainzService;
     private final ImageDownloadService imageDownloadService;
     private final ServerEventService serverEventService;
+    private final TransactionTemplate transactionTemplate;
 
     @Override
     public EventType handles() {
@@ -51,8 +52,14 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
         Handle.super.listener(data);
     }
 
+    /** The transaction is opened here and not around the listener: a busy MusicBrainz is waited for
+     * in between two attempts (HandlerPatience), without a database connection. */
     @Override
     public void handle(AlbumFoundData data) {
+        transactionTemplate.executeWithoutResult(_ -> enrich(data));
+    }
+
+    private void enrich(AlbumFoundData data) {
         albumRepository.findById(data.getAlbumId()).ifPresent(album -> {
             String artistName = album.getPersonEntity().getName();
             String albumName = album.getName();
@@ -60,8 +67,18 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
 
             // A selected (admin-chosen) image does not count: after a forced refresh it is the only
             // row left and the automatic cover must still be fetched next to it.
-            if (imageRepository.findByAlbumEntityId(album.getId()).stream().allMatch(ImageEntity::isSelected)) {
-                musicBrainzService.getCoverArtUrl(artistName, albumName).ifPresentOrElse(
+            boolean needsCover = imageRepository.findByAlbumEntityId(album.getId()).stream().allMatch(ImageEntity::isSelected);
+            List<MetadataEntity> existingMetadata = metadataRepository.findByAlbumEntityId(album.getId());
+            boolean hasDescription = existingMetadata.stream().anyMatch(m -> m.getDescription() != null && !m.getDescription().isBlank());
+
+            // Everything is asked before anything is saved: a refusal has the whole event run again.
+            Optional<String> coverUrl = needsCover
+                    ? musicBrainzService.getCoverArtUrl(artistName, albumName) : Optional.empty();
+            Optional<MusicBrainzService.AlbumInfo> albumInfo = hasDescription
+                    ? Optional.empty() : musicBrainzService.getAlbumInfo(artistName, albumName);
+
+            if (needsCover) {
+                coverUrl.ifPresentOrElse(
                         url -> {
                             try {
                                 imageDownloadService.downloadAndSave(url, ImageType.COVER, "eng",
@@ -74,33 +91,29 @@ public class HandleAlbumFound implements Handle<AlbumFoundData> {
                 );
             }
 
-            List<MetadataEntity> existingMetadata = metadataRepository.findByAlbumEntityId(album.getId());
-            boolean hasDescription = existingMetadata.stream().anyMatch(m -> m.getDescription() != null && !m.getDescription().isBlank());
-            if (!hasDescription) {
-                musicBrainzService.getAlbumInfo(artistName, albumName).ifPresent(info -> {
-                    if (existingMetadata.isEmpty()) {
-                        metadataRepository.save(MetadataEntity.builder()
-                                .description(info.description())
-                                .albumEntity(album)
-                                .sourceUri("musicbrainz://album/" + albumName)
-                                .build());
-                    } else {
-                        // Rebuild preserving existing fields, adding description
-                        MetadataEntity existing = existingMetadata.getFirst();
-                        metadataRepository.deleteAll(existingMetadata);
-                        metadataRepository.save(MetadataEntity.builder()
-                                .title(existing.getTitle())
-                                .description(info.description())
-                                .released(existing.getReleased())
-                                .genre(existing.getGenre())
-                                .language(existing.getLanguage())
-                                .albumEntity(album)
-                                .sourceUri(existing.getSourceUri())
-                                .build());
-                    }
-                    serverEventService.createSearchIndexEvent(SearchEntityType.ALBUM, album.getId());
-                });
-            }
+            albumInfo.ifPresent(info -> {
+                if (existingMetadata.isEmpty()) {
+                    metadataRepository.save(MetadataEntity.builder()
+                            .description(info.description())
+                            .albumEntity(album)
+                            .sourceUri("musicbrainz://album/" + albumName)
+                            .build());
+                } else {
+                    // Rebuild preserving existing fields, adding description
+                    MetadataEntity existing = existingMetadata.getFirst();
+                    metadataRepository.deleteAll(existingMetadata);
+                    metadataRepository.save(MetadataEntity.builder()
+                            .title(existing.getTitle())
+                            .description(info.description())
+                            .released(existing.getReleased())
+                            .genre(existing.getGenre())
+                            .language(existing.getLanguage())
+                            .albumEntity(album)
+                            .sourceUri(existing.getSourceUri())
+                            .build());
+                }
+                serverEventService.createSearchIndexEvent(SearchEntityType.ALBUM, album.getId());
+            });
         });
     }
 }
