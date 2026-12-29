@@ -1,5 +1,24 @@
 # Changelog
 
+## server v6.8.1
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.8.1` |
+| `ghcr.io/ister-app/migrations` | `6.8.1` |
+
+### Other
+
+- docs: Girens is the application for Ister, not the former player ([`9531a41a`](https://github.com/ister-app/server/commit/9531a41a))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.8.1
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.8.0...v6.8.1
+
 ## server v6.8.0
 
 | Image | Tag |
