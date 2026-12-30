@@ -35,5 +35,8 @@ RUN useradd --uid 1000 --user-group --home-dir /home/app --no-create-home ister 
     && mkdir -p /cache /tmp/ister \
     && chown ister:ister /home/app /cache /tmp/ister
 COPY --from=builder /home/app/server/build/libs/server-*.jar /home/app/server.jar
+# The JVM reads file names in the encoding of the locale: without one it cannot open a file with
+# an accent in its name. (The native image does not need this.)
+ENV LANG=C.UTF-8
 USER 1000:1000
 CMD ["java", "-jar", "/home/app/server.jar"]
