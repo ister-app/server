@@ -22,7 +22,7 @@ import java.util.UUID;
 /**
  * Enforces library visibility on the id-addressed media endpoints ({@code /hls/{mediaFileId}},
  * {@code /epub/{mediaFileId}}, {@code /comic/{mediaFileId}}, {@code /game/{gameId}},
- * {@code /images/{imageId}/download}) and per-photo visibility on {@code /photo/{assetId}}.
+ * {@code /images/{imageId}/download}, {@code HEAD /mediaFile/{mediaFileId}/download}) and per-photo visibility on {@code /photo/{assetId}}.
  * Authentication (bearer or stream token) has already happened earlier in the chain; this filter
  * only decides whether the authenticated user may see the library the resource belongs to.
  * A denied resource answers 404, indistinguishable from a resource that does not exist.
@@ -32,7 +32,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
 
-    private static final List<String> MEDIA_FILE_PATHS = List.of("/hls/", "/epub/", "/comic/");
+    private static final List<String> MEDIA_FILE_PATHS = List.of("/hls/", "/epub/", "/comic/", "/mediaFile/");
     /** {@code /game/{gameId}/...}: addressed by game id rather than media file id. */
     @SuppressWarnings("java:S1075")
     private static final String GAME_PATH = "/game/";
@@ -52,7 +52,7 @@ public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !hasUserRole(authentication)) {
+        if (authentication == null || isNode(authentication)) {
             // Unauthenticated (the chain answers 401) or node traffic — not ours to judge.
             filterChain.doFilter(request, response);
             return;
@@ -111,9 +111,9 @@ public class MediaAccessEnforcementFilter extends OncePerRequestFilter {
         }
     }
 
-    private static boolean hasUserRole(Authentication authentication) {
+    private static boolean isNode(Authentication authentication) {
         return authentication.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_user".equals(authority.getAuthority()));
+                .anyMatch(authority -> "ROLE_node".equals(authority.getAuthority()));
     }
 
     @Override

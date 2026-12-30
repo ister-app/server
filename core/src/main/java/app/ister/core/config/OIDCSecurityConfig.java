@@ -4,9 +4,11 @@ import app.ister.core.service.LibraryAccessService;
 import app.ister.core.service.MediaLibraryResolver;
 import app.ister.core.service.PhotoAccessService;
 import app.ister.core.service.StreamTokenService;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -29,6 +31,10 @@ import static org.springframework.security.config.Customizer.withDefaults;
 @EnableMethodSecurity(prePostEnabled = true, securedEnabled = true)
 @EnableWebSecurity
 public class OIDCSecurityConfig {
+
+    private static final String USER = "user";
+    private static final String ADMIN = "admin";
+    private static final String NODE = "node";
 
     private final StreamTokenService streamTokenService;
     private final MediaLibraryResolver mediaLibraryResolver;
@@ -56,6 +62,9 @@ public class OIDCSecurityConfig {
                 .addFilterBefore(new StreamTokenAuthenticationFilter(streamTokenService, pathPrefix), BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(new MediaAccessEnforcementFilter(mediaLibraryResolver, libraryAccessService, photoAccessService, pathPrefix), BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(authorize -> authorize
+                        // sendError() runs the chain again for the error page, where a stream token is
+                        // not looked at: without this every 404 of a player would reach it as a 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/v3/api-docs/**").permitAll()
                         .requestMatchers("/swagger-ui/**").permitAll()
                         .requestMatchers("/graphiql/**").permitAll()
@@ -66,7 +75,13 @@ public class OIDCSecurityConfig {
                         // Clock probe for listen-along sync: must stay auth-free
                         // so the RTT measurement is as light as possible.
                         .requestMatchers("/time").permitAll()
-                        .anyRequest().authenticated()
+                        // Between nodes only. A user may ask whether a media file is still there (HEAD);
+                        // MediaAccessEnforcementFilter decides whether that file is theirs to ask about.
+                        .requestMatchers(HttpMethod.HEAD, "/mediaFile/**").hasAnyRole(NODE, USER, ADMIN)
+                        .requestMatchers("/mediaFile/**", "/mediaFileStream/**", "/cache/upload/**", "/transcode/upload/**")
+                        .hasRole(NODE)
+                        // Not merely authenticated(): the realm may hold people who are no user of Ister.
+                        .anyRequest().hasAnyRole(USER, ADMIN, NODE)
                 )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
