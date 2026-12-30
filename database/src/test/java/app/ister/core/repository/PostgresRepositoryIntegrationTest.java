@@ -1,5 +1,9 @@
 package app.ister.core.repository;
 
+import java.util.stream.Collectors;
+import app.ister.core.enums.PathFileType;
+import app.ister.core.entity.MediaFileStreamEntity;
+import app.ister.core.entity.OtherPathFileEntity;
 import app.ister.core.entity.AlbumEntity;
 import app.ister.core.entity.BookEntity;
 import app.ister.core.entity.ChapterEntity;
@@ -110,6 +114,12 @@ class PostgresRepositoryIntegrationTest {
 
     @Autowired
     private MediaFileSegmentRepository mediaFileSegmentRepository;
+
+    @Autowired
+    private MediaFileRepository mediaFileRepository;
+
+    @Autowired
+    private OtherPathFileRepository otherPathFileRepository;
 
     @Autowired
     private MovieRepository movieRepository;
@@ -1544,6 +1554,54 @@ class PostgresRepositoryIntegrationTest {
         em.clear();
 
         assertTrue(keyframeGridRepository.findById(mediaFile.getId()).isEmpty());
+    }
+
+    /** A scan asks again for what nobody analyzed; a row that has its result, or is recent, must stay out. */
+    @Test
+    void findsTheFilesThatWereNeverAnalyzed() {
+        DirectoryEntity directory = persistDirectory("unfinished");
+        LibraryEntity library = em.persist(LibraryEntity.builder().name("unfinished").libraryType(LibraryType.MOVIE).build());
+        MovieEntity movie = em.persist(MovieEntity.builder().libraryEntity(library).name("Movie").releaseYear(2020).build());
+        PersonEntity author = em.persist(PersonEntity.builder().libraryEntity(library).name("Author").build());
+        BookEntity book = em.persist(BookEntity.builder().libraryEntity(library).personEntity(author).name("Book").releaseYear(0).build());
+        MediaFileEntity analyzed = em.persist(file(directory, "analyzed.mkv").movieEntity(movie).build());
+        em.persist(stream(analyzed, StreamCodecType.VIDEO, "analyzed.mkv"));
+        MediaFileEntity onlySubtitle = em.persist(file(directory, "only-subtitle.mkv").movieEntity(movie).build());
+        em.persist(stream(onlySubtitle, StreamCodecType.EXTERNAL_SUBTITLE, "linked.srt"));
+        em.persist(file(directory, "never.mkv").movieEntity(movie).build());
+        em.persist(file(directory, "read.epub").bookEntity(book).mediaOverlays(false).build());
+        em.persist(file(directory, "pages.cbz").bookEntity(book).pageCount(12).build());
+        em.persist(file(directory, "never.epub").bookEntity(book).build());
+        em.persist(file(directory, "nobodys.bin").build());
+        MetadataEntity metadata = em.persist(MetadataEntity.builder().movieEntity(movie).title("Movie").build());
+        em.persist(other(directory, "read.nfo", PathFileType.NFO).metadataEntity(metadata).build());
+        em.persist(other(directory, "never.nfo", PathFileType.NFO).build());
+        em.persist(other(directory, "linked.srt", PathFileType.SUBTITLE).build());
+        em.persist(other(directory, "never.srt", PathFileType.SUBTITLE).build());
+        em.flush();
+
+        Instant later = Instant.now().plusSeconds(60);
+        assertEquals(Set.of("only-subtitle.mkv", "never.mkv", "never.epub"),
+                mediaFileRepository.findNeverAnalyzed(directory.getId(), later).stream()
+                        .map(MediaFileEntity::getPath).collect(Collectors.toSet()));
+        assertEquals(Set.of("never.nfo", "never.srt"),
+                otherPathFileRepository.findNeverRead(directory.getId(), later).stream()
+                        .map(OtherPathFileEntity::getPath).collect(Collectors.toSet()));
+        Instant earlier = Instant.now().minusSeconds(60);
+        assertTrue(mediaFileRepository.findNeverAnalyzed(directory.getId(), earlier).isEmpty());
+        assertTrue(otherPathFileRepository.findNeverRead(directory.getId(), earlier).isEmpty());
+    }
+
+    private static MediaFileEntity.MediaFileEntityBuilder<?, ?> file(DirectoryEntity directory, String path) {
+        return MediaFileEntity.builder().directoryEntityId(directory.getId()).path(path).size(1);
+    }
+
+    private static OtherPathFileEntity.OtherPathFileEntityBuilder<?, ?> other(DirectoryEntity directory, String path, PathFileType type) {
+        return OtherPathFileEntity.builder().directoryEntityId(directory.getId()).path(path).pathFileType(type);
+    }
+
+    private static MediaFileStreamEntity stream(MediaFileEntity file, StreamCodecType type, String path) {
+        return MediaFileStreamEntity.builder().mediaFileEntity(file).codecType(type).codecName("codec").path(path).build();
     }
 
     private MediaFileEntity persistMediaFile(String path) {

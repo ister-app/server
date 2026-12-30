@@ -205,7 +205,7 @@ all libraries.
 | --- | --- | --- |
 | `ITEMS_WITHOUT_METADATA` | Movies, shows, episodes, albums and books without any metadata: the fetch never succeeded, or found no match. | Check the name against the [naming conventions](04-libraries-and-media-layout.md), look for a dead letter, then `refreshMetadata` or `republishEvent` for those ids. |
 | `ITEMS_WITHOUT_ARTWORK` | Movies, shows, albums and books without a single image. | The same: a metadata refresh fetches artwork too. |
-| `MEDIA_FILES_WITHOUT_STREAMS` | Movie and episode files whose analysis never completed; `detail` is the path. Such a file cannot be played. | `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; when it fails again the file is probably damaged, and the dead letter says why. |
+| `MEDIA_FILES_WITHOUT_STREAMS` | Movie and episode files whose analysis never completed; `detail` is the path. Such a file cannot be played. | The next library scan asks for the analysis again (once per file until the server restarts). Right away: `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; when it fails again the file is probably damaged, and the dead letter says why. |
 | `DUPLICATE_TMDB_IDS` | Movies or shows that share a TMDB id with another one in the same library; `detail` names the id. | Two folders for one title: rename or merge the folders. (Two movies are merged automatically when the second one is matched; what is left here was matched before that existed, or is a show.) |
 
 Photo libraries are not in these reports: their content belongs to their owners.

@@ -210,7 +210,7 @@ alle libraries te kijken.
 | --- | --- | --- |
 | `ITEMS_WITHOUT_METADATA` | Films, series, afleveringen, albums en boeken zonder enige metadata: de fetch is nooit gelukt, of vond geen match. | Controleer de naam tegen de [naamconventies](04-libraries-and-media-layout.md), zoek een dead letter, en dan `refreshMetadata` of `republishEvent` voor die id's. |
 | `ITEMS_WITHOUT_ARTWORK` | Films, series, albums en boeken zonder één afbeelding. | Hetzelfde: een metadata-refresh haalt ook artwork op. |
-| `MEDIA_FILES_WITHOUT_STREAMS` | Film- en afleveringsbestanden waarvan de analyse nooit is afgerond; `detail` is het pad. Zo'n bestand kan niet worden afgespeeld. | `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; faalt het opnieuw, dan is het bestand waarschijnlijk beschadigd, en de dead letter zegt waarom. |
+| `MEDIA_FILES_WITHOUT_STREAMS` | Film- en afleveringsbestanden waarvan de analyse nooit is afgerond; `detail` is het pad. Zo'n bestand kan niet worden afgespeeld. | De volgende libraryscan vraagt opnieuw om de analyse (één keer per bestand tot de server herstart). Meteen: `republishEvent(eventType: MEDIA_FILE_FOUND, ids: […])`; faalt het opnieuw, dan is het bestand waarschijnlijk beschadigd, en de dead letter zegt waarom. |
 | `DUPLICATE_TMDB_IDS` | Films of series die een TMDB-id delen met een andere in dezelfde library; `detail` noemt het id. | Twee mappen voor één titel: hernoem de mappen of voeg ze samen. (Twee films worden automatisch samengevoegd zodra de tweede wordt gematcht; wat hier overblijft is gematcht voordat dat bestond, of is een serie.) |
 
 Foto-libraries zitten niet in deze rapporten: hun inhoud is van hun eigenaren.

@@ -68,6 +68,16 @@ an album artist itself: "Victoria Justice & Elizabeth Gillies" becomes two credi
 Sons" ("Sons" is nobody) and "Selena Gomez & The Scene" (owns albums) stay one act. The first part
 becomes the track artist, the rest are credited as featured.
 
+### Files whose analysis got lost
+
+The row of a file is committed before the event that has it analyzed is published, and the scanners
+stop at a row that exists. A server killed in between would leave a film nobody can play. Every scan
+therefore ends with `UnfinishedAnalysis`: rows of the directory without a result (audio and video
+without streams, an epub or comic archive that was never opened, an NFO nothing was read from, a
+subtitle that belongs to no file) get their event again, once per file per run of the server, and only
+when the row is older than `app.ister.server.unfinished-analysis-age` (default `1h`): the event of a
+younger one may still be waiting in the queue.
+
 ### Album folders read differently
 
 `AlbumFolderNames` runs before the walk of a MUSIC directory. Servers up to December 2026 did not

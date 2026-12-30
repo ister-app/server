@@ -98,6 +98,7 @@ def server_env(node):
         "APP_ISTER_API_PODCAST_ITUNES_BASE": "http://stub:8000/itunes",
         "APP_ISTER_WORKER_LUDUSAVI_MANIFEST_URL": "http://stub:8000/ludusavi/manifest.yaml",
         "APP_ISTER_WORKER_STEAM_ARTWORK_CDN_BASE": "http://stub:8000/steam",
+        "UNFINISHED_ANALYSIS_AGE": "15s",
         "APP_ISTER_WORKER_PODCAST_AUTO_DOWNLOAD_COUNT": "2",
     }
     for index, (library, kind) in enumerate(LIBRARIES.items()):

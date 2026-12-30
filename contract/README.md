@@ -64,15 +64,3 @@ difference: it is what everybody's library will look like after the next scan. A
 The outside world is `harness/stub.py`: sign-in, TMDB, MusicBrainz, Open Library, Wikipedia, iTunes
 and a podcast feed. `POST /rule` makes it slow or broken for a path, `GET /requests` tells what the
 server asked.
-
-## Known, and left as it is
-
-The tests hold these for how it works now, or step around them; none is meant to be kept.
-
-- A server killed between storing a file and queueing its analysis leaves a file without streams, and
-  a scan does not repair it. `consistencyReport` finds it and `republishEvent` sets it right.
-- `GAME_FOUND` goes to whichever node is free. For a PS3 game a node without the files cannot read
-  `PARAM.SFO`, and title, id and icon stay empty. The golden file leaves them out.
-- An album folder `Artist - Album (2015) [FLAC]` becomes an album named "Album (2015)" without a year.
-- Malformed input (an id that is no UUID, a month that is no month) is an `INTERNAL_ERROR`.
-- `scanLibraries` with an unknown library and `setRating` on an item in a closed library say `true`.

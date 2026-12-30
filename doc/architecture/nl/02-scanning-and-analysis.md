@@ -70,6 +70,17 @@ albumartiest is: "Victoria Justice & Elizabeth Gillies" wordt twee credits, terw
 ("Sons" is niemand) en "Selena Gomez & The Scene" (heeft albums) één act blijven. Het eerste deel
 wordt de trackartiest, de rest krijgt een featured-credit.
 
+### Bestanden waarvan de analyse verloren ging
+
+De rij van een bestand wordt gecommit voordat het event voor de analyse is gepubliceerd, en de
+scanners stoppen bij een rij die al bestaat. Een server die daar precies tussenin omvalt, zou een
+film achterlaten die niemand kan afspelen. Elke scan eindigt daarom met `UnfinishedAnalysis`: rijen
+van de directory zonder resultaat (audio en video zonder streams, een epub of striparchief dat nooit
+is geopend, een NFO waar niets uit is gelezen, een ondertitel die bij geen bestand hoort) krijgen hun
+event opnieuw, één keer per bestand zolang de server draait, en alleen als de rij ouder is dan
+`app.ister.server.unfinished-analysis-age` (standaard `1h`): het event van een jongere rij kan nog in
+de queue staan.
+
 ### Albummappen die anders gelezen worden
 
 `AlbumFolderNames` draait vóór het doorlopen van een MUSIC-directory. Servers tot en met december 2026

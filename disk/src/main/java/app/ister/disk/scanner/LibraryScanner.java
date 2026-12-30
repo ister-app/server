@@ -48,6 +48,7 @@ public class LibraryScanner {
     private final ObjectStoreRegistry objectStoreRegistry;
     private final OrphanTrackCleanupService orphanTrackCleanupService;
     private final AlbumFolderNames albumFolderNames;
+    private final UnfinishedAnalysis unfinishedAnalysis;
 
     public void scanDirectory(DirectoryEntity directoryEntity) throws IOException {
         if (directoryEntity.isS3()) {
@@ -77,6 +78,7 @@ public class LibraryScanner {
     private void finish(DirectoryEntity directoryEntity, ScannedCache scannedCache) {
         scannedCache.removeNotScannedFilesFromDatabase();
         orphanTrackCleanupService.cleanUp(directoryEntity.getLibraryEntity());
+        unfinishedAnalysis.requestAgain(directoryEntity);
     }
 
     private Scanners scanners() {

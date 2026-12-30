@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +26,19 @@ public interface MediaFileRepository extends CrudRepository<MediaFileEntity, UUI
     Optional<MediaFileEntity> findByDirectoryEntityAndPathForUpdate(@Param("directoryEntity") DirectoryEntity directoryEntity, @Param("path") String path);
 
     List<MediaFileEntity> findByDirectoryEntity(DirectoryEntity directoryEntity);
+
+    /**
+     * Files registered before {@code before} that were never analyzed: audio and video without a
+     * stream of their own (a sidecar subtitle does not count), an epub or comic nobody opened. The
+     * event that should have done it is gone, or the file cannot be read.
+     */
+    @Query("SELECT m FROM MediaFileEntity m WHERE m.directoryEntityId = :directoryEntityId AND m.dateCreated < :before AND ("
+            + "((m.movieEntity IS NOT NULL OR m.episodeEntity IS NOT NULL OR m.trackEntity IS NOT NULL"
+            + " OR m.chapterEntity IS NOT NULL OR m.photoAssetEntityId IS NOT NULL)"
+            + " AND NOT EXISTS (SELECT st.id FROM MediaFileStreamEntity st WHERE st.mediaFileEntity = m"
+            + " AND st.codecType <> app.ister.core.enums.StreamCodecType.EXTERNAL_SUBTITLE))"
+            + " OR (m.bookEntity IS NOT NULL AND m.mediaOverlays IS NULL AND m.pageCount IS NULL))")
+    List<MediaFileEntity> findNeverAnalyzed(@Param("directoryEntityId") UUID directoryEntityId, @Param("before") Instant before);
 
     boolean existsByTrackEntityId(UUID trackId);
 

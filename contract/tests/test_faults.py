@@ -94,15 +94,12 @@ class Faults(Case):
         eventually(answers)
         eventually(settled, timeout=240)
         if not self.complete(names):
-            # The request itself may have been lost with the server; the next one finishes the work.
+            # The request itself may have been lost with the server, or that for the analysis of a file it
+            # had just stored; the next scan finishes the work, whichever it was.
+            time.sleep(16)  # UNFINISHED_ANALYSIS_AGE in harness/stack.py: until then its turn may still come.
             ADMIN.ask("scanLibraries", libraryId=self.libraries["movies"])
-            eventually(settled, timeout=180)
-        # Killed between the row of a file and the request to analyse it: a scan stops at the row. This is
-        # what the administrator has the report and the second chance for.
-        lost = [item["id"] for item in ADMIN.ask("consistencyReport", "items { id }", check="MEDIA_FILES_WITHOUT_STREAMS")["items"]]
-        if lost:
-            self.assertEqual(len(lost), ADMIN.ask("republishEvent", "published", eventType="MEDIA_FILE_FOUND", ids=lost)["published"])
         eventually(lambda: self.complete(names), timeout=180)
+        eventually(settled, timeout=180)
         self.assertEqual([], ADMIN.ask("deadLetters", "eventType errorMessage"))
 
     def test_a_crash_during_an_upload(self):

@@ -11,6 +11,7 @@ import app.ister.core.service.MessageSender;
 import app.ister.core.service.OrphanTrackCleanupService;
 import app.ister.disk.scanner.AlbumFolderNames;
 import app.ister.disk.scanner.LibraryScanner;
+import app.ister.disk.scanner.UnfinishedAnalysis;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,8 @@ class LibraryScannerTest {
     private OrphanTrackCleanupService orphanTrackCleanupService;
     @Mock
     private AlbumFolderNames albumFolderNames;
+    @Mock
+    private UnfinishedAnalysis unfinishedAnalysis;
 
     @Test
     void simpleTest() throws IOException {
@@ -75,6 +78,7 @@ class LibraryScannerTest {
 
             libraryScanner.scanDirectory(resourceFilePath, directoryEntity);
             verify(albumFolderNames).correct(directoryEntity);
+            verify(unfinishedAnalysis).requestAgain(directoryEntity);
         }
     }
 }

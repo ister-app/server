@@ -194,6 +194,9 @@ app:
       # run under `nice -n <background-nice>` so playback and uploads win the CPU; 0 = off.
       background-nice: "${BACKGROUND_NICE:10}"
       nice-path: "${NICE_PATH:/usr/bin/nice}"
+      # A scan asks again for the analysis of files that never got one, when they were found longer
+      # ago than this; the event of a younger one may still be in the queue.
+      unfinished-analysis-age: "${UNFINISHED_ANALYSIS_AGE:1h}"
       segment-detect:
         # Consumers for intro/outro detection on this node. One keeps ffmpeg plus the fingerprinting
         # to about one core; a season's detection also waits for an upload into its directory to finish.
