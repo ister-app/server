@@ -96,6 +96,6 @@ class RabbitReliabilityConfigTest {
 
         recoverer.recover(new Message(new byte[0], properties), new RuntimeException("boom"));
 
-        verify(rabbitTemplate, org.mockito.Mockito.never()).send(anyString(), anyString(), any(Message.class));
+        verify(rabbitTemplate, never()).send(anyString(), anyString(), any(Message.class));
     }
 }

@@ -403,9 +403,7 @@ public class HlsPlaylistBuilder {
     private record Variant(VideoQuality quality, long bandwidth, int width, int height) {
     }
 
-    private void appendVideoVariants(StringBuilder sb, MasterRequest request, boolean fullHd, MediaFileStreamEntity video,
-                                      MediaFileStreamEntity startingAudio,
-                                      List<MediaFileStreamEntity> subtitleStreams) {
+    private static List<Variant> variantsOf(MasterRequest request, boolean fullHd, MediaFileStreamEntity video) {
         List<Variant> variants = new ArrayList<>();
         if (request.direct()) {
             variants.add(new Variant(VideoQuality.COPY, 8_000_000, video.getWidth(), video.getHeight()));
@@ -415,11 +413,25 @@ public class HlsPlaylistBuilder {
             variants.add(new Variant(VideoQuality.Q720P, 2_000_000, 1280, 720));
             variants.add(new Variant(VideoQuality.Q480P, 1_000_000, 854, 480));
         }
+        return variants;
+    }
+
+    /** What the playlist and the segments of a variant are called after. */
+    private static String labelOf(VideoQuality quality, MasterRequest request, boolean fmp4) {
+        if (request.burnSubtitle() != null) {
+            return BurnIn.label(quality, request.burnSubtitle());
+        }
+        return fmp4 && quality == VideoQuality.COPY ? FMP4_LABEL : quality.getLabel();
+    }
+
+    private void appendVideoVariants(StringBuilder sb, MasterRequest request, boolean fullHd, MediaFileStreamEntity video,
+                                      MediaFileStreamEntity startingAudio,
+                                      List<MediaFileStreamEntity> subtitleStreams) {
         boolean fmp4 = request.fmp4() && HlsCodecs.fmp4Tag(video) != null;
         String subtitleAttr = subtitleStreams.isEmpty() ? "" : ",SUBTITLES=\"subs\"";
         String frameRate = HlsCodecs.frameRate(video);
         sb.append("\n");
-        for (Variant variant : variants) {
+        for (Variant variant : variantsOf(request, fullHd, video)) {
             boolean copyVideo = variant.quality() == VideoQuality.COPY;
             AudioGroup audioGroup = copyVideo ? groupOfCopy(request) : groupOfEncoded(request);
             sb.append(String.format(Locale.ROOT, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d",
@@ -433,11 +445,7 @@ public class HlsPlaylistBuilder {
                 appendAttribute(sb, "VIDEO-RANGE", HlsCodecs.range(video), false);
             }
             sb.append(",AUDIO=\"").append(audioGroup.id()).append('"').append(subtitleAttr).append("\n");
-            String label = copyVideo && fmp4 ? FMP4_LABEL : variant.quality().getLabel();
-            if (request.burnSubtitle() != null) {
-                label = BurnIn.label(variant.quality(), request.burnSubtitle());
-            }
-            sb.append(PREFIX_STREAM_VIDEO).append(label).append(EXT_M3U8).append("\n");
+            sb.append(PREFIX_STREAM_VIDEO).append(labelOf(variant.quality(), request, fmp4)).append(EXT_M3U8).append("\n");
         }
     }
 

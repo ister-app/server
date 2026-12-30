@@ -6,26 +6,27 @@ import java.util.List;
 
 @Getter
 public enum VideoQuality {
-    COPY("copy", null, null, null, null),
-    Q720P("720p", "1280:720", "libx264", "2000k", 720),
-    Q480P("480p", "854:480", "libx264", "1000k", 480),
+    COPY("copy", null, null, null),
+    Q720P("720p", "1280:720", "2000k", 720),
+    Q480P("480p", "854:480", "1000k", 480),
     /** Only made for a player that asks for it: see {@link MasterRequest#fullHd}. */
-    Q1080P("1080p", "1920:1080", "libx264", "5000k", 1080);
+    Q1080P("1080p", "1920:1080", "5000k", 1080);
 
     /** The qualities every player is offered, in the order of {@link AudioQuality#BESIDE_VIDEO}. */
     static final List<VideoQuality> ORDINARY = List.of(COPY, Q720P, Q480P);
 
     private final String label;
     private final String scale;
+    /** The software encoder; null for COPY, which does not encode. */
     private final String codec;
     private final String bitrate;
     /** Output height, used to honour a user's quality cap. Null for COPY: it keeps the source height. */
     private final Integer height;
 
-    VideoQuality(String label, String scale, String codec, String bitrate, Integer height) {
+    VideoQuality(String label, String scale, String bitrate, Integer height) {
         this.label = label;
         this.scale = scale;
-        this.codec = codec;
+        this.codec = bitrate == null ? null : "libx264";
         this.bitrate = bitrate;
         this.height = height;
     }

@@ -24,7 +24,7 @@ public enum HardwareAccel {
         @Override public String encoder()                  { return null; }
         // format=yuv420p: a 10-bit source would otherwise be encoded as High 10, which the
         // master playlist does not announce (avc1.64…) and most hardware decoders cannot play.
-        @Override public String scaleFilter(String wh)     { return "scale=" + wh + ",format=yuv420p"; }
+        @Override public String scaleFilter(String wh)     { return SCALE + wh + ",format=yuv420p"; }
         @Override public String preset()                   { return "ultrafast"; }
     },
 
@@ -39,7 +39,7 @@ public enum HardwareAccel {
             return new String[]{"-vaapi_device", device};
         }
         @Override public String encoder()              { return "h264_vaapi"; }
-        @Override public String scaleFilter(String wh) { return "scale=" + wh + ",format=nv12,hwupload"; }
+        @Override public String scaleFilter(String wh) { return SCALE + wh + ",format=nv12,hwupload"; }
         @Override public String preset()               { return null; } // h264_vaapi ondersteunt geen -preset
     },
 
@@ -54,8 +54,11 @@ public enum HardwareAccel {
         // Burned-in subtitles are drawn on frames in system memory: no CUDA decode, and the
         // encoder takes the scaled nv12 frames as they are.
         @Override public String[] softwareInputArgs(String device) { return new String[0]; }
-        @Override public String softwareScaleFilter(String wh)     { return "scale=" + wh + ",format=nv12"; }
+        @Override public String softwareScaleFilter(String wh)     { return SCALE + wh + NV12; }
     };
+
+    private static final String SCALE = "scale=";
+    private static final String NV12 = ",format=nv12";
 
     /**
      * {@link #scaleFilter} for a picture in HDR: {@code toneMap} (see {@link ToneMap}) is worked out
@@ -63,17 +66,17 @@ public enum HardwareAccel {
      */
     public String toneMappedScaleFilter(String wh, String toneMap) {
         return switch (this) {
-            case NVDEC -> "scale_cuda=" + wh + ":format=p010le,hwdownload,format=p010le," + toneMap + ",format=nv12";
+            case NVDEC -> "scale_cuda=" + wh + ":format=p010le,hwdownload,format=p010le," + toneMap + NV12;
             default -> toneMappedSoftwareScaleFilter(wh, toneMap);
         };
     }
 
     /** {@link #softwareScaleFilter} for a picture in HDR. */
     public String toneMappedSoftwareScaleFilter(String wh, String toneMap) {
-        String scale = "scale=" + wh + "," + toneMap;
+        String scale = SCALE + wh + "," + toneMap;
         return switch (this) {
             case VAAPI -> scale + ",format=nv12,hwupload";
-            case NVDEC -> scale + ",format=nv12";
+            case NVDEC -> scale + NV12;
             case NONE -> scale + ",format=yuv420p";
         };
     }

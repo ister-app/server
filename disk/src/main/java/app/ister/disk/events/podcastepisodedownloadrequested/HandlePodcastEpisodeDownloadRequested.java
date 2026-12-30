@@ -100,13 +100,7 @@ public class HandlePodcastEpisodeDownloadRequested implements Handle<PodcastEpis
         long size;
         try {
             Path downloaded = Files.createTempFile(Path.of(tmpDir), "podcast-", "." + extensionFor(episode));
-            try {
-                download(episode, downloaded);
-            } catch (EnclosureGoneException e) {
-                // The publisher took the file away. No retry or replay brings it back, so this is
-                // not a failed event: the episode simply stays without a download.
-                Files.deleteIfExists(downloaded);
-                log.warn("Podcast episode {} cannot be downloaded: {}", episode.getId(), e.getMessage());
+            if (!downloadUnlessGone(episode, downloaded)) {
                 return;
             }
             size = Files.size(downloaded);
@@ -129,6 +123,21 @@ public class HandlePodcastEpisodeDownloadRequested implements Handle<PodcastEpis
                 .directoryEntityUUID(cacheDir.getId())
                 .path(storedPath)
                 .build(), cacheDir.getName());
+    }
+
+    /**
+     * @return false when the publisher took the file away. No retry or replay brings it back, so
+     * that is not a failed event: the episode simply stays without a download.
+     */
+    private boolean downloadUnlessGone(PodcastEpisodeEntity episode, Path target) throws IOException {
+        try {
+            download(episode, target);
+            return true;
+        } catch (EnclosureGoneException e) {
+            Files.deleteIfExists(target);
+            log.warn("Podcast episode {} cannot be downloaded: {}", episode.getId(), e.getMessage());
+            return false;
+        }
     }
 
     /** The publisher answers that the file does not exist (any more). */

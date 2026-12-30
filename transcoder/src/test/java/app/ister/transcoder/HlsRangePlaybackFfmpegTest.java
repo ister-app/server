@@ -12,7 +12,6 @@ import app.ister.core.node.MediaFileInputResolver;
 import app.ister.core.node.NodeTokenManager;
 import app.ister.core.node.RemoteNodeClient;
 import app.ister.core.repository.MediaFileRepository;
-import app.ister.core.repository.MediaFileStreamRepository;
 import app.ister.core.service.MessageSender;
 import app.ister.core.utils.Jaffree;
 import org.junit.jupiter.api.AfterEach;
@@ -93,10 +92,8 @@ class HlsRangePlaybackFfmpegTest {
         SharedTmpReadThrough sharedTmp = new SharedTmpReadThrough(tmpStores);
         ReflectionTestUtils.setField(sharedTmp, "tmpDir", tmp.toString());
         MessageSender messageSender = mock(MessageSender.class);
-        hlsService = new HlsService(new HlsPlaylistBuilder(), mock(HlsSubtitleService.class),
-                new HlsBitmapSubtitleService(jaffree, "/usr/bin/mkvextract"), transcodeService,
-                mediaFiles, mock(MediaFileStreamRepository.class), messageSender,
-                remoteNodeClient, inputResolver, mock(app.ister.core.storage.ObjectStoreRegistry.class), tmpStores, amqpAdmin,
+        hlsService = new HlsService(new HlsPlaylistBuilder(), mock(PlaybackSubtitles.class), transcodeService,
+                mediaFiles, messageSender, inputResolver, amqpAdmin,
                 mock(org.springframework.transaction.PlatformTransactionManager.class), uploads, sharedTmp);
         ReflectionTestUtils.setField(hlsService, "tmpDir", tmp.toString());
         ReflectionTestUtils.setField(hlsService, "segmentTimeoutMs", 60000L);

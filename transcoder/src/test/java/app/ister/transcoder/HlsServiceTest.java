@@ -82,6 +82,7 @@ class HlsServiceTest {
     @InjectMocks private HlsSubtitleService subtitleService;
     @InjectMocks private HlsTranscodeService transcodeService;
     private HlsService hlsService;
+    private PlaybackSubtitles playbackSubtitles;
     private SegmentUploadCoordinator uploadCoordinator;
     private SharedTmpReadThrough sharedTmp;
 
@@ -109,11 +110,13 @@ class HlsServiceTest {
         ReflectionTestUtils.setField(uploadCoordinator, "uploadDrainTimeoutMs", 5000L);
         sharedTmp = new SharedTmpReadThrough(tmpStoreProvider);
         ReflectionTestUtils.setField(sharedTmp, "tmpDir", tempDir.toString());
-        hlsService = new HlsService(playlistBuilder, subtitleService,
-                new HlsBitmapSubtitleService(jaffree, "/usr/bin/mkvextract"), transcodeService,
-                mediaFileRepository, mediaFileStreamRepository, messageSender,
-                remoteNodeClient, inputResolver, objectStoreRegistry, tmpStoreProvider, amqpAdmin, transactionManager,
-                uploadCoordinator, sharedTmp);
+        playbackSubtitles = new PlaybackSubtitles(subtitleService,
+                new HlsBitmapSubtitleService(jaffree, "/usr/bin/mkvextract"), transcodeService, mediaFileRepository,
+                mediaFileStreamRepository, remoteNodeClient, inputResolver, objectStoreRegistry, tmpStoreProvider,
+                sharedTmp, transactionManager);
+        ReflectionTestUtils.setField(playbackSubtitles, "tmpDir", tempDir.toString());
+        hlsService = new HlsService(playlistBuilder, playbackSubtitles, transcodeService, mediaFileRepository,
+                messageSender, inputResolver, amqpAdmin, transactionManager, uploadCoordinator, sharedTmp);
         ReflectionTestUtils.setField(hlsService, "segmentTimeoutMs", 5000L);
         ReflectionTestUtils.setField(hlsService, "tmpDir", tempDir.toString());
     }
@@ -1649,7 +1652,7 @@ class HlsServiceTest {
         when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
         BurnInSupport support = mock(BurnInSupport.class);
         when(support.text()).thenReturn(false);
-        hlsService.setBurnInSupport(support);
+        playbackSubtitles.setBurnInSupport(support);
 
         assertThrows(BurnInUnavailableException.class, () -> hlsService.getMasterPlaylist(id, true, true,
                 SubtitleFormat.WEBVTT, false, false, false, subtitleId));

@@ -57,7 +57,7 @@ public final class HandlerPatience {
                 Duration wait = waits.get(waited++);
                 org.slf4j.LoggerFactory.getLogger(HandlerPatience.class).warn(
                         "{} ({}); trying the handler again in {} s ({}/{})",
-                        isProviderBusy(e) ? "A metadata provider is busy" : "The database cannot be reached", e.toString(), wait.toSeconds(), waited, waits.size());
+                        isProviderBusy(e) ? "A metadata provider is busy" : "The database cannot be reached", e, wait.toSeconds(), waited, waits.size());
                 sleeper.accept(wait.toMillis());
             }
         }

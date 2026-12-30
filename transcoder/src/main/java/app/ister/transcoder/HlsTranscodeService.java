@@ -984,19 +984,10 @@ public class HlsTranscodeService {
         log.debug("Starting video pass: quality={} segments={} from={} hwaccel={}",
                 label, grid.segmentCount(), start, hwaccelProperty);
 
-        HardwareAccel hw = HardwareAccel.fromString(hwaccelProperty);
-
         var output = UrlOutput.toUrl(work.outputPattern().toString())
                 .setFormat(FORMAT_SEGMENT)
                 .addArguments(ARG_SEGMENT_FORMAT, fmp4 ? FORMAT_MP4 : FORMAT_MPEGTS);
-        if (burnIn == null) {
-            output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
-            addVideoCodec(output, quality, hw, copy ? null : scaleFilter(hw, quality, inputPath));
-        } else {
-            log.info("Burning subtitle stream {} into {} of {}: a full encode for this one subtitle",
-                    burnIn.source().streamId(), quality.getLabel(), inputPath);
-            addBurnInVideo(output, quality, hw, burnIn, inputPath, cacheDir, recipe);
-        }
+        addPicture(output, quality, burnIn, inputPath, cacheDir, recipe);
         if (fmp4) {
             output.addArguments("-tag:v", fmp4Head(inputPath, fmp4Tag).tag());
         }
@@ -1026,12 +1017,6 @@ public class HlsTranscodeService {
                 cacheDir, segmentPrefix, work, recipe, start, background);
     }
 
-    private String scaleFilter(HardwareAccel hw, VideoQuality quality, String inputPath) {
-        String toneMap = toneMapOf(inputPath);
-        return toneMap == null ? hw.scaleFilter(quality.getScale())
-                : hw.toneMappedScaleFilter(quality.getScale(), toneMap);
-    }
-
     /**
      * What brings the colours of this file back to those of an ordinary screen; null for a file
      * that is not HDR, and on a server whose FFmpeg cannot do it.
@@ -1052,6 +1037,24 @@ public class HlsTranscodeService {
         return filter;
     }
 
+    /** The video of a pass, with a subtitle drawn on it when that was asked. */
+    private void addPicture(UrlOutput output, VideoQuality quality, BurnInRequest burnIn, String inputPath,
+                            Path cacheDir, SeekRecipe recipe) {
+        if (burnIn == null) {
+            output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
+            addScaledVideo(output, quality, inputPath);
+            return;
+        }
+        log.info("Burning subtitle stream {} into {} of {}: a full encode for this one subtitle",
+                burnIn.source().streamId(), quality.getLabel(), inputPath);
+        addBurnInVideo(output, quality, burnIn, inputPath, cacheDir, recipe);
+    }
+
+    private void addScaledVideo(UrlOutput output, VideoQuality quality, String inputPath) {
+        VideoEncoding.addTo(output, quality, hwaccelProperty, quality == VideoQuality.COPY ? null
+                : VideoEncoding.scaleFilter(quality, hwaccelProperty, toneMapOf(inputPath)));
+    }
+
     private static String videoLabel(VideoQuality quality, boolean fmp4, BurnInRequest burnIn) {
         if (burnIn != null) {
             return BurnIn.label(quality, burnIn.source().streamId());
@@ -1065,17 +1068,14 @@ public class HlsTranscodeService {
      * Text goes through libass in the plain filter chain; pictures are a second input of the
      * graph, taken from the source the pass reads anyway.
      */
-    @SuppressWarnings("java:S107") // one pass, described once
-    private void addBurnInVideo(UrlOutput output, VideoQuality quality, HardwareAccel hw, BurnInRequest burnIn,
+    private void addBurnInVideo(UrlOutput output, VideoQuality quality, BurnInRequest burnIn,
                                 String inputPath, Path cacheDir, SeekRecipe recipe) {
-        String toneMap = toneMapOf(inputPath);
-        String scale = toneMap == null ? hw.softwareScaleFilter(quality.getScale())
-                : hw.toneMappedSoftwareScaleFilter(quality.getScale(), toneMap);
+        String scale = VideoEncoding.softwareScaleFilter(quality, hwaccelProperty, toneMapOf(inputPath));
         if (burnIn.source().bitmap()) {
             output.addArguments("-filter_complex", BurnIn.bitmapFilterGraph(burnIn.source(), scale))
                     .addArguments("-map", "[v]")
                     .addArgument("-an");
-            addVideoCodec(output, quality, hw, null);
+            VideoEncoding.addTo(output, quality, hwaccelProperty, null);
             return;
         }
         Path subtitleFile;
@@ -1087,27 +1087,7 @@ public class HlsTranscodeService {
         }
         double seekTo = recipe != null && recipe.seeks() ? recipe.seekTo() : Double.NaN;
         output.addArguments("-map", FIRST_VIDEO).addArgument("-an");
-        addVideoCodec(output, quality, hw, BurnIn.textFilter(subtitleFile, seekTo) + "," + scale);
-    }
-
-    /** @param videoFilter the {@code -vf} chain, or null when the pass brings a filter graph of its own */
-    private static void addVideoCodec(UrlOutput output, VideoQuality quality, HardwareAccel hw, String videoFilter) {
-        if (quality == VideoQuality.COPY) {
-            output.addArguments("-c:v", "copy");
-            return;
-        }
-        String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
-        String preset = hw.preset();
-        output.addArguments("-c:v", codec);
-        if (videoFilter != null) {
-            output.addArguments("-vf", videoFilter);
-        }
-        output.addArguments("-b:v", quality.getBitrate())
-                .addArguments("-maxrate", quality.getMaxRate())
-                .addArguments("-bufsize", quality.getMaxRate());
-        if (preset != null) {
-            output.addArguments("-preset", preset);
-        }
+        VideoEncoding.addTo(output, quality, hwaccelProperty, BurnIn.textFilter(subtitleFile, seekTo) + "," + scale);
     }
 
     private static void addAudioCodec(UrlOutput output, AudioQuality audioQuality, boolean copySource) {
@@ -1116,8 +1096,8 @@ public class HlsTranscodeService {
             return;
         }
         if (audioQuality == AudioQuality.AC3) {
-            // No -ac: FFmpeg keeps the channels of the source, and brings what AC-3 has no
-            // layout for (7.1) down to 5.1.
+            // Without -ac the channels of the source are kept. AC-3 has no layout for 7.1,
+            // which FFmpeg brings down to 5.1 by itself.
             output.addArguments("-c:a", AC3_CODEC)
                     .addArguments("-af", AUDIO_TIMESTAMP_FILTER)
                     .addArguments("-ar", AUDIO_SAMPLE_RATE)
@@ -1392,7 +1372,7 @@ public class HlsTranscodeService {
                 : lostViewer(running, cacheDir, segmentPrefix, work, start);
         boolean ranToTheEnd;
         try {
-            ranToTheEnd = executePass(ffmpeg, inputPath, new PassRun(what, cacheDir, segmentPrefix, work, recipe), abandoned);
+            ranToTheEnd = executePass(ffmpeg, new PassWatch(what, cacheDir, segmentPrefix, work, recipe, abandoned, passTimeoutSeconds(inputPath)));
         } catch (PassTimingException e) {
             fallBackToLegacyTiming(cacheDir, e);
             throw e;
@@ -1657,27 +1637,28 @@ public class HlsTranscodeService {
      * @return true when FFmpeg ran to the end of the file, false when the pass was stopped
      * because its range was done
      */
-    private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, String inputPath, PassRun run,
-                                java.util.function.Supplier<String> abandoned) {
-        long timeoutSeconds = Math.max((long) (getTotalDuration(inputPath) * passTimeoutMultiplier), passTimeoutMinSeconds);
+    private boolean executePass(com.github.kokorin.jaffree.ffmpeg.FFmpeg ffmpeg, PassWatch watch) {
         var future = ffmpeg.executeAsync();
-        PassWatch watch = new PassWatch(run, abandoned, timeoutSeconds);
         try {
             return awaitPass(future, watch);
         } catch (IOException e) {
             stopAndWait(future);
-            throw new IllegalStateException("Could not deliver segments of " + run.what(), e);
+            throw new IllegalStateException("Could not deliver segments of " + watch.what, e);
         } catch (java.util.concurrent.ExecutionException e) {
-            throw new IllegalStateException("FFmpeg failed: " + run.what(), e.getCause());
+            throw new IllegalStateException("FFmpeg failed: " + watch.what, e.getCause());
         } catch (InterruptedException e) {
             stopAndWait(future);
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted during FFmpeg run: " + run.what(), e);
+            throw new IllegalStateException("Interrupted during FFmpeg run: " + watch.what, e);
         } catch (RuntimeException e) {
             // A timing mismatch, a timeout or a stall (see PassWatch): FFmpeg must not outlive its pass.
             stopAndWait(future);
             throw e;
         }
+    }
+
+    private long passTimeoutSeconds(String inputPath) {
+        return Math.max((long) (getTotalDuration(inputPath) * passTimeoutMultiplier), passTimeoutMinSeconds);
     }
 
     /** @return true when FFmpeg reached the end of the file, false when the pass was stopped */
@@ -1697,13 +1678,14 @@ public class HlsTranscodeService {
         }
     }
 
-    /** What one pass writes and where. */
-    private record PassRun(String what, Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe) {
-    }
-
-    /** The deadlines of one running pass, and whether its first segment was checked yet. */
+    /** What one running pass writes and where, its deadlines, and whether its first segment was checked yet. */
     private final class PassWatch {
-        private final PassRun run;
+        private final String what;
+        private final Path cacheDir;
+        private final String segmentPrefix;
+        private final PassWorkDir work;
+        /** Null for a pass that leaves the timing to FFmpeg. */
+        private final SeekRecipe recipe;
         /** Why the pass has lost its viewer, or null while it has one. */
         private final java.util.function.Supplier<String> abandoned;
         private final long timeoutSeconds;
@@ -1711,18 +1693,23 @@ public class HlsTranscodeService {
         private final long stallDeadline;
         private boolean verified;
 
-        PassWatch(PassRun run, java.util.function.Supplier<String> abandoned, long timeoutSeconds) {
-            this.run = run;
+        PassWatch(String what, Path cacheDir, String segmentPrefix, PassWorkDir work, SeekRecipe recipe,
+                  java.util.function.Supplier<String> abandoned, long timeoutSeconds) {
+            this.what = what;
+            this.cacheDir = cacheDir;
+            this.segmentPrefix = segmentPrefix;
+            this.work = work;
+            this.recipe = recipe;
             this.abandoned = abandoned;
             this.timeoutSeconds = timeoutSeconds;
             this.overallDeadline = System.currentTimeMillis() + timeoutSeconds * 1000;
             this.stallDeadline = System.currentTimeMillis() + passStallTimeoutSeconds * 1000;
-            this.verified = run.recipe() == null;
+            this.verified = recipe == null;
         }
 
         /** FFmpeg ended by itself: deliver what it left. */
         void finished() throws IOException {
-            run.work().promoteAll();
+            work.promoteAll();
             report(null, null);
             if (!verified) verify();
         }
@@ -1735,9 +1722,9 @@ public class HlsTranscodeService {
          * @throws IllegalStateException when the pass ran out of time or never wrote anything
          */
         boolean stillNeeded() throws IOException {
-            boolean more = run.work().promoteClosed();
+            boolean more = work.promoteClosed();
             report(null, null);
-            if (!verified && run.work().firstPromoted() >= 0) {
+            if (!verified && work.firstPromoted() >= 0) {
                 verify();
                 verified = true;
             }
@@ -1747,17 +1734,17 @@ public class HlsTranscodeService {
             }
             String reason = abandoned.get();
             if (reason != null) {
-                log.info("Stopping {}: {}", run.what(), reason);
+                log.info("Stopping {}: {}", what, reason);
                 report(EndOutcome.STOPPED, reason);
                 return false;
             }
             long now = System.currentTimeMillis();
             if (now >= overallDeadline) {
-                throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + run.what());
+                throw new IllegalStateException("FFmpeg timed out after " + timeoutSeconds + "s: " + what);
             }
-            if (now >= stallDeadline && !run.work().hasOutput()) {
+            if (now >= stallDeadline && !work.hasOutput()) {
                 throw new IllegalStateException(
-                        "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + run.what());
+                        "FFmpeg produced no output within " + passStallTimeoutSeconds + "s (stalled): " + what);
             }
             return true;
         }
@@ -1766,7 +1753,7 @@ public class HlsTranscodeService {
         private void report(EndOutcome outcome, String reason) {
             RunningPass pass = currentPass.get();
             if (pass == null) return;
-            pass.progress(run.work());
+            pass.progress(work);
             if (outcome != null) pass.note(outcome, reason);
         }
 
@@ -1777,14 +1764,12 @@ public class HlsTranscodeService {
          * must be noticed here, on its first segment, and not by a viewer hearing the seam.
          */
         private void verify() {
-            PassWorkDir work = run.work();
-            SeekRecipe recipe = run.recipe();
             if (work.firstPromoted() != recipe.firstValidIndex()) return;
-            Path first = PassWorkDir.segmentPath(run.cacheDir(), run.segmentPrefix(), recipe.firstValidIndex());
+            Path first = PassWorkDir.segmentPath(cacheDir, segmentPrefix, recipe.firstValidIndex());
             String readable = first.toString();
-            if (PassWorkDir.isFmp4(run.segmentPrefix())) {
+            if (PassWorkDir.isFmp4(segmentPrefix)) {
                 // A segment of fragmented MP4 says nothing without the header before it.
-                Path init = run.cacheDir().resolve(run.segmentPrefix() + HlsPlaylistBuilder.FMP4_INIT_SUFFIX);
+                Path init = cacheDir.resolve(segmentPrefix + HlsPlaylistBuilder.FMP4_INIT_SUFFIX);
                 if (!Files.exists(init)) return;
                 readable = "concat:" + init + "|" + first;
             }
@@ -1798,7 +1783,7 @@ public class HlsTranscodeService {
             double expected = recipe.expectedFirstPts() + SeekRecipe.MPEGTS_OFFSET;
             if (!Double.isNaN(actual) && Math.abs(actual - expected) > TIMING_TOLERANCE_SECONDS) {
                 throw new PassTimingException(String.format(Locale.ROOT,
-                        "%s: segment %d starts at %.6f, expected %.6f", run.what(), recipe.firstValidIndex(), actual, expected));
+                        "%s: segment %d starts at %.6f, expected %.6f", what, recipe.firstValidIndex(), actual, expected));
             }
         }
     }
@@ -1955,29 +1940,12 @@ public class HlsTranscodeService {
     // ========== COPY-mode segment generators ==========
 
     void generateVideoSegment(String inputPath, Path outputPath, double start, double duration, VideoQuality quality) {
-        HardwareAccel hw = HardwareAccel.fromString(hwaccelProperty);
-
         UrlOutput output = UrlOutput.toPath(outputPath)
                 .setFormat(FORMAT_MPEGTS)
                 .addArguments("-map", FIRST_VIDEO)
-                .addArgument("-an");
-
-        if (quality == VideoQuality.COPY) {
-            output.addArguments("-c:v", "copy")
-                    .addArguments("-t", String.format(Locale.ROOT, "%.6f", duration));
-        } else {
-            String codec = hw.encoder() != null ? hw.encoder() : quality.getCodec();
-            String preset = hw.preset();
-            output.addArguments("-t", String.format(Locale.ROOT, "%.6f", duration))
-                    .addArguments("-c:v", codec)
-                    .addArguments("-vf", scaleFilter(hw, quality, inputPath))
-                    .addArguments("-b:v", quality.getBitrate())
-                    .addArguments("-maxrate", quality.getMaxRate())
-                    .addArguments("-bufsize", quality.getMaxRate());
-            if (preset != null) {
-                output.addArguments("-preset", preset);
-            }
-        }
+                .addArgument("-an")
+                .addArguments("-t", String.format(Locale.ROOT, "%.6f", duration));
+        addScaledVideo(output, quality, inputPath);
 
         log.debug("Generating video segment: start={} duration={} quality={} hwaccel={} -> {}", start, duration, quality.getLabel(), hwaccelProperty, outputPath);
         executeWithTimeout(jaffree.getFFMPEG()

@@ -833,14 +833,14 @@ class HlsPlaylistBuilderTest {
     @Test
     void dolbyDigitalPlusComesInFragmentedMp4WhenAskedFor() {
         String copied = builder.buildMasterPlaylist(disc(), asItIs().fmp4Audio(true).build());
-        renditionOf(copied, "stream_audio_3_fmp4.m3u8");
-        renditionOf(copied, "stream_audio_1_copy.m3u8");
-        renditionOf(copied, "stream_audio_2_copy.m3u8");
+        assertFalse(renditionOf(copied, "stream_audio_3_fmp4.m3u8").isEmpty());
+        assertFalse(renditionOf(copied, "stream_audio_1_copy.m3u8").isEmpty());
+        assertFalse(renditionOf(copied, "stream_audio_2_copy.m3u8").isEmpty());
 
         String converted = builder.buildMasterPlaylist(disc(),
                 asItIs().convertAudio(true).convertToAc3(true).fmp4Audio(true).build());
-        renditionOf(converted, "stream_audio_3_fmp4.m3u8");
-        renditionOf(converted, "stream_audio_1_ac3.m3u8");
+        assertFalse(renditionOf(converted, "stream_audio_3_fmp4.m3u8").isEmpty());
+        assertFalse(renditionOf(converted, "stream_audio_1_ac3.m3u8").isEmpty());
     }
 
     @Test

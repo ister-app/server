@@ -59,17 +59,18 @@ public class Jaffree {
         }
     }
 
-    private volatile java.util.Set<String> ffmpegFilters;
+    private final java.util.concurrent.atomic.AtomicReference<java.util.Set<String>> ffmpegFilters =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     /**
      * Whether the configured FFmpeg has this filter ({@code subtitles} is only there in a build
      * with libass). Asked once; false when the binary cannot be asked.
      */
     public boolean hasFilter(String name) {
-        java.util.Set<String> known = ffmpegFilters;
+        java.util.Set<String> known = ffmpegFilters.get();
         if (known == null) {
             known = probeFilters();
-            ffmpegFilters = known;
+            ffmpegFilters.set(known);
         }
         return known.contains(name);
     }
@@ -98,12 +99,11 @@ public class Jaffree {
 
     /** {@code  .. subtitles         V->V       Render text subtitles…} → {@code subtitles}. */
     static java.util.Set<String> parseFilters(java.util.List<String> lines) {
-        var line = java.util.regex.Pattern.compile("^\\s*[A-Z.|]{2,3}\\s+(\\S+)\\s+\\S+->\\S+\\s");
         java.util.Set<String> filters = new java.util.HashSet<>();
         for (String candidate : lines) {
-            var matcher = line.matcher(candidate);
-            if (matcher.find()) {
-                filters.add(matcher.group(1));
+            String[] columns = candidate.trim().split("\\s+"); // flags, name, inputs->outputs, description
+            if (columns.length > 3 && columns[0].matches("[A-Z.|]{2,3}") && columns[2].contains("->")) {
+                filters.add(columns[1]);
             }
         }
         return java.util.Set.copyOf(filters);
