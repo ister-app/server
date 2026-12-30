@@ -190,7 +190,8 @@ the `.bin` companions of a `.cue`); folder forms have no per-file rows (see
 
 `HandleGameFound` (worker, `GAME_FOUND`) enriches: for PS3 it reads `PARAM.SFO` (`ParamSfoParser`:
 `TITLE`, `TITLE_ID`) and copies `ICON0.PNG` into the cache store as the cover when the folder has
-no artwork; for PC and Steam forms it resolves **save locations** from the community
+no artwork. The event is on a global queue, so a node that does not have the directory sends it on
+to the queue of that directory (`WorkerQueueNamingConfig`). For PC and Steam forms it resolves **save locations** from the community
 [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest) — `LudusaviManifestService`
 downloads the ~10 MB YAML at most once per `refresh-hours`, keeps it in the cache store under
 `ludusavi/manifest.yaml` and reduces it to two in-memory indexes (Steam app id → entry, normalized

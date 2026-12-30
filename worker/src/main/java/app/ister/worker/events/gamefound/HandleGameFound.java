@@ -1,6 +1,7 @@
 package app.ister.worker.events.gamefound;
 
 import app.ister.core.Handle;
+import app.ister.core.config.OwnDirectoriesProperties;
 import app.ister.core.entity.DirectoryEntity;
 import app.ister.core.entity.GameEntity;
 import app.ister.core.enums.EventType;
@@ -11,6 +12,7 @@ import app.ister.core.eventdata.GameFoundData;
 import app.ister.core.games.GameSavePaths;
 import app.ister.core.repository.GameRepository;
 import app.ister.core.repository.ImageRepository;
+import app.ister.core.service.MessageSender;
 import app.ister.core.service.ServerEventService;
 import app.ister.core.status.ActivityContext;
 import app.ister.core.storage.CacheDirectoryResolver;
@@ -30,7 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-import static app.ister.core.MessageQueue.APP_ISTER_SERVER_GAME_FOUND;
+import static app.ister.core.utils.AfterCommitPublisher.publishAfterCommit;
 
 /**
  * Enriches a new or changed game from what its files say: a PS3 game's title, title id and icon
@@ -56,13 +58,15 @@ public class HandleGameFound implements Handle<GameFoundData> {
     private final LudusaviManifestService ludusavi;
     private final GameMetadataProvider metadataProvider;
     private final ServerEventService serverEventService;
+    private final MessageSender messageSender;
+    private final OwnDirectoriesProperties ownDirectories;
 
     @Override
     public EventType handles() {
         return EventType.GAME_FOUND;
     }
 
-    @RabbitListener(queues = APP_ISTER_SERVER_GAME_FOUND)
+    @RabbitListener(queues = "#{@workerQueueNamingConfig.getGameFoundQueues()}")
     @Override
     public void listener(GameFoundData data) {
         Handle.super.listener(data);
@@ -72,6 +76,11 @@ public class HandleGameFound implements Handle<GameFoundData> {
     public void handle(GameFoundData data) {
         gameRepository.findById(data.getGameId()).ifPresent(game -> {
             ActivityContext.subject(game.displayTitle());
+            if (game.getForm() == GameForm.PS3_FOLDER && !canRead(game.getDirectoryEntity())) {
+                String directoryName = game.getDirectoryEntity().getName();
+                publishAfterCommit(() -> messageSender.sendGameFound(data, directoryName));
+                return;
+            }
             boolean changed = false;
             if (game.getForm() == GameForm.PS3_FOLDER) {
                 changed = readParamSfo(game);
@@ -86,6 +95,11 @@ public class HandleGameFound implements Handle<GameFoundData> {
                 serverEventService.createSearchIndexEvent(SearchEntityType.GAME, game.getId());
             }
         });
+    }
+
+    /** The global queue gives the event to any node; without a directory there is nothing to read anywhere yet. */
+    private boolean canRead(DirectoryEntity directory) {
+        return directory == null || ownDirectories.names().contains(directory.getName());
     }
 
     private static boolean usesLudusavi(GameForm form) {

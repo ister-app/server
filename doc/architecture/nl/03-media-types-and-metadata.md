@@ -191,7 +191,8 @@ bestand (zie [hoofdstuk 2](02-scanning-and-analysis.md#games)). `title` is een w
 
 `HandleGameFound` (worker, `GAME_FOUND`) verrijkt: voor PS3 leest hij `PARAM.SFO`
 (`ParamSfoParser`: `TITLE`, `TITLE_ID`) en kopieert `ICON0.PNG` als cover naar de cache-store als
-de map geen artwork heeft; voor pc- en Steam-vormen lost hij de **save-locaties** op uit het
+de map geen artwork heeft. Het event staat op een globale queue; een node zonder de directory stuurt
+het door naar de queue van die directory (`WorkerQueueNamingConfig`). Voor pc- en Steam-vormen lost hij de **save-locaties** op uit het
 community-[Ludusavi-manifest](https://github.com/mtkennerly/ludusavi-manifest) —
 `LudusaviManifestService` downloadt de ~10 MB YAML hooguit eens per `refresh-hours`, bewaart hem in
 de cache-store onder `ludusavi/manifest.yaml` en reduceert hem tot twee in-memory indexen (Steam-

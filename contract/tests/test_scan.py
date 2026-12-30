@@ -45,8 +45,6 @@ def by_name(items):
 
 
 def as_scanned():
-    """The title and the title id of a PS3 game are left out. They come out of a file, and the server
-    has any node read it: node-b, which does not have the file, leaves them empty (README.md)."""
     images = "images { type path }"
     plain = FILE % ""
     return {
@@ -77,7 +75,7 @@ def as_scanned():
         "games": by_name((f"{g['platform']}: {g['name']} ({g['releaseYear']})", {
             "pictures": pictures(g), **{name: value for name, value in g.items() if name in (
                 "title", "form", "entryPath", "titleId", "steamAppId", "steamInstallDir", "steamBuildId", "fileCount", "sizeBytes")
-                and value is not None and (name not in ("title", "titleId") or g["platform"] != "PS3")}, "launcher": g["launcher"]})
+                and value is not None}, "launcher": g["launcher"]})
             for g in content("games", f"name title releaseYear platform form entryPath titleId steamAppId steamInstallDir steamBuildId "
                                       f"fileCount sizeBytes {images} launcher {{ kind retroArchCore }}")),
         "photo folders": by_name((r["name"], {"photos": r["photoCount"], "album": r["albumName"], "for all": r["visibleToAll"]})

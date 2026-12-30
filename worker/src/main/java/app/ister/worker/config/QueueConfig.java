@@ -1,9 +1,12 @@
 package app.ister.worker.config;
 
+import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Arrays;
 
 import static app.ister.core.MessageQueue.*;
 
@@ -71,9 +74,10 @@ public class QueueConfig {
         return new Queue(APP_ISTER_SERVER_PHOTO_PLACE_LOOKUP);
     }
 
+    /** The global queue, and one per directory for what only a node with the files can do. */
     @Bean
-    public Queue queueGameFound() {
-        return new Queue(APP_ISTER_SERVER_GAME_FOUND);
+    public Declarables queuesGameFound(WorkerQueueNamingConfig names) {
+        return new Declarables(Arrays.stream(names.getGameFoundQueues()).map(Queue::new).toList());
     }
 
     @Bean

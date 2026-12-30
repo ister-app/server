@@ -1,5 +1,6 @@
 package app.ister.worker.events.gamefound;
 
+import app.ister.core.config.OwnDirectoriesProperties;
 import app.ister.core.entity.DirectoryEntity;
 import app.ister.core.entity.GameEntity;
 import app.ister.core.entity.ImageEntity;
@@ -13,6 +14,7 @@ import app.ister.core.games.GameSavePaths;
 import app.ister.core.games.GameSavePaths.SavePath;
 import app.ister.core.repository.GameRepository;
 import app.ister.core.repository.ImageRepository;
+import app.ister.core.service.MessageSender;
 import app.ister.core.service.ServerEventService;
 import app.ister.core.storage.CacheDirectoryResolver;
 import app.ister.core.storage.CacheStore;
@@ -21,6 +23,7 @@ import app.ister.worker.events.gamefound.LudusaviManifestService.Entry;
 import app.ister.worker.events.gamefound.LudusaviManifestService.Match;
 import app.ister.worker.events.gamefound.LudusaviManifestService.MatchedBy;
 import app.ister.worker.events.tmdbmetadata.ImageSave;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -47,6 +50,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -78,6 +82,10 @@ class HandleGameFoundTest {
     private ServerEventService serverEventService;
     @Mock
     private CacheStore cacheStore;
+    @Mock
+    private MessageSender messageSender;
+    @Mock
+    private OwnDirectoriesProperties ownDirectories;
 
     private final DirectoryEntity libraryDir = DirectoryEntity.builder().id(UUID.randomUUID()).name("games-1").path("/games").build();
     private final DirectoryEntity cacheDir = DirectoryEntity.builder().id(UUID.randomUUID()).name("node-cache-directory").path("/cache").build();
@@ -113,6 +121,27 @@ class HandleGameFoundTest {
 
         verify(gameRepository, never()).save(any());
         verifyNoInteractions(fileAccess, imageRepository, ludusavi, metadataProvider, serverEventService, imageSave);
+    }
+
+    // ---- the files of a PS3 game are on one node, the event is for any ----
+
+    @BeforeEach
+    void thisNodeHasTheDirectory() {
+        lenient().when(ownDirectories.names()).thenReturn(List.of("games-1"));
+    }
+
+    @Test
+    void ps3GameOfAnotherNodeGoesToANodeThatCanReadIt() {
+        GameEntity game = ps3Game("PS3_GAME/USRDIR/EBOOT.BIN");
+        when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+        when(ownDirectories.names()).thenReturn(List.of("games-2"));
+        GameFoundData data = event(game.getId());
+
+        subject.handle(data);
+
+        verify(messageSender).sendGameFound(data, "games-1");
+        verify(gameRepository, never()).save(any());
+        verifyNoInteractions(fileAccess, metadataProvider);
     }
 
     // ---- PS3 folders: PARAM.SFO + ICON0.PNG ----

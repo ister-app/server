@@ -451,8 +451,10 @@
   },
   "PS3: Folder Game (2009)": {
    "pictures": [],
+   "title": "Folder Game Deluxe",
    "form": "PS3_FOLDER",
    "entryPath": "PS3_GAME/USRDIR/EBOOT.BIN",
+   "titleId": "BLUS12345",
    "fileCount": 2,
    "sizeBytes": 100.0,
    "launcher": {

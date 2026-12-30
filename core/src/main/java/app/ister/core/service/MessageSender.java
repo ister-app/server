@@ -164,6 +164,11 @@ public class MessageSender {
         send(APP_ISTER_SERVER_GAME_FOUND, gameFoundData);
     }
 
+    /** To a node that can read the directory: what is known of a PS3 game is in its files. */
+    public void sendGameFound(GameFoundData gameFoundData, String directoryName) {
+        send(APP_ISTER_SERVER_GAME_FOUND, directoryName, gameFoundData);
+    }
+
     /** Global queue: any worker node may pick up a feed refresh. */
     public void sendPodcastRefreshRequested(PodcastRefreshRequestedData data) {
         send(APP_ISTER_SERVER_PODCAST_REFRESH_REQUESTED, data);
