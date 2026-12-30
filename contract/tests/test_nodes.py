@@ -42,7 +42,7 @@ class Nodes(Case):
                 self.assertTrue(packets(sound.segment(3)))
 
     def test_music_of_the_other_node(self):
-        track = next(a for a in content("albums", "name tracks { mediaFile { id } }") if a["name"] == "Howling (2015)")["tracks"][0]
+        track = next(a for a in content("albums", "name tracks { mediaFile { id } }") if a["name"] == "Howling")["tracks"][0]
         file = track["mediaFile"][0]["id"]
         for node in ("node-a", "node-b"):
             with self.subTest(node):

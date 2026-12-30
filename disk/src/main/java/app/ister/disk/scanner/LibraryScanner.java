@@ -47,6 +47,7 @@ public class LibraryScanner {
     private final OtherPathFileRepository otherPathFileRepository;
     private final ObjectStoreRegistry objectStoreRegistry;
     private final OrphanTrackCleanupService orphanTrackCleanupService;
+    private final AlbumFolderNames albumFolderNames;
 
     public void scanDirectory(DirectoryEntity directoryEntity) throws IOException {
         if (directoryEntity.isS3()) {
@@ -58,17 +59,22 @@ public class LibraryScanner {
 
     public void scanDirectory(Path path, DirectoryEntity directoryEntity) throws IOException {
         log.debug("Log: {}", path);
+        albumFolderNames.correct(directoryEntity);
         ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository, photoAssetRepository);
         Files.walkFileTree(path, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new AnalyzerSimpleFileVisitor(directoryEntity, scannedCache, messageSender, scanners()));
-        scannedCache.removeNotScannedFilesFromDatabase();
-        orphanTrackCleanupService.cleanUp(directoryEntity.getLibraryEntity());
+        finish(directoryEntity, scannedCache);
     }
 
     private void scanS3Directory(DirectoryEntity directoryEntity) {
         log.debug("Scanning S3 directory {} ({})", directoryEntity.getName(), directoryEntity.getPath());
+        albumFolderNames.correct(directoryEntity);
         ScannedCache scannedCache = new ScannedCache(directoryEntity, imageRepository, mediaFileRepository, otherPathFileRepository, photoAssetRepository);
         new S3LibraryScanner(directoryEntity, objectStoreRegistry.forDirectory(directoryEntity),
                 new ScanEntryDispatcher(directoryEntity, scannedCache, messageSender, scanners())).scan();
+        finish(directoryEntity, scannedCache);
+    }
+
+    private void finish(DirectoryEntity directoryEntity, ScannedCache scannedCache) {
         scannedCache.removeNotScannedFilesFromDatabase();
         orphanTrackCleanupService.cleanUp(directoryEntity.getLibraryEntity());
     }

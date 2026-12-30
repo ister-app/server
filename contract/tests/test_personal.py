@@ -12,7 +12,7 @@ class Personal(Case):
     def setUpClass(cls):
         cls.libraries = scanned()
         cls.aurora = movie("Aurora")["id"]
-        cls.album = next(a for a in content("albums", "id name tracks { id number discNumber }") if a["name"] == "Howling (2015)")
+        cls.album = next(a for a in content("albums", "id name tracks { id number discNumber }") if a["name"] == "Howling")
         cls.tracks = [t["id"] for t in cls.album["tracks"]]
 
     def test_who_am_i(self):

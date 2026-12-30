@@ -70,6 +70,14 @@ albumartiest is: "Victoria Justice & Elizabeth Gillies" wordt twee credits, terw
 ("Sons" is niemand) en "Selena Gomez & The Scene" (heeft albums) één act blijven. Het eerste deel
 wordt de trackartiest, de rest krijgt een featured-credit.
 
+### Albummappen die anders gelezen worden
+
+`AlbumFolderNames` draait vóór het doorlopen van een MUSIC-directory. Servers tot en met december 2026
+herkenden een jaartal met een formaat erachter niet, waardoor `Artiest - Album (2015) [FLAC]` een album
+"Album (2015)" zonder jaar werd. Zo'n album krijgt de naam en het jaar van zijn map, of wordt door
+`AlbumMergeService` samengevoegd met het album dat die al heeft: tracks, bestanden, artwork, metadata,
+beoordelingen en luistergeschiedenis gaan mee.
+
 ### Opslagsoorten en de S3-scan
 
 `DirectoryEntity.storageKind` is `LOCAL` (een absoluut pad op precies één eigenaar-node) of `S3`

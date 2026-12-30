@@ -68,6 +68,14 @@ an album artist itself: "Victoria Justice & Elizabeth Gillies" becomes two credi
 Sons" ("Sons" is nobody) and "Selena Gomez & The Scene" (owns albums) stay one act. The first part
 becomes the track artist, the rest are credited as featured.
 
+### Album folders read differently
+
+`AlbumFolderNames` runs before the walk of a MUSIC directory. Servers up to December 2026 did not
+recognize a year followed by a format, so `Artist - Album (2015) [FLAC]` became an album named
+"Album (2015)" without a year. Such an album is given the name and year of its folder, or merged by
+`AlbumMergeService` into the album that already has them: tracks, files, artwork, metadata, ratings
+and listening history move over.
+
 ### Storage kinds and the S3 scan
 
 `DirectoryEntity.storageKind` is `LOCAL` (an absolute path on exactly one owning node) or `S3`

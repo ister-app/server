@@ -85,6 +85,16 @@ public class OrphanTrackCleanupService {
         return orphans.size();
     }
 
+    /** Folds a track into another one: its listening history goes there and the row is deleted. Move its files first. */
+    @Transactional
+    public void replace(TrackEntity track, TrackEntity target) {
+        moveHistory(track, target);
+        // The delete cascades to the files the track still has.
+        trackRepository.flush();
+        trackRepository.delete(track);
+        serverEventService.createSearchDeleteEvent(SearchEntityType.TRACK, track.getId());
+    }
+
     private Optional<TrackEntity> findReplacement(TrackEntity orphan) {
         Set<String> titles = metadataRepository.findByTrackEntityId(orphan.getId()).stream()
                 .map(MetadataEntity::getTitle)

@@ -58,6 +58,21 @@ class MusicPathObjectTest {
         assertEquals(1993, subject.getArtistYear());
     }
 
+    /** A format is not part of the name, on either side of the year; any other addition is. */
+    @ParameterizedTest
+    @CsvSource({
+            "Wolves - Howling (2015) [FLAC], Howling, 2015",
+            "Howling (2015) [flac], Howling, 2015",
+            "Howling [FLAC] (2015), Howling, 2015",
+            "Howling [FLAC], Howling, 0",
+            "Howling (2015) [Live], Howling (2015) [Live], 0",
+    })
+    void formatOfAnAlbumDirectory(String directory, String name, int year) {
+        var subject = new MusicPathObject(ROOT, "/music/Wolves/" + directory, true);
+        assertEquals(name, subject.getAlbumName());
+        assertEquals(year, subject.getAlbumYear());
+    }
+
     @Test
     void albumDirectoryUnderArtistWithYearStripsBothYears() {
         var subject = new MusicPathObject(ROOT, "/music/Ariana Grande (1993)/Sweetener (2018)");

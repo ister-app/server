@@ -22,6 +22,10 @@ public interface AlbumRepository extends JpaRepository<AlbumEntity, UUID> {
             + " and not exists (select t from TrackEntity t where t.albumEntity = a)")
     List<AlbumEntity> findEmptyInLibrary(@Param("libraryId") UUID libraryId);
 
+    /** Albums whose name ends in "(YYYY)": the year of the folder, where it should be in {@code releaseYear}. */
+    @Query("select a from AlbumEntity a where a.libraryEntity.id = :libraryId and a.name like '%(____)'")
+    List<AlbumEntity> findWithYearInName(@Param("libraryId") UUID libraryId);
+
     Optional<AlbumEntity> findByPersonEntityAndNameAndReleaseYear(PersonEntity personEntity, String name, int releaseYear);
 
     /**

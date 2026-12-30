@@ -119,7 +119,7 @@ class Libraries(Case):
         self.assertEqual(["Aurora", "Half (Light)"], found("movies", ("TITLE", "EQUALS", "Aurora"), ("TITLE", "CONTAINS", "light"), match="ANY"))
         nested = {"match": "ANY", "conditions": [{"field": "RELEASE_YEAR", "operator": "EQUALS", "value": year} for year in ("1986", "1999")]}
         self.assertEqual(["Half (Light)"], found("movies", ("TITLE", "CONTAINS", "l"), ("TITLE", "NOT_CONTAINS", "één"), groups=[nested]))
-        self.assertEqual(["Howling (2015)"], found("albums", ("ARTIST_NAME", "EQUALS", "Wolves")))
+        self.assertEqual(["Howling"], found("albums", ("ARTIST_NAME", "EQUALS", "Wolves")))
         self.refused(lambda: found("movies", ("RELEASE_YEAR", "LESS_THAN", "soon")), "BAD_REQUEST")
         self.refused(lambda: found("movies", ("ALBUM_NAME", "EQUALS", "x")), "BAD_REQUEST")
 
@@ -135,11 +135,11 @@ class Libraries(Case):
                                                         "mediaFileParts { startInMilliseconds durationInMilliseconds } }", id=season["id"])["episodes"]
                       if e["number"] == 4)
         self.assertEqual({3, 4}, {part["number"] for part in double["mediaFile"][0]["episodes"]})
-        album = next(a for a in content("albums", "id name", ANNA) if a["name"] == "Howling (2015)")
+        album = next(a for a in content("albums", "id name", ANNA) if a["name"] == "Howling")
         tracks = ANNA.ask("albumById", "tracks { discNumber number artists { person { id name } } } artist { name }", id=album["id"])
         self.assertEqual([(1, 1), (1, 2), (2, 1)], [(t["discNumber"], t["number"]) for t in tracks["tracks"]])
         otter = next(credit["person"]["id"] for t in tracks["tracks"] for credit in t["artists"] if credit["person"]["name"] == "Otter")
-        self.assertEqual(["Howling (2015)"], [a["name"] for a in content("albums", "name", ANNA, appearsOnArtistId=otter)])
+        self.assertEqual(["Howling"], [a["name"] for a in content("albums", "name", ANNA, appearsOnArtistId=otter)])
 
     def test_the_order_of_a_library_is_kept_for_a_user(self):
         library = self.libraries["movies"]

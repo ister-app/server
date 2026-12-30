@@ -9,6 +9,7 @@ import app.ister.core.repository.MediaFileRepository;
 import app.ister.core.repository.OtherPathFileRepository;
 import app.ister.core.service.MessageSender;
 import app.ister.core.service.OrphanTrackCleanupService;
+import app.ister.disk.scanner.AlbumFolderNames;
 import app.ister.disk.scanner.LibraryScanner;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
@@ -23,7 +24,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class LibraryScannerTest {
@@ -47,6 +48,8 @@ class LibraryScannerTest {
     private OtherPathFileRepository otherPathFileRepository;
     @Mock
     private OrphanTrackCleanupService orphanTrackCleanupService;
+    @Mock
+    private AlbumFolderNames albumFolderNames;
 
     @Test
     void simpleTest() throws IOException {
@@ -71,7 +74,7 @@ class LibraryScannerTest {
                     .directoryType(DirectoryType.LIBRARY).build();
 
             libraryScanner.scanDirectory(resourceFilePath, directoryEntity);
-            assertTrue(true);
+            verify(albumFolderNames).correct(directoryEntity);
         }
     }
 }

@@ -21,6 +21,7 @@ public class TrackEntity extends BaseEntity {
     private PersonEntity personEntity;
 
     @ManyToOne(optional = false)
+    @Setter
     private AlbumEntity albumEntity;
 
     @Column(nullable = false)

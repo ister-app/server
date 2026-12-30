@@ -44,6 +44,7 @@ public class MetadataEntity extends BaseEntity {
 
     @Getter(onMethod = @__(@JsonBackReference))
     @ManyToOne
+    @Setter
     private AlbumEntity albumEntity;
 
     @Getter(onMethod = @__(@JsonBackReference))

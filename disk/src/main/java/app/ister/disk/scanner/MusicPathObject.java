@@ -80,7 +80,7 @@ public class MusicPathObject {
     private void parseOneLevel(String[] parts, boolean directory) {
         if (directory) {
             artistName = parseArtistName(parts[0]);
-            artistYear = parseAlbumYear(parts[0]);
+            artistYear = parseYear(parts[0]);
             dirType = DirType.ARTIST;
         }
     }
@@ -90,7 +90,7 @@ public class MusicPathObject {
         String item = parts[1];
         if (directory) {
             // parts[0] is a genuine artist directory here, so a trailing (YYYY) is the artist's year.
-            artistYear = parseAlbumYear(parts[0]);
+            artistYear = parseYear(parts[0]);
             albumName = parseAlbumName(item, artistName);
             albumYear = parseAlbumYear(item);
             dirType = DirType.ALBUM;
@@ -110,7 +110,7 @@ public class MusicPathObject {
 
     private void parseThreePlusLevels(String[] parts, boolean directory) {
         artistName = parseArtistName(parts[0]);
-        artistYear = parseAlbumYear(parts[0]);
+        artistYear = parseYear(parts[0]);
         String albumPart = parts[1];
         albumName = parseAlbumName(albumPart, artistName);
         albumYear = parseAlbumYear(albumPart);
@@ -177,17 +177,9 @@ public class MusicPathObject {
     }
 
     private String parseAlbumName(String dirName, String artistNameToStrip) {
-        // Strip year suffix first to get clean base name
-        Optional<MatchResult> match = regex(REGEX_ALBUM_YEAR, dirName);
-        String base = match.map(m -> m.group(1).trim()).orElse(dirName.trim());
-
-        // Strip known format suffixes (case-insensitive)
-        for (String suffix : FORMAT_SUFFIXES) {
-            if (base.toUpperCase().endsWith(suffix.toUpperCase())) {
-                base = base.substring(0, base.length() - suffix.length()).trim();
-                break;
-            }
-        }
+        // The format may come before the year as well as after it.
+        String name = withoutFormat(dirName);
+        String base = regex(REGEX_ALBUM_YEAR, name).map(m -> withoutFormat(m.group(1))).orElse(name);
 
         // Strip leading "ArtistName - " prefix if present
         if (artistNameToStrip != null) {
@@ -200,9 +192,23 @@ public class MusicPathObject {
         return base.isEmpty() ? dirName.trim() : base;
     }
 
+    /** Strips one known format (case-insensitive) from the end; any other addition is part of the name. */
+    private static String withoutFormat(String name) {
+        String trimmed = name.trim();
+        for (String suffix : FORMAT_SUFFIXES) {
+            if (trimmed.toUpperCase().endsWith(suffix)) {
+                return trimmed.substring(0, trimmed.length() - suffix.length()).trim();
+            }
+        }
+        return trimmed;
+    }
+
     private int parseAlbumYear(String dirName) {
-        Optional<MatchResult> match = regex(REGEX_ALBUM_YEAR, dirName);
-        return match.map(m -> Integer.parseInt(m.group(2))).orElse(0);
+        return parseYear(withoutFormat(dirName));
+    }
+
+    private int parseYear(String name) {
+        return regex(REGEX_ALBUM_YEAR, name).map(m -> Integer.parseInt(m.group(2))).orElse(0);
     }
 
     /** Strips an optional trailing "(YYYY)" from an artist directory name (e.g. "Ariana Grande (1993)"),

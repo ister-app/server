@@ -107,7 +107,8 @@ Grease_ Soundtrack (1991)/        # flat: no artist folder
   that the track number is taken from the audio tags.
 - Album folder names are normalized: a trailing format marker (` FLAC`, `(MP3)`, `[FLAC]`, …) and
   a leading `{Artist} - ` prefix are stripped, so `The Beatles - Abbey Road (1969) [FLAC]` and
-  `Abbey Road (1969)` are the same album.
+  `Abbey Road (1969)` are the same album. The format may stand before or after the year. Any other
+  addition (`[Live]`, `[Deluxe]`) is part of the name, and behind the year it hides the year.
 - A **flat album** directly under the library root (no artist folder) is allowed; the artist then
   comes from the `album_artist` tag in the files. Such a folder is one album, so its `album` tag is
   only used as the album's title when it names the folder itself (ignoring case, a trailing

@@ -85,7 +85,7 @@ class Metadata(Case):
         self.assertIn(("Movie", "Aurora"), found("arora"), "a letter short")
         self.assertIn(("Show", "Harbour"), found("harbour"))
         self.assertIn(("Person", "Alexandra Reed"), found("alexandra"))
-        self.assertIn(("Album", "Howling (2015)"), found("howling"))
+        self.assertIn(("Album", "Howling"), found("howling"))
         self.assertIn(("Game", "Star Road"), found("star road"))
         self.assertNotIn(("Movie", "Aurora"), found("aurora", libraryId=scanned()["shows"]))
         self.assertTrue(ADMIN.ask("rebuildSearchIndex"))
@@ -96,7 +96,7 @@ class Metadata(Case):
         ids = {"refreshMovie": ("movieId", movie("Aurora")["id"], "/tmdb/"),
                "refreshShow": ("showId", one("shows", "id", "Harbour")["id"], "/tmdb/"),
                "refreshPerson": ("personId", one("persons", "id", "Wolves")["id"], "/musicbrainz/"),
-               "refreshAlbum": ("albumId", one("albums", "id", "Howling (2015)")["id"], "/musicbrainz/")}
+               "refreshAlbum": ("albumId", one("albums", "id", "Howling")["id"], "/musicbrainz/")}
         episode = next(s for s in content("shows", "name releaseYear episodes { id }") if s["releaseYear"] == 2015)["episodes"][0]["id"]
         ids["refreshEpisode"] = ("episodeId", episode, "/tmdb/")
         for operation, (argument, item, service) in ids.items():
@@ -105,7 +105,7 @@ class Metadata(Case):
                 self.assertTrue(ADMIN.ask(operation, **{argument: item}))
                 eventually(lambda service=service: [r for r in stub("/requests") if r["path"].startswith(service)])
                 eventually(settled)
-        track = one("albums", "tracks { id }", "Howling (2015)")["tracks"][0]["id"]
+        track = one("albums", "tracks { id }", "Howling")["tracks"][0]["id"]
         self.assertTrue(ADMIN.ask("refreshTrack", trackId=track))
         self.assertTrue(ADMIN.ask("refreshMetadata", mode="MISSING"))
         eventually(settled)

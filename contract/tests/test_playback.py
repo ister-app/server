@@ -22,7 +22,7 @@ class Playback(Case):
     def setUpClass(cls):
         cls.libraries = scanned()
         cls.aurora, cls.patience = movie("Aurora")["id"], movie("Patience")["id"]
-        cls.album = next(a for a in content("albums", "id name tracks { id }") if a["name"] == "Howling (2015)")
+        cls.album = next(a for a in content("albums", "id name tracks { id }") if a["name"] == "Howling")
         cls.show = next(s for s in content("shows", "id releaseYear episodes { id number season { number } }") if s["releaseYear"] == 2015)
 
     def queue(self, user=ANNA, **more):

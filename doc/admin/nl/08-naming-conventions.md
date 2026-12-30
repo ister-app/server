@@ -113,6 +113,8 @@ Grease_ Soundtrack (1991)/        # plat: geen artiestenmap
 - Albummapnamen worden genormaliseerd: een formaat-suffix aan het eind (` FLAC`, `(MP3)`,
   `[FLAC]`, …) en een leidende `{Artiest} - `-prefix worden weggehaald, dus
   `The Beatles - Abbey Road (1969) [FLAC]` en `Abbey Road (1969)` zijn hetzelfde album.
+  Het formaat mag voor of achter het jaartal staan. Elke andere toevoeging (`[Live]`, `[Deluxe]`)
+  hoort bij de naam, en achter het jaartal verbergt ze dat jaartal.
 - Een **plat album** direct onder de library-root (zonder artiestenmap) mag; de artiest komt dan
   uit de `album_artist`-tag in de bestanden. Zo'n map is één album, dus de `album`-tag wordt alleen
   als albumtitel gebruikt als hij de map zelf benoemt (ongeacht hoofdletters, een `(JJJJ)` aan het
