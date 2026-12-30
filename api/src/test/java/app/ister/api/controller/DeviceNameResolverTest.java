@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -63,6 +64,17 @@ class DeviceNameResolverTest {
         assertNull(subject.nameOf(ownerId, deviceId));
 
         verify(deviceService, times(1)).findOwned(ownerId, deviceId);
+    }
+
+    @Test
+    void anUnknownDeviceIsLookedUpAgainWithinSecondsBecauseItMayRegisterWhilePlaying() {
+        when(deviceService.findOwned(ownerId, deviceId)).thenReturn(Optional.empty());
+        subject.nameOf(ownerId, deviceId);
+
+        Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(subject, "cache");
+        Object entry = cache.get(ownerId + ":" + deviceId);
+        Instant expiresAt = (Instant) ReflectionTestUtils.getField(entry, "expiresAt");
+        assertTrue(expiresAt.isBefore(Instant.now().plusSeconds(10)));
     }
 
     @Test
