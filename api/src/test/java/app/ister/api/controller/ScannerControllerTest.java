@@ -80,7 +80,8 @@ class ScannerControllerTest {
 
     @Test
     void scanLibrariesOfAnUnknownLibraryIsNotFound() {
-        assertThrows(NoSuchElementException.class, () -> subject.scanLibraries(UUID.randomUUID()));
+        UUID unknown = UUID.randomUUID();
+        assertThrows(NoSuchElementException.class, () -> subject.scanLibraries(unknown));
         verify(messageSender, never()).sendNewDirectoriesScanRequested(any(), any());
     }
 
