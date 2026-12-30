@@ -1,5 +1,33 @@
 # Changelog
 
+## server v6.9.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.9.0` |
+| `ghcr.io/ister-app/migrations` | `6.9.0` |
+
+### Features
+
+- feat(transcoder): 1080p, Dolby Digital and right HDR colours for video that has to be converted ([`2daba4e0`](https://github.com/ister-app/server/commit/2daba4e0))
+- feat(transcoder): sound a television hands to its receiver ([`37822c37`](https://github.com/ister-app/server/commit/37822c37))
+- feat(api): let the webOS app of Girens open the GraphQL websocket ([`878c0ff0`](https://github.com/ister-app/server/commit/878c0ff0))
+- feat(disk): compute the blur-hash of a new image right away ([`6b1e5cd3`](https://github.com/ister-app/server/commit/6b1e5cd3))
+
+### Fixes
+
+- fix(transcoder): HDR is found where only the picture says it ([`8941edfb`](https://github.com/ister-app/server/commit/8941edfb))
+- fix(worker): wait for a busy MusicBrainz instead of finding nothing ([`acd1dc96`](https://github.com/ister-app/server/commit/acd1dc96))
+- fix(api): the webOS app of Girens opens the GraphQL websocket ([`cb813bbe`](https://github.com/ister-app/server/commit/cb813bbe))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.9.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.8.1...v6.9.0
+
 ## server v6.8.1
 
 | Image | Tag |
