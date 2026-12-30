@@ -480,7 +480,7 @@ public class FfprobeService {
 
     /**
      * End of the last packet of every stream that still has packets in the last 30 seconds of
-     * the file, by absolute stream index. A stream that is missing from the answer ended
+     * the file (or since the keyframe before them), by absolute stream index. A stream that is missing from the answer ended
      * earlier or could not be measured; an empty map means the probe itself failed.
      * <p>
      * Audio commonly ends before the container does, and the cut grid comes from
@@ -499,7 +499,10 @@ public class FfprobeService {
         try {
             FFprobeResult result = executeSeeking(jaffree.getFFPROBE()
                     .setShowEntries("packet=stream_index,pts,pts_time,duration,duration_time:stream=index,time_base")
-                    .setReadIntervals(String.format(Locale.ROOT, "%.3f%%+30", from))
+                    // The length counts from the packet the seek ends up at, which is the keyframe
+                    // before `from`: 30 seconds stopped as long before the end of the file. It does
+                    // not go without a length either, see lookUp.
+                    .setReadIntervals(String.format(Locale.ROOT, "%.3f%%+90", from))
                     .setInput(filePath)
                     .setLogLevel(LogLevel.ERROR), filePath);
             Map<Integer, TimeBase> timeBases = timeBasesOf(result);

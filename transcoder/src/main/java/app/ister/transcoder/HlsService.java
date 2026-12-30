@@ -427,6 +427,7 @@ public class HlsService {
         // scan-time pre-generation); keep that path DB-free.
         if (Files.exists(cacheFile) && isCurrentMaster(Files.readString(cacheFile))) {
             log.debug("Playlists already cached for {}, skipping generation", mediaFileId);
+            uploadCachedPlaylists(mediaFileId, cacheFile, requestingNodeUrl);
             return true;
         }
         if (!mastersInGeneration.add(cacheFile)) {
@@ -490,18 +491,36 @@ public class HlsService {
         writeAllMasterVariantsForAudioOnly(mediaFile, mediaFileId);
         log.debug("Generated all playlists for {}", mediaFileId);
 
-        Optional<SegmentUploadCoordinator.UploadTarget> target = uploads.uploadTarget(mediaFile);
-        if (target.isPresent()) {
-            try (Stream<Path> files = Files.list(cacheDir(mediaFileId))) {
-                files.filter(p -> p.toString().endsWith(EXT_M3U8))
-                        .forEach(p -> {
-                            try {
-                                target.get().upload(mediaFileId, p);
-                            } catch (IOException e) {
-                                log.warn("Playlist upload failed: {}", p, e);
-                            }
-                        });
-            }
+        uploads.uploadTarget(mediaFile).ifPresent(target -> uploadPlaylists(mediaFileId, cacheFile, target));
+    }
+
+    /** Sends every playlist of the file, the master that was asked for last: once that is there the others are too. */
+    private void uploadPlaylists(UUID mediaFileId, Path master, SegmentUploadCoordinator.UploadTarget target) {
+        try (Stream<Path> files = Files.list(cacheDir(mediaFileId))) {
+            Stream.concat(files.filter(p -> p.toString().endsWith(EXT_M3U8) && !p.equals(master)).toList().stream(), Stream.of(master))
+                    .forEach(p -> {
+                        try {
+                            target.upload(mediaFileId, p);
+                        } catch (IOException e) {
+                            log.warn("Playlist upload failed: {}", p, e);
+                        }
+                    });
+        } catch (IOException e) {
+            log.warn("Could not list the playlists of {}", mediaFileId, e);
+        }
+    }
+
+    /**
+     * The playlists were made for another viewer, at this node or before this one asked: the node
+     * that asks now has none of them, and would wait for them until it gives up.
+     */
+    private void uploadCachedPlaylists(UUID mediaFileId, Path master, String requestingNodeUrl) {
+        if (requestingNodeUrl == null || uploads.requesterOf(mediaFileId) == null) {
+            return; // asked for by this node itself, or by nobody in particular (a scan)
+        }
+        MediaFileEntity mediaFile = readOnlyTransaction.execute(_ -> mediaFileRepository.findById(mediaFileId).orElse(null));
+        if (mediaFile != null) {
+            uploads.uploadTarget(mediaFile).ifPresent(target -> uploadPlaylists(mediaFileId, master, target));
         }
     }
 

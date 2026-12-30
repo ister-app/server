@@ -104,7 +104,7 @@ public class TranscodeStateService {
                 .map(rendition -> rendition(mediaFileId, cacheDir, rendition, shared.isPresent(), sharedNames))
                 .toList();
         return new FileState(mediaFileId.toString(), nodeName, local, shared.isPresent(),
-                localNames.contains("master.m3u8"), legacyTiming(cacheDir),
+                localNames.stream().anyMatch(name -> name.startsWith("master_") && name.endsWith(".m3u8")), legacyTiming(cacheDir),
                 playbackSessionRegistry.viewersOf(mediaFileId).size(), states);
     }
 

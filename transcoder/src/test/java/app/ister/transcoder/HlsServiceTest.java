@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -1521,6 +1522,26 @@ class HlsServiceTest {
         hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT);
 
         verify(remoteNodeClient, atLeastOnce()).uploadFile(eq("http://remote:8080"), eq(id), any(Path.class));
+    }
+
+    /** The owner played the file itself before: the node that asks now has nothing yet. */
+    @Test
+    void playlistsThatAreThereAlreadyAreSentToANodeThatAsksForThem() throws IOException {
+        UUID id = UUID.randomUUID();
+        MediaFileEntity mediaFile = mediaFileEntity("/test/video.mkv", videoStream(0, 1920, 1080), audioStream(1, "eng", "English"));
+        ReflectionTestUtils.setField(mediaFile, "id", id);
+        when(mediaFileRepository.findById(id)).thenReturn(Optional.of(mediaFile));
+        when(ffprobeService.getVideoTiming("/test/video.mkv")).thenReturn(timing(List.of(0.0, 5.0)));
+        when(ffprobeService.getTotalDuration("/test/video.mkv")).thenReturn(10.0);
+        hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT);
+        verify(remoteNodeClient, never()).uploadFile(any(), any(), any());
+
+        hlsService.generateAllPlaylists(id, true, false, SubtitleFormat.WEBVTT, "http://asking:8080");
+
+        Path master = tempDir.resolve(id.toString()).resolve("master_d1_t0_sWEBVTT.m3u8");
+        InOrder order = inOrder(remoteNodeClient);
+        order.verify(remoteNodeClient).uploadFile("http://asking:8080", id, master.resolveSibling("stream_video_copy.m3u8"));
+        order.verify(remoteNodeClient).uploadFile("http://asking:8080", id, master);
     }
 
     // ========== sound for a television ==========

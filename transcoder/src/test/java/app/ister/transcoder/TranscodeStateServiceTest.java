@@ -94,7 +94,7 @@ class TranscodeStateServiceTest {
     @Test
     void renditionsShowWhatIsThereAndTheHoles() throws IOException {
         Path dir = cacheDir();
-        Files.writeString(dir.resolve("master.m3u8"), "#EXTM3U\n");
+        Files.writeString(dir.resolve("master_d1_t1_sWEBVTT.m3u8"), "#EXTM3U\n");
         playlist(dir, "video_720p", 10, true);
         segments(dir, "video_720p", 0, 1, 2, 6, 7);
         playlist(dir, "audio_1_192k", 3, false);

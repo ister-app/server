@@ -51,7 +51,7 @@ class FfprobeServiceTest {
         Map<Integer, Double> ends = ffprobeService.getStreamEnds("/test/video.mkv", 100.0);
 
         assertEquals(Map.of(0, 99.5, 1, 98.5, 2, 95.25), ends);
-        verify(ffprobe).setReadIntervals("70.000%+30");
+        verify(ffprobe).setReadIntervals("70.000%+90");
         // ffprobe discards a deselected stream, and without the video stream a Matroska file
         // cannot be seeked in: the probe would read the whole file.
         verify(ffprobe, never()).setSelectStreams(anyString());

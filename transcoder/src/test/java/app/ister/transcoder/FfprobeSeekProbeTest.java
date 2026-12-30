@@ -65,6 +65,28 @@ class FfprobeSeekProbeTest {
         assertEquals(12.0, ends.get(2), 0.05);
     }
 
+    /** The seek lands on the keyframe before the window, here ten seconds before it. */
+    @Test
+    void measuresTheRealEndAlsoWhenTheKeyframesAreFarApart() {
+        assumeTrue(FfmpegTestMedia.ffmpegInstalled());
+        Jaffree jaffree = FfmpegTestMedia.jaffree();
+        Path source = tempDir.resolve("far-apart.mkv");
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromUrl("testsrc2=s=320x180:r=25").setFormat("lavfi").setDuration(60_000))
+                .addInput(UrlInput.fromUrl("sine=f=440").setFormat("lavfi").setDuration(60_000))
+                .addOutput(UrlOutput.toPath(source)
+                        .addArguments("-c:v", "libx264").addArguments("-preset", "ultrafast")
+                        .addArguments("-g", "500").addArguments("-sc_threshold", "0")
+                        .addArguments("-c:a", "ac3"))
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+
+        Map<Integer, Double> ends = new FfprobeService(jaffree).getStreamEnds(source.toString(), 60.0);
+
+        assertEquals(60.0, ends.get(1), 0.05);
+    }
+
     @Test
     void aStreamThatEndedBeforeTheWindowIsSimplyAbsent() {
         assumeTrue(FfmpegTestMedia.ffmpegInstalled());
