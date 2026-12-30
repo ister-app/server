@@ -57,6 +57,19 @@ class Libraries(Case):
                 self.refused(lambda field=field, arguments=arguments: ANNA.ask(field, "id", **arguments),
                              "NOT_FOUND", "FORBIDDEN", "BAD_REQUEST")
 
+    def test_no_rating_for_what_is_closed(self):
+        try:
+            self.assertFalse(ANNA.ask("setRating", mediaType="MOVIE", mediaId=self.vault, rating=8))
+        except GraphQlError as error:
+            self.assertTrue(error.kinds <= {"NOT_FOUND", "FORBIDDEN"}, error)
+        self.assertIsNone(ADMIN.ask("movieById", "rating", id=self.vault)["rating"])
+
+    def test_what_is_no_id_and_what_nothing_has(self):
+        self.refused(lambda: ANNA.ask("movieById", "id", id="aurora"), "BAD_REQUEST")
+        self.refused(lambda: ANNA.ask("movies", "content { id }", libraryId="movies"), "BAD_REQUEST")
+        self.refused(lambda: ANNA.ask("createPlayQueue", "id", input={"sourceType": "MOVIE", "sourceId": "aurora"}), "BAD_REQUEST")
+        self.refused(lambda: ADMIN.ask("scanLibraries", libraryId=UNKNOWN), "NOT_FOUND")
+
     def test_giving_and_taking_access(self):
         bob = next(user["id"] for user in ADMIN.ask("users", "id name") if user["name"] == "bob")
         library = self.libraries["secret"]

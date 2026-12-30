@@ -118,6 +118,10 @@ class Photos(Case):
         except GraphQlError as error:
             self.assertFalse(error.kinds & {"INTERNAL_ERROR"}, error)
 
+    def test_what_is_no_month(self):
+        for month in ("May", "2024-13", ""):
+            self.refused(lambda month=month: ANNA.ask("photoTimeline", "id", month=month), "BAD_REQUEST")
+
     def test_trash_and_favourites(self):
         photo = self.photos["IMG_20240502_120000.jpg"]["id"]
         self.assertEqual(1, ANNA.ask("setPhotoFavorite", ids=[photo], favorite=True))

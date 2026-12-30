@@ -3,6 +3,7 @@ package app.ister.api.controller;
 import app.ister.core.entity.DirectoryEntity;
 import app.ister.core.enums.DirectoryType;
 import app.ister.core.repository.DirectoryRepository;
+import app.ister.core.repository.LibraryRepository;
 import app.ister.core.service.MessageSender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,6 +30,9 @@ class ScannerControllerTest {
 
     @Mock
     private DirectoryRepository directoryRepository;
+
+    @Mock
+    private LibraryRepository libraryRepository;
 
     @Test
     void scanLibrariesSendsMessageForEachLibraryDirectory() {
@@ -64,12 +69,19 @@ class ScannerControllerTest {
 
         when(directoryRepository.findByDirectoryTypeAndLibraryEntityId(DirectoryType.LIBRARY, libraryId))
                 .thenReturn(List.of(dir));
+        when(libraryRepository.existsById(libraryId)).thenReturn(true);
 
         Boolean result = subject.scanLibraries(libraryId);
 
         assertTrue(result);
         verify(messageSender).sendNewDirectoriesScanRequested(any(), eq("movies"));
         verify(directoryRepository, never()).findByDirectoryType(any());
+    }
+
+    @Test
+    void scanLibrariesOfAnUnknownLibraryIsNotFound() {
+        assertThrows(NoSuchElementException.class, () -> subject.scanLibraries(UUID.randomUUID()));
+        verify(messageSender, never()).sendNewDirectoriesScanRequested(any(), any());
     }
 
     @Test

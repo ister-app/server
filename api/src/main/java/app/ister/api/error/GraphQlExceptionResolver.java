@@ -7,7 +7,10 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.graphql.execution.DataFetcherExceptionResolverAdapter;
 import org.springframework.graphql.execution.ErrorType;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.core.convert.ConversionException;
 import org.springframework.stereotype.Component;
+import org.springframework.validation.BindException;
 
 import java.util.NoSuchElementException;
 
@@ -27,6 +30,10 @@ public class GraphQlExceptionResolver extends DataFetcherExceptionResolverAdapte
         }
         if (ex instanceof IllegalArgumentException || ex instanceof SearchUnavailableException) {
             return error(env, ErrorType.BAD_REQUEST, ex.getMessage());
+        }
+        if (ex instanceof BindException || ex instanceof TypeMismatchException || ex instanceof ConversionException) {
+            // An argument that is not what the schema asks for, such as an id that is no UUID.
+            return error(env, ErrorType.BAD_REQUEST, "Invalid argument");
         }
         // Let the framework handle everything else (incl. AccessDeniedException → FORBIDDEN).
         return null;

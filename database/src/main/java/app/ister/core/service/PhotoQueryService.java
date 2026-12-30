@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,12 +70,20 @@ public class PhotoQueryService {
 
     /** The photos of one month ({@code yyyy-MM}), newest first. */
     public List<PhotoAssetEntity> month(PhotoFilter filter, String month, UserEntity user, Optional<Set<UUID>> allowedLibraryIds) {
-        YearMonth yearMonth = YearMonth.parse(month);
+        YearMonth yearMonth = yearMonth(month);
         Where where = where(filter, user, allowedLibraryIds);
         where.and("a.taken_at >= :monthStart AND a.taken_at < :monthEnd");
         where.params.put("monthStart", yearMonth.atDay(1).atStartOfDay());
         where.params.put("monthEnd", yearMonth.plusMonths(1).atDay(1).atStartOfDay());
         return list(where, 0);
+    }
+
+    private static YearMonth yearMonth(String month) {
+        try {
+            return YearMonth.parse(month);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("A month is written as 2024-05", e);
+        }
     }
 
     /** The newest photos of a filter, for a "recent photos" shelf. */
