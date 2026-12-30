@@ -1,0 +1,13 @@
+#!/bin/sh
+# FFmpeg and ffprobe out of the server image, for a machine whose own is too old or absent:
+#   PATH="$PWD/contract/bin:$PATH" contract/run.py
+engine=${CONTRACT_ENGINE:-$(command -v podman || command -v docker)}
+case "$engine" in
+  *podman) user="--userns=keep-id --security-opt label=disable" ;;
+  *) user="" ;;
+esac
+here=$(cd "$(dirname "$0")/.." && pwd)
+tmp=${TMPDIR:-/tmp}
+# shellcheck disable=SC2086
+exec "$engine" run --rm -i $user -u "$(id -u):$(id -g)" -v "$here:$here" -v "$tmp:$tmp" -w "$PWD" \
+  --entrypoint "$(basename "$0")" "${CONTRACT_IMAGE:-localhost/ister-contract}" "$@"

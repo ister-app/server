@@ -421,6 +421,11 @@ centralized in `worker/.../http/MetadataRestClients`.
   systemctl --user start podman.socket
   DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock ./gradlew test
   ```
+- `contract/` is a black-box suite (Python, no dependencies; two nodes in containers) that describes the
+  server for clients and for a possible rewrite. A new GraphQL operation or REST path needs an entry in
+  `contract/access.json` (`contract/run.py check`, no server needed) and a test there; a change in what a
+  scan yields changes `contract/golden/scan.json`. Keep the suite free of anything that knows the
+  implementation. See `contract/README.md`
 - SonarCloud + Jacoco run in CI (`./gradlew build check jacocoTestReport sonar`); there is no separate linter
   or formatter. SonarCloud reads the **aggregated** report of the root `jacocoTestReport`
   (`build/reports/jacoco/test/jacocoTestReport.xml`: all modules' tests over all modules' classes), so

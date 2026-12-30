@@ -41,6 +41,41 @@ jobs:
       - name: Validate the documentation
         run: ci/build-docs.sh --check
 
+  # Whether every operation and path of the API has its access level written down. Seconds, no server.
+  contract-check:
+    name: Contract is complete
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 contract/run.py check
+
+  # The server of this commit from the outside: two nodes in containers, see contract/README.md.
+  # On the JVM, because a native image takes longer to build than all of the tests take to run.
+  contract:
+    name: Contract tests
+    if: ${{ github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 25
+          distribution: 'zulu'
+      - name: Build the image to test
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONTRACT_ENGINE: docker
+          CONTRACT_IMAGE: ister-contract
+        run: contract/run.py build
+      # The FFmpeg of the image: Ubuntu's is too old to make and judge everything with.
+      - name: Run the contract tests
+        env:
+          CONTRACT_ENGINE: docker
+          CONTRACT_IMAGE: ister-contract
+        run: PATH="$PWD/contract/bin:$PATH" contract/run.py
+
   build:
     name: Build and analyze
     # The two commits release.yml pushes are version bookkeeping; they were already built green

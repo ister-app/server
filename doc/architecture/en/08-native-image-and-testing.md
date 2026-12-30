@@ -73,6 +73,19 @@ Useful commands:
 ./gradlew :worker:test --tests "app.ister.worker.…"  # one class
 ```
 
+### The contract suite
+
+`contract/` tests the server from the outside: two nodes in containers with their own media and a
+stand-in for every outside service, over HTTP and the GraphQL websocket only. It covers who may call
+what, what a scan makes of a tree of files, the streams packet by packet, every kind of media,
+uploads, two nodes working as one, and crashes and services that fail. Nothing in it depends on Java,
+so it also tells whether another implementation of the server would do; `CONTRACT_IMAGE` is the image
+under test.
+
+An operation or path that is added to the API needs its level in `contract/access.json` (checked in
+the `contract-check` job, and with `contract/run.py check`) and a test that calls it with success, or
+a reason in `contract/uncovered.json`. `contract/README.md` tells how to run it.
+
 ## CI and quality gate
 
 CI runs `./gradlew build check jacocoTestReport sonar`. There is no separate linter or formatter —

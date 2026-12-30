@@ -171,10 +171,16 @@ Ze horen bij geen enkele playlist, dus de player plakt zijn stream-token er zelf
 
 Authenticatie alleen bepaalt niet wat een gebruiker mag ophalen: `MediaAccessEnforcementFilter`
 (core) dwingt per-library-zichtbaarheid af op de id-geadresseerde media-endpoints —
-`/hls/{mediaFileId}`, `/epub/{mediaFileId}`, `/comic/{mediaFileId}` en
-`/images/{imageId}/download`. Een geweigerde resource antwoordt **404**, niet te onderscheiden van
+`/hls/{mediaFileId}`, `/epub/{mediaFileId}`, `/comic/{mediaFileId}`, `/images/{imageId}/download` en
+`HEAD /mediaFile/{mediaFileId}/download`. Een geweigerde resource antwoordt **404**, niet te onderscheiden van
 een resource die niet bestaat. Node-naar-node-verkeer (`ROLE_node`) mag erdoor, net als resources
 zonder library (bijvoorbeeld persoonsportretten).
+
+Een geldig token is evenmin genoeg: `OIDCSecurityConfig` vraagt op elk REST-pad dat niet openbaar is
+om de rol `user`, `admin` of `node`, want in een realm kunnen accounts zitten die geen gebruiker van
+Ister zijn. Wie welke operatie en welk pad mag aanroepen staat in `contract/access.json` en wordt van
+buitenaf getest door de contractsuite, zie
+[hoofdstuk 08](08-native-image-and-testing.md#de-contractsuite).
 
 ## Image-downloads
 
@@ -192,7 +198,8 @@ byte-ranges) en `GET /mediaFileStream/{id}/download` (een geëxtraheerde of side
 remote transcoder) op het download-token; `POST /transcode/upload/{id}/{fileName}`
 (segment-uploads, [hoofdstuk 4](04-transcoding.md)) en `POST /cache/upload/{fileName}` (de
 geëxtraheerde ondertitel van een helper-node, atomair in de cache-directory van deze node
-geschreven) op het upload-token.
+geschreven) op het upload-token. Het enige wat een gebruiker hier mag vragen is
+`HEAD /mediaFile/{id}/download`, waarmee een speler merkt dat een bestand weg is.
 
 **Verkleinde artwork.** `?width=` vraagt om een kleinere variant, wat clients gebruiken voor
 grid-tegels en lijstminiaturen — een episode-still van 3840×2160 die 150 px breed geschilderd

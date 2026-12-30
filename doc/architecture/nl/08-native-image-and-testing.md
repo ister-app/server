@@ -77,6 +77,20 @@ Handige commando's:
 ./gradlew :worker:test --tests "app.ister.worker.…"  # één klasse
 ```
 
+### De contractsuite
+
+`contract/` test de server van buitenaf: twee nodes in containers met eigen media en een stand-in
+voor elke externe dienst, uitsluitend via HTTP en de GraphQL-websocket. De suite controleert wie wat
+mag aanroepen, wat een scan van een boom bestanden maakt, de streams pakket voor pakket, elk soort
+media, uploads, twee nodes die als één werken, en crashes en diensten die falen. Niets erin hangt van
+Java af, dus hij vertelt ook of een andere implementatie van de server voldoet; `CONTRACT_IMAGE` is
+de image die getest wordt.
+
+Een operatie of pad dat aan de API wordt toegevoegd, heeft een niveau nodig in `contract/access.json`
+(gecontroleerd in de job `contract-check`, en met `contract/run.py check`) en een test die het met
+succes aanroept, of een reden in `contract/uncovered.json`. In `contract/README.md` staat hoe je de
+suite draait.
+
 ## CI en kwaliteitsbewaking
 
 CI draait `./gradlew build check jacocoTestReport sonar`. Er is geen aparte linter of formatter —

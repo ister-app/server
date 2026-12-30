@@ -41,6 +41,12 @@ fix(transcoder): stop A/V drift on a forward seek
 chore(deps): bump spring-boot to 4.1.1
 ```
 
+## The contract suite
+
+`contract/` tests the server from the outside, without knowing how it is built. A new GraphQL
+operation or REST path needs its level in `contract/access.json` and a test that uses it; CI fails
+without them. See [contract/README.md](contract/README.md).
+
 ## Documentation
 
 The docs under `doc/` are bilingual: `en/` and `nl/` must carry the same filenames, and any

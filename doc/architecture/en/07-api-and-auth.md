@@ -161,9 +161,15 @@ any playlist, so the player appends its stream token itself.
 
 Authentication alone does not decide what a user may fetch: `MediaAccessEnforcementFilter` (core)
 enforces per-library visibility on the id-addressed media endpoints — `/hls/{mediaFileId}`,
-`/epub/{mediaFileId}`, `/comic/{mediaFileId}` and `/images/{imageId}/download`. A denied resource
+`/epub/{mediaFileId}`, `/comic/{mediaFileId}`, `/images/{imageId}/download` and
+`HEAD /mediaFile/{mediaFileId}/download`. A denied resource
 answers **404**, indistinguishable from a resource that does not exist. Node-to-node traffic
 (`ROLE_node`) passes through, as do resources without a library (person portraits, for example).
+
+A valid token is not enough either: `OIDCSecurityConfig` asks for the role `user`, `admin` or `node`
+on every REST path that is not public, because a realm may hold accounts that are no user of Ister.
+Who may call which operation and path is written down in `contract/access.json` and tested from the
+outside by the contract suite, see [chapter 08](08-native-image-and-testing.md#the-contract-suite).
 
 ## Image downloads
 
@@ -179,7 +185,8 @@ tokens only: `GET /mediaFile/{id}/download` (multi-node source reads, with byte 
 `GET /mediaFileStream/{id}/download` (an extracted or sidecar SRT for a remote transcoder) on the
 download token; `POST /transcode/upload/{id}/{fileName}` (segment uploads,
 [chapter 4](04-transcoding.md)) and `POST /cache/upload/{fileName}` (a helper node's extracted
-subtitle, written atomically into this node's cache directory) on the upload token.
+subtitle, written atomically into this node's cache directory) on the upload token. The one thing a
+user may ask here is `HEAD /mediaFile/{id}/download`, by which a player learns that a file is gone.
 
 **Downscaled artwork.** `?width=` asks for a smaller variant, which is what clients use for grid
 tiles and list thumbnails — a 3840×2160 episode still painted 150 px wide costs 33 MB of decoded

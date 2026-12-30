@@ -1,0 +1,506 @@
+{
+ "movies": {
+  "2001 A Space (1968)": [
+   {
+    "path": "/media/movies/2001 A Space (1968).mp4",
+    "seconds": 2,
+    "streams": [
+     "AUDIO aac",
+     "VIDEO h264 160x90"
+    ]
+   }
+  ],
+  "Aliën één (1986)": [
+   {
+    "path": "/media/movies/Aliën één (1986)-REMUX.mkv",
+    "seconds": 2,
+    "streams": [
+     "AUDIO aac",
+     "VIDEO h264 160x90"
+    ]
+   }
+  ],
+  "Aurora (2024)": [
+   {
+    "path": "/media/movies/Aurora (2024).mkv",
+    "seconds": 60,
+    "streams": [
+     "AUDIO aac eng",
+     "AUDIO ac3 nld",
+     "EXTERNAL_SUBTITLE subtitle srt eng",
+     "SUBTITLE subrip eng",
+     "VIDEO h264 640x360"
+    ]
+   }
+  ],
+  "Distant (2021)": [
+   {
+    "path": "/media/remote/Distant (2021).mkv",
+    "seconds": 60,
+    "streams": [
+     "AUDIO aac eng",
+     "AUDIO ac3 nld",
+     "EXTERNAL_SUBTITLE subtitle srt eng",
+     "SUBTITLE subrip eng",
+     "VIDEO h264 640x360"
+    ]
+   }
+  ],
+  "Half (Light) (1999)": [
+   {
+    "path": "/media/movies/Half (Light) (1999)/Half (Light) (1999).mkv",
+    "seconds": 2,
+    "streams": [
+     "AUDIO aac",
+     "VIDEO h264 160x90"
+    ]
+   }
+  ],
+  "Loud (2023)": [
+   {
+    "path": "/media/movies/Loud (2023).mkv",
+    "seconds": 20,
+    "streams": [
+     "AUDIO eac3 eng",
+     "SUBTITLE hdmv_pgs_subtitle nld 640x360",
+     "VIDEO h264 640x360"
+    ]
+   }
+  ],
+  "Patience (2020)": [
+   {
+    "path": "/media/movies/Patience (2020).mkv",
+    "seconds": 200,
+    "streams": [
+     "AUDIO aac",
+     "VIDEO h264 160x90"
+    ]
+   }
+  ],
+  "Vault (2019)": [
+   {
+    "path": "/media/secret/Vault (2019).mkv",
+    "seconds": 60,
+    "streams": [
+     "AUDIO aac eng",
+     "AUDIO ac3 nld",
+     "EXTERNAL_SUBTITLE subtitle srt eng",
+     "SUBTITLE subrip eng",
+     "VIDEO h264 640x360"
+    ]
+   }
+  ]
+ },
+ "shows": {
+  "Harbour (2015)": {
+   "pictures": [
+    "BACKGROUND /media/shows/Harbour (2015)/background.jpg",
+    "COVER /media/shows/Harbour (2015)/cover.jpg"
+   ],
+   "episodes": {
+    "s00e01": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 00/s00e01.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s01e01": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 01/s01e01.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "EXTERNAL_SUBTITLE subtitle srt nld",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s01e02": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 01/s01e02.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s01e03": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 01/s01e03-e04.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s01e04": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 01/s01e03-e04.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s01e06": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 01/s01e06-1080p.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ],
+    "s02e01": [
+     {
+      "path": "/media/shows/Harbour (2015)/Season 02/Harbour S02E01 720p.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ]
+   }
+  },
+  "Harbour (2020)": {
+   "pictures": [],
+   "episodes": {
+    "s01e01": [
+     {
+      "path": "/media/shows/Harbour (2020)/Season 1/S1E1.mkv",
+      "seconds": 2,
+      "streams": [
+       "AUDIO aac",
+       "VIDEO h264 160x90"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "music": {
+  "Nobody: Loose Single (2020)": {
+   "pictures": [],
+   "tracks": {
+    "1-01": {
+     "title": [
+      "Loose"
+     ],
+     "artists": [
+      "PRIMARY Nobody"
+     ],
+     "files": [
+      {
+       "path": "/media/music/Loose Single (2020)/01 Loose.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "R.E.M.: Green (0)": {
+   "pictures": [],
+   "tracks": {
+    "1-07": {
+     "title": [
+      "Stand"
+     ],
+     "artists": [
+      "PRIMARY R.E.M."
+     ],
+     "files": [
+      {
+       "path": "/media/music/R.E.M./Green/Wolves - 07 - Stand.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "Wolves: Howling (2015) (0)": {
+   "pictures": [
+    "COVER /media/music/Wolves (2001)/Wolves - Howling (2015) [FLAC]/cover.jpg"
+   ],
+   "tracks": {
+    "1-01": {
+     "title": [
+      "Moon"
+     ],
+     "artists": [
+      "PRIMARY Wolves"
+     ],
+     "files": [
+      {
+       "path": "/media/music/Wolves (2001)/Wolves - Howling (2015) [FLAC]/01 - Moon.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    },
+    "1-02": {
+     "title": [
+      "Den"
+     ],
+     "artists": [
+      "PRIMARY Wolves",
+      "FEATURED Otter"
+     ],
+     "files": [
+      {
+       "path": "/media/music/Wolves (2001)/Wolves - Howling (2015) [FLAC]/02. Den.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    },
+    "2-01": {
+     "title": [
+      "Again"
+     ],
+     "artists": [
+      "PRIMARY Wolves"
+     ],
+     "files": [
+      {
+       "path": "/media/music/Wolves (2001)/Wolves - Howling (2015) [FLAC]/2-01 - Again.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ "books": {
+  "J.K. Heron: Night Flight (2015)": {
+   "epubs": [
+    {
+     "path": "/media/books/J.K. Heron (1965)/Night Flight (2015).epub"
+    },
+    {
+     "path": "/media/books/J.K. Heron (1965)/Night Flight (karaoke).epub",
+     "mediaOverlays": true
+    }
+   ],
+   "chapters": {
+    "0": {
+     "title": [
+      "Dusk"
+     ],
+     "files": [
+      {
+       "path": "/media/books/J.K. Heron (1965)/Night Flight (2015)/000_Dusk.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    },
+    "1": {
+     "title": [
+      "Dawn"
+     ],
+     "files": [
+      {
+       "path": "/media/books/J.K. Heron (1965)/Night Flight (2015)/001_Dawn.mp3",
+       "seconds": 4,
+       "streams": [
+        "AUDIO mp3"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "Mole: Below (0)": {
+   "epubs": [
+    {
+     "path": "/media/books/Mole/Below.epub",
+     "mediaOverlays": true
+    }
+   ],
+   "chapters": {}
+  }
+ },
+ "comics": {
+  "Dr. Heron (1998)": {
+   "pictures": [],
+   "volumes": [
+    {
+     "number": 1.0,
+     "name": "Volume 1",
+     "files": [
+      {
+       "path": "/media/comics/Dr. Heron (1998)/Volume 1.cbz",
+       "pageCount": 3,
+       "format": "CBZ"
+      }
+     ]
+    },
+    {
+     "number": 2.0,
+     "name": "Vol 2 - The Marsh",
+     "files": [
+      {
+       "path": "/media/comics/Dr. Heron (1998)/Vol 2 - The Marsh.cbz",
+       "pageCount": 2,
+       "format": "CBZ"
+      }
+     ]
+    },
+    {
+     "number": 3.0,
+     "name": "drheron_vol3",
+     "files": [
+      {
+       "path": "/media/comics/Dr. Heron (1998)/drheron_vol3-1.cbz",
+       "pageCount": 2,
+       "format": "CBZ"
+      }
+     ]
+    }
+   ]
+  },
+  "Lynx (0)": {
+   "pictures": [
+    "COVER /media/comics/Lynx/cover.jpg"
+   ],
+   "volumes": [
+    {
+     "number": 8.0,
+     "name": "Issue 8",
+     "files": [
+      {
+       "path": "/media/comics/Lynx/Issue 8.cbz",
+       "pageCount": 2,
+       "format": "CBZ"
+      }
+     ]
+    },
+    {
+     "number": 12.0,
+     "name": "something#12",
+     "files": [
+      {
+       "path": "/media/comics/Lynx/something#12.cbz",
+       "pageCount": 2,
+       "format": "CBZ"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "games": {
+  "LINUX: Penguin (2003)": {
+   "pictures": [],
+   "title": "Penguin",
+   "form": "PC_LINUX_INSTALLER",
+   "fileCount": 1,
+   "sizeBytes": 10.0,
+   "launcher": {
+    "kind": "NATIVE_LINUX",
+    "retroArchCore": null
+   }
+  },
+  "N64: Star Road (1996)": {
+   "pictures": [
+    "COVER /media/games/n64/Star Road (1996)/cover.jpg"
+   ],
+   "title": "Star Road",
+   "form": "ROM",
+   "fileCount": 1,
+   "sizeBytes": 3.0,
+   "launcher": {
+    "kind": "RETROARCH",
+    "retroArchCore": "mupen64plus_next"
+   }
+  },
+  "PC: Portable (2010)": {
+   "pictures": [],
+   "title": "Portable",
+   "form": "PC_PORTABLE_ZIP",
+   "fileCount": 1,
+   "sizeBytes": 117.0,
+   "launcher": {
+    "kind": "NATIVE_WINDOWS",
+    "retroArchCore": null
+   }
+  },
+  "PS3: Folder Game (2009)": {
+   "pictures": [],
+   "form": "PS3_FOLDER",
+   "entryPath": "PS3_GAME/USRDIR/EBOOT.BIN",
+   "fileCount": 2,
+   "sizeBytes": 100.0,
+   "launcher": {
+    "kind": "RPCS3",
+    "retroArchCore": null
+   }
+  },
+  "PSX: Two Discs (0)": {
+   "pictures": [],
+   "title": "Two Discs",
+   "form": "ROM",
+   "fileCount": 2,
+   "sizeBytes": 31.0,
+   "launcher": {
+    "kind": "RETROARCH",
+    "retroArchCore": "swanstation"
+   }
+  },
+  "STEAM: Valve Thing (2015)": {
+   "pictures": [],
+   "title": "Valve Thing",
+   "form": "STEAM",
+   "steamAppId": "12345",
+   "steamInstallDir": "ValveThing",
+   "steamBuildId": "7",
+   "fileCount": 1,
+   "sizeBytes": 10.0,
+   "launcher": {
+    "kind": "STEAM",
+    "retroArchCore": null
+   }
+  }
+ },
+ "photo folders": {
+  "anna": {
+   "photos": 3,
+   "album": null,
+   "for all": false
+  },
+  "bob": {
+   "photos": 1,
+   "album": null,
+   "for all": false
+  },
+  "family": {
+   "photos": 2,
+   "album": null,
+   "for all": false
+  }
+ }
+}
