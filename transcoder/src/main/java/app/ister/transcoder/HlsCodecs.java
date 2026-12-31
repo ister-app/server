@@ -2,6 +2,7 @@ package app.ister.transcoder;
 
 import app.ister.core.entity.MediaFileStreamEntity;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +43,8 @@ final class HlsCodecs {
         return switch (codec) {
             case "h264" -> avc(stream);
             case "hevc" -> isDolbyOnly(stream) ? dolby(stream) : hevc(stream);
+            case "av1" -> av1(stream);
+            case "vp9" -> vp9(stream);
             // RFC 6381: mp4v with the object type of the codec; 0x61 is MPEG-2 video, 0x20 MPEG-4 Visual.
             case "mpeg2video" -> "mp4v.61";
             case "mpeg4" -> "mp4v.20.9";
@@ -123,8 +126,18 @@ final class HlsCodecs {
         return switch (codec) {
             case "h264" -> "avc1";
             case "hevc" -> isDolbyOnly(stream) ? "dvh1" : "hvc1";
+            case "av1" -> isDolbyWithoutPicture(stream) ? null : "av01";
+            case "vp9" -> "vp09";
             default -> null;
         };
+    }
+
+    /**
+     * Whether the video can be passed on in fragmented MP4 only: MPEG-TS has no agreed way to
+     * hold AV1 or VP9, and no player reads what FFmpeg makes of them there.
+     */
+    static boolean fmp4Only(MediaFileStreamEntity stream) {
+        return Set.of("av1", "vp9").contains(codecOf(stream));
     }
 
     private static boolean isHevc(MediaFileStreamEntity stream) {
@@ -134,6 +147,15 @@ final class HlsCodecs {
     /** Dolby Vision profile 5: a picture that means nothing to a player without Dolby Vision. */
     private static boolean isDolbyOnly(MediaFileStreamEntity stream) {
         return isHevc(stream) && stream.getDvProfile() != null && stream.getDvProfile() == 5;
+    }
+
+    /**
+     * AV1 with Dolby Vision (profile 10) that does not say which ordinary picture lies under it:
+     * without Dolby Vision its colours mean nothing.
+     */
+    private static boolean isDolbyWithoutPicture(MediaFileStreamEntity stream) {
+        return stream.getDvProfile() != null
+                && (stream.getDvCompatibility() == null || stream.getDvCompatibility() == 0);
     }
 
     private static String dolby(MediaFileStreamEntity stream) {
@@ -179,5 +201,75 @@ final class HlsCodecs {
             idc = stream.getHeight() > 1088 ? 153 : 123;
         }
         return String.format(Locale.ROOT, "hvc1.%s.L%d.B0", general, idc);
+    }
+
+    /** {@code av01.<profile>.<level><tier>.<depth>}; the level is stored as the index AV1 itself uses. */
+    private static String av1(MediaFileStreamEntity stream) {
+        int profile = switch (stream.getProfile() == null ? "" : stream.getProfile()) {
+            case "High" -> 1;
+            case "Professional" -> 2;
+            default -> 0;
+        };
+        Integer level = stream.getLevel();
+        if (level == null || level < 0 || level > 31) {
+            // 5.1 or 4.1, which hold what is common in either size.
+            level = pixels(stream) > FULL_HD ? 13 : 9;
+        }
+        return String.format(Locale.ROOT, "av01.%d.%02dM.%02d", profile, level, depth(stream));
+    }
+
+    /** {@code vp09.<profile>.<level>.<depth>}. */
+    private static String vp9(MediaFileStreamEntity stream) {
+        int depth = depth(stream);
+        int profile = switch (stream.getProfile() == null ? "" : stream.getProfile()) {
+            case "Profile 0" -> 0;
+            case "Profile 1" -> 1;
+            case "Profile 2" -> 2;
+            case "Profile 3" -> 3;
+            default -> depth > 8 ? 2 : 0;
+        };
+        Integer level = stream.getLevel();
+        // The video itself does not tell its level, so ffprobe seldom knows it.
+        int named = level != null && level >= 10 && level <= 62 ? level : vp9Level(stream);
+        return String.format(Locale.ROOT, "vp09.%02d.%d.%02d", profile, named, depth);
+    }
+
+    private static final long FULL_HD = 2_228_224;
+
+    /** A level of VP9 and the most it allows: pixels a second, and pixels a picture. */
+    private record Vp9Level(int level, long rate, long picture) {
+    }
+
+    private static final List<Vp9Level> VP9_LEVELS = List.of(
+            new Vp9Level(30, 20_736_000, 552_960),
+            new Vp9Level(31, 36_864_000, 983_040),
+            new Vp9Level(40, 83_558_400, FULL_HD),
+            new Vp9Level(41, 160_432_128, FULL_HD),
+            new Vp9Level(50, 311_951_360, 8_912_896),
+            new Vp9Level(51, 588_251_136, 8_912_896),
+            new Vp9Level(52, 1_176_502_272, 8_912_896),
+            new Vp9Level(60, 1_176_502_272, 35_651_584),
+            new Vp9Level(61, 2_353_004_544L, 35_651_584));
+
+    /** The lowest level that holds the size and the frame rate of the video. */
+    private static int vp9Level(MediaFileStreamEntity stream) {
+        long picture = pixels(stream);
+        double rate = picture * (stream.getFrameRate() == null || stream.getFrameRate() <= 0 ? 30 : stream.getFrameRate());
+        return VP9_LEVELS.stream()
+                .filter(level -> picture <= level.picture() && rate <= level.rate())
+                .findFirst()
+                .map(Vp9Level::level)
+                .orElse(62);
+    }
+
+    private static long pixels(MediaFileStreamEntity stream) {
+        return (long) stream.getWidth() * stream.getHeight();
+    }
+
+    /** The bits a colour, by the name of the pixel format: {@code yuv420p10le}. */
+    private static int depth(MediaFileStreamEntity stream) {
+        String format = stream.getPixFmt() == null ? "" : stream.getPixFmt();
+        if (format.contains("p12")) return 12;
+        return format.contains("p10") ? 10 : 8;
     }
 }

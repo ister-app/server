@@ -159,13 +159,15 @@ Vision profile 5 is not mapped: it has colours of its own, that only a decoder o
 
 ### The copied video in fragmented MP4
 
-MPEG-TS has no agreed place for what Dolby Vision tells with each picture, and the players of
-Apple take HEVC in fragmented MP4 only. With `fmp4=true` on `master.m3u8` the copy variant
+MPEG-TS has no agreed place for what Dolby Vision tells with each picture nor for AV1 and VP9 at
+all, and the players of Apple take HEVC in fragmented MP4 only. With `fmp4=true` on `master.m3u8` the copy variant
 points at `stream_video_fmp4.m3u8`: the same video, on the same grid, as
 `seg_video_fmp4_NNNNN.m4s` behind one initialization segment (`seg_video_fmp4_init.mp4`, the
 `EXT-X-MAP` of the playlist). The sound and the re-encoded variants stay MPEG-TS. It is given
-for H.264 and HEVC in a file that can be entered halfway; any other file answers with the
-MPEG-TS copy, as does a server that does not know the parameter.
+for H.264, HEVC, AV1 and VP9 in a file that can be entered halfway; any other file answers with the
+MPEG-TS copy, as does a server that does not know the parameter. Of AV1 and VP9 no player reads
+that copy, so whoever asks has to see `stream_video_fmp4.m3u8` in the answer, and otherwise ask for
+converted video. AV1 with Dolby Vision over no ordinary picture is never given this way.
 
 - **One timeline.** The MPEG-TS muxer delays every timestamp by 1.4 seconds; the MP4 pass adds
   the same (`-initial_offset`), writes no edit list and lets each fragment say where it lies

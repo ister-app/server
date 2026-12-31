@@ -722,6 +722,21 @@ class HlsPlaylistBuilderTest {
     }
 
     @Test
+    void av1AndVp9AreNamedInFragmentedMp4Only() {
+        for (String codec : List.of("av1", "vp9")) {
+            MediaFileEntity file = mediaFile(video(codec, null, -99, "yuv420p10le", "smpte2084"), audio("ac3"));
+
+            String asked = builder.buildMasterPlaylist(file, true, false, SubtitleFormat.WEBVTT, false, false, true);
+            String variant = variantOf(asked, "stream_video_fmp4.m3u8");
+            assertTrue(variant.contains(codec.equals("av1") ? "CODECS=\"av01.0." : "CODECS=\"vp09.02."), asked);
+            assertTrue(variant.contains("VIDEO-RANGE=PQ"), asked);
+
+            String unasked = builder.buildMasterPlaylist(file, true, false, SubtitleFormat.WEBVTT, false, false, false);
+            assertFalse(variantOf(unasked, "stream_video_copy.m3u8").contains("CODECS"), unasked);
+        }
+    }
+
+    @Test
     void thePlaylistOfFragmentedMp4NamesItsHeaderAndItsSegments() {
         String playlist = builder.buildStreamPlaylist("stream_video_fmp4.m3u8", List.of(0.0, 4.0), 9.5);
 

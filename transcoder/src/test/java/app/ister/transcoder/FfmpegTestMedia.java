@@ -196,6 +196,41 @@ final class FfmpegTestMedia {
         return streams.isEmpty() ? null : streams.getFirst().getCodecName();
     }
 
+    /**
+     * 20 s of HDR10-coloured video in AV1 or VP9 with ten bits per sample and 2 s GOPs, beside
+     * AC-3. VP9 looks ahead, by which it holds pictures that are never shown.
+     */
+    static Path modern(Jaffree jaffree, Path target, String encoder) {
+        UrlOutput output = UrlOutput.toPath(target)
+                .addArguments("-c:v", encoder)
+                .addArguments("-pix_fmt", "yuv420p10le")
+                .addArguments("-g", "48")
+                .addArguments("-c:a", "ac3");
+        if (encoder.equals("libvpx-vp9")) {
+            output.addArguments("-b:v", "500k").addArguments("-cpu-used", "8").addArguments("-deadline", "realtime")
+                    .addArguments("-lag-in-frames", "25").addArguments("-auto-alt-ref", "1");
+        } else {
+            output.addArguments("-preset", "12");
+        }
+        jaffree.getFFMPEG()
+                .addInput(UrlInput.fromUrl("testsrc2=size=640x360:rate=24:duration=20,"
+                        + "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc").setFormat("lavfi"))
+                .addInput(UrlInput.fromUrl("sine=frequency=440:duration=20").setFormat("lavfi"))
+                .addOutput(output)
+                .setOverwriteOutput(true)
+                .setLogLevel(LogLevel.ERROR)
+                .execute();
+        return target;
+    }
+
+    static boolean hasEncoder(String name) throws IOException {
+        Process process = new ProcessBuilder(Path.of(FFMPEG_DIR, "ffmpeg").toString(), "-hide_banner", "-encoders")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try (var out = process.getInputStream()) {
+            return new String(out.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).contains(" " + name + " ");
+        }
+    }
+
     /** Re-encodes the video of {@code source} with ten bits per sample; the audio is copied. */
     static Path tenBit(Jaffree jaffree, Path source, Path target) {
         jaffree.getFFMPEG()

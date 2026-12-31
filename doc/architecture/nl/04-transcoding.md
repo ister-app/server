@@ -171,13 +171,16 @@ wordt niet teruggerekend: dat heeft eigen kleuren, die alleen een decoder voor D
 
 ### De gekopieerde video in gefragmenteerde MP4
 
-MPEG-TS heeft geen afgesproken plek voor wat Dolby Vision bij elk beeld vertelt, en de spelers
-van Apple nemen HEVC alleen in gefragmenteerde MP4. Met `fmp4=true` op `master.m3u8` verwijst de
+MPEG-TS heeft geen afgesproken plek voor wat Dolby Vision bij elk beeld vertelt en al helemaal
+niet voor AV1 en VP9, en de spelers van Apple nemen HEVC alleen in gefragmenteerde MP4. Met `fmp4=true` op `master.m3u8` verwijst de
 copy-variant naar `stream_video_fmp4.m3u8`: dezelfde video, op hetzelfde raster, als
 `seg_video_fmp4_NNNNN.m4s` achter één initialisatiesegment (`seg_video_fmp4_init.mp4`, de
 `EXT-X-MAP` van de playlist). Het geluid en de opnieuw gecodeerde varianten blijven MPEG-TS. Het
-wordt gegeven voor H.264 en HEVC in een bestand waar je halverwege in kunt; elk ander bestand
-antwoordt met de MPEG-TS-copy, net als een server die de parameter niet kent.
+wordt gegeven voor H.264, HEVC, AV1 en VP9 in een bestand waar je halverwege in kunt; elk ander
+bestand antwoordt met de MPEG-TS-copy, net als een server die de parameter niet kent. Die copy
+leest geen speler bij AV1 en VP9, dus wie erom vraagt moet `stream_video_fmp4.m3u8` in het antwoord
+zien, en anders omgezette video vragen. AV1 met Dolby Vision zonder gewoon beeld eronder wordt nooit
+zo gegeven.
 
 - **Eén tijdlijn.** De MPEG-TS-muxer vertraagt elke timestamp met 1,4 seconde; de MP4-pass telt
   hetzelfde erbij (`-initial_offset`), schrijft geen edit list en laat elk fragment zeggen waar

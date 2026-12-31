@@ -6,6 +6,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -145,6 +147,40 @@ class HlsFmp4PassFfmpegTest {
         assertEquals(count - HALFWAY, halfway.size(), "the pass from halfway must write exactly the segments from there: " + halfway);
         for (String name : halfway) {
             assertArrayEquals(Files.readAllBytes(fromZero.resolve(name)), Files.readAllBytes(fromHalfway.resolve(name)), name);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"libsvtav1, av01, av1", "libvpx-vp9, vp09, vp9"})
+    void whatMpegTsCannotHoldKeepsItsTimesAndColours(String encoder, String tag, String codec) throws IOException {
+        assumeTrue(FfmpegTestMedia.hasEncoder(encoder), encoder + " not in this FFmpeg");
+        Path src = FfmpegTestMedia.modern(jaffree, tempDir.resolve(codec + ".mkv"), encoder);
+        int count = service.gridFor(src.toString(), StreamRole.videoCopy()).segmentCount();
+        assertTrue(count > HALFWAY + 1, "expected more segments, got " + count);
+        Path init = tempDir.resolve("init.mp4");
+
+        service.generateFmp4Init(src.toString(), init, tag);
+        service.startFmp4VideoPass(src.toString(), fromZero, tag, false, PassRange.whole());
+        service.startFmp4VideoPass(src.toString(), fromHalfway, tag, false, new PassRange(HALFWAY, Integer.MAX_VALUE));
+
+        assertEquals(count, segments(fromZero).size());
+        assertEquals(count - HALFWAY, segments(fromHalfway).size());
+        for (String name : segments(fromHalfway)) {
+            assertArrayEquals(Files.readAllBytes(fromZero.resolve(name)), Files.readAllBytes(fromHalfway.resolve(name)), name);
+        }
+
+        Path whole = assembled(fromZero, init);
+        var video = jaffree.getFFPROBE().setShowStreams(true).setInput(whole).execute().getStreams().getFirst();
+        assertEquals(codec, video.getCodecName());
+        assertEquals("yuv420p10le", video.getPixFmt());
+        assertEquals("smpte2084", video.getColorTransfer());
+        assertEquals("bt2020", video.getColorPrimaries());
+        assertEquals(480, FfmpegTestMedia.decodableFrames(jaffree, whole, null));
+        List<Double> times = sorted(FfmpegTestMedia.packetTimes(jaffree, whole));
+        assertEquals(480, times.size());
+        for (int i = 0; i < times.size(); i++) {
+            // Matroska rounds to whole milliseconds.
+            assertEquals(i / 24.0 + SeekRecipe.MPEGTS_OFFSET, times.get(i), 0.0011, "picture " + i);
         }
     }
 

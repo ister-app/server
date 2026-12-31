@@ -52,7 +52,7 @@ public class HlsPlaylistBuilder {
      * the SRT subtitle renditions, generation 4 names the codecs a variant really holds,
      * generation 5 gives re-encoded variants Dolby Digital when that was asked).
      */
-    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:5";
+    static final String MASTER_TAG = "#EXT-X-ISTER-MASTER:6";
     private static final String PREFIX_STREAM_SUB = "stream_sub_";
     private static final String PREFIX_STREAM_AUDIO = "stream_audio_";
     private static final String TAG_M3U = "#EXTM3U\n";
@@ -438,6 +438,8 @@ public class HlsPlaylistBuilder {
                     variant.bandwidth(), variant.width(), variant.height()));
             appendAttribute(sb, "FRAME-RATE", frameRate, false);
             String videoCodec = copyVideo ? HlsCodecs.video(video) : HlsCodecs.ENCODED_VIDEO;
+            // In MPEG-TS nothing plays these, so they are not named there as if something did.
+            if (copyVideo && !fmp4 && HlsCodecs.fmp4Only(video)) videoCodec = null;
             appendAttribute(sb, "CODECS", codecsOf(videoCodec, startingAudio,
                     startingAudio == null ? null : audioGroup.qualityOf(startingAudio, request.fmp4Audio())), true);
             if (copyVideo) {

@@ -76,7 +76,7 @@ class HlsCodecsTest {
         assertEquals("mp4v.61", HlsCodecs.video(video("mpeg2video")));
         assertEquals("mp4v.20.9", HlsCodecs.video(video("MPEG4")));
         assertEquals("vc-1", HlsCodecs.video(video("vc1")));
-        assertNull(HlsCodecs.video(video("av1")));
+        assertNull(HlsCodecs.video(video("theora")));
         assertNull(HlsCodecs.video(video(null)));
     }
 
@@ -134,7 +134,54 @@ class HlsCodecsTest {
     }
 
     @Test
-    void fragmentedMp4TakesH264AndHevcOnly() {
+    void av1IsNamedByItsProfileLevelAndDepth() {
+        MediaFileStreamEntity stream = video("av1");
+        assertEquals("av01.0.09M.08", HlsCodecs.video(stream), "not analysed yet");
+        stream.setProfile("Main");
+        stream.setLevel(12);
+        stream.setPixFmt("yuv420p10le");
+        assertEquals("av01.0.12M.10", HlsCodecs.video(stream));
+        stream.setLevel(0);
+        assertEquals("av01.0.00M.10", HlsCodecs.video(stream), "level 2.0 is index 0");
+        stream.setProfile("High");
+        stream.setLevel(-99);
+        assertEquals("av01.1.09M.10", HlsCodecs.video(stream));
+    }
+
+    @Test
+    void vp9IsNamedByTheLevelItsSizeAndRateAskFor() {
+        MediaFileStreamEntity stream = video("vp9");
+        assertEquals("vp09.00.40.08", HlsCodecs.video(stream), "not analysed yet");
+        stream.setProfile("Profile 0");
+        stream.setLevel(-99);
+        stream.setFrameRate(60.0);
+        assertEquals("vp09.00.41.08", HlsCodecs.video(stream));
+        MediaFileStreamEntity large = MediaFileStreamEntity.builder().codecName("vp9").width(3840).height(2160).build();
+        large.setProfile("Profile 2");
+        large.setPixFmt("yuv420p10le");
+        large.setFrameRate(23.976);
+        assertEquals("vp09.02.50.10", HlsCodecs.video(large));
+        large.setFrameRate(60.0);
+        assertEquals("vp09.02.51.10", HlsCodecs.video(large));
+        large.setLevel(52);
+        assertEquals("vp09.02.52.10", HlsCodecs.video(large));
+    }
+
+    @Test
+    void av1InDolbyVisionIsOnlyPassedOnWithAnOrdinaryPictureUnderIt() {
+        MediaFileStreamEntity stream = video("av1");
+        assertEquals("av01", HlsCodecs.fmp4Tag(stream));
+        stream.setDvProfile(10);
+        assertNull(HlsCodecs.fmp4Tag(stream));
+        stream.setDvCompatibility(0);
+        assertNull(HlsCodecs.fmp4Tag(stream));
+        stream.setDvCompatibility(1);
+        assertEquals("av01", HlsCodecs.fmp4Tag(stream));
+    }
+
+    @Test
+    void fragmentedMp4TakesWhatPlayersReadOutOfIt() {
+        assertEquals("vp09", HlsCodecs.fmp4Tag(video("VP9")));
         assertEquals("avc1", HlsCodecs.fmp4Tag(video("h264")));
         assertEquals("hvc1", HlsCodecs.fmp4Tag(video("hevc")));
         assertNull(HlsCodecs.fmp4Tag(video("mpeg2video")));
