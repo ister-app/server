@@ -1,5 +1,38 @@
 # Changelog
 
+## server v6.9.1
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.9.1` |
+| `ghcr.io/ister-app/migrations` | `6.9.1` |
+
+### Fixes
+
+- fix(disk): a scan asks again for an analysis that got lost ([`93ca5bdd`](https://github.com/ister-app/server/commit/93ca5bdd))
+- fix(disk): the year of an album folder is read in front of a format ([`dce28a35`](https://github.com/ister-app/server/commit/dce28a35))
+- fix(worker): the title and icon of a PS3 game are read by a node that has it ([`4914a563`](https://github.com/ister-app/server/commit/4914a563))
+- fix(api): input that is no id or no month is the caller's mistake ([`fe554d8f`](https://github.com/ister-app/server/commit/fe554d8f))
+- fix(docker): the JVM image reads file names with accents ([`c3f8f552`](https://github.com/ister-app/server/commit/c3f8f552))
+- fix(transcoder): a node gets the playlists its neighbour already had ([`3f6414b7`](https://github.com/ister-app/server/commit/3f6414b7))
+- fix(api): the name of a new device shows within seconds ([`f5ae9bd8`](https://github.com/ister-app/server/commit/f5ae9bd8))
+- fix(database): saving the same sharing list twice no longer fails ([`1258dd59`](https://github.com/ister-app/server/commit/1258dd59))
+- fix(core): REST paths ask for a role, and those between nodes for a node ([`8ade7219`](https://github.com/ister-app/server/commit/8ade7219))
+
+### Other
+
+- test(api): one call that may throw in the assertion ([`413461b4`](https://github.com/ister-app/server/commit/413461b4))
+- refactor: resolve the open SonarCloud issues ([`fa1207f9`](https://github.com/ister-app/server/commit/fa1207f9))
+- test: a contract suite that tests the server from the outside ([`e64d6af0`](https://github.com/ister-app/server/commit/e64d6af0))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.9.1
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.9.0...v6.9.1
+
 ## server v6.9.0
 
 | Image | Tag |
