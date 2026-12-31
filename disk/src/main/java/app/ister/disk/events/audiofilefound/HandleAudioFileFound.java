@@ -344,8 +344,7 @@ public class HandleAudioFileFound implements Handle<AudioFileFoundData> {
         String tagArtist = extractArtistTag(format);
         if (tagArtist == null) return;
         var library = track.getAlbumEntity().getLibraryEntity();
-        ArtistTagParser.Credits credits = ArtistTagParser.parse(tagArtist);
-        List<String> performers = performersOf(library, credits.primary());
+        List<String> performers = creditedArtists(library, tagArtist, format);
         String primaryName = performers.getFirst();
 
         PersonEntity primary = primaryName.equals(track.getPersonEntity().getName())
@@ -356,10 +355,40 @@ public class HandleAudioFileFound implements Handle<AudioFileFoundData> {
             trackRepository.save(track);
         }
 
-        List<PersonEntity> guests = Stream.concat(performers.stream().skip(1), credits.featured().stream())
+        List<PersonEntity> guests = performers.stream().skip(1)
                 .map(name -> scannerHelperService.getOrCreatePerson(library, name))
                 .toList();
         writeTrackCredits(track, primary, guests);
+    }
+
+    /**
+     * Everybody a track is credited to, the track artist first. When the file itself tells how many
+     * artists there are — an {@code ARTISTS} tag, or several MusicBrainz artist ids — the credit is
+     * split into that many, and artists the server does not know yet are believed too. A single id
+     * proves nothing: some taggers only write that of the first artist.
+     */
+    private List<String> creditedArtists(LibraryEntity library, String tagArtist, Format format) {
+        int artists = ArtistTagParser.countMusicBrainzIds(
+                firstTag(format, "MUSICBRAINZ_ARTISTID", "musicbrainz_artistid", "MusicBrainz Artist Id"));
+        List<String> listed = ArtistTagParser.listedArtists(firstTag(format, "ARTISTS", "artists"), artists);
+        if (!listed.isEmpty()) return listed;
+        if (artists > 1) {
+            List<List<String>> readings = ArtistTagParser.splitInto(tagArtist, artists);
+            if (readings.size() > 1) {
+                readings = readings.stream().filter(names -> allKnown(library, names)).toList();
+            }
+            if (readings.size() == 1) return readings.getFirst();
+        }
+        ArtistTagParser.Credits credits = ArtistTagParser.parse(tagArtist);
+        return Stream.concat(performersOf(library, credits.primary()).stream(), credits.featured().stream()).toList();
+    }
+
+    private boolean allKnown(LibraryEntity library, List<String> names) {
+        return names.stream().allMatch(name -> scannerHelperService.findPerson(library, name).isPresent());
+    }
+
+    private static String firstTag(Format format, String... names) {
+        return Stream.of(names).map(format::getTag).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /**
@@ -377,9 +406,7 @@ public class HandleAudioFileFound implements Handle<AudioFileFoundData> {
                 .filter(albumRepository::existsByPersonEntity)
                 .isPresent();
         if (isAnAct) return List.of(primary);
-        boolean allKnown = parts.stream()
-                .allMatch(name -> scannerHelperService.findPerson(library, name).isPresent());
-        return allKnown ? parts : List.of(primary);
+        return allKnown(library, parts) ? parts : List.of(primary);
     }
 
     /**
@@ -500,7 +527,8 @@ public class HandleAudioFileFound implements Handle<AudioFileFoundData> {
         if (tagTrackNumber <= 0) return currentTrack.getId();
 
         int tagDiscNumber = parseDiscNumberFromTag(format);
-        if (tagDiscNumber <= 0) tagDiscNumber = currentTrack.getDiscNumber();
+        // The current track may carry a "disc" that was really the track number ("15-405.flac").
+        if (tagDiscNumber <= 0) tagDiscNumber = MusicPathObject.discNumberForTrack(mediaFile.getPath(), tagTrackNumber);
         if (currentTrack.getNumber() == tagTrackNumber && currentTrack.getDiscNumber() == tagDiscNumber) {
             return currentTrack.getId();
         }

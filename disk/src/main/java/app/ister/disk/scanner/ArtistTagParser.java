@@ -2,8 +2,11 @@ package app.ister.disk.scanner;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Splits an {@code artist} tag into the primary artist and its featured guests, so a track credited
@@ -25,6 +28,16 @@ public final class ArtistTagParser {
     // ffprobe joins a multi-valued artist tag with. "&" and "+" need spaces around them, so
     // "R&B" or "Florence+the Machine" never come apart here.
     private static final Pattern COLLABORATION_SEPARATOR = Pattern.compile("\\s&\\s|\\s\\+\\s|[,;/]");
+
+    // Everything that can stand between two artists of one credit. Which of them really do is only
+    // known when the number of artists is; the strong ones are never part of a name.
+    private static final Pattern CREDIT_SEPARATOR = Pattern.compile(
+            "(?<strong>;|\\b(?:featuring|feat|ft|with|versus|vs)\\b\\.?)|,\\s(?:and|&)\\s|[,/]|\\s(?:&|\\+|x|×|and)\\s",
+            Pattern.CASE_INSENSITIVE);
+    /** Every way to pick among this many separators is tried, so the number is kept small. */
+    private static final int MAX_WEAK_SEPARATORS = 10;
+    private static final Pattern MUSICBRAINZ_ID =
+            Pattern.compile("\\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\b", Pattern.CASE_INSENSITIVE);
 
     private ArtistTagParser() {
     }
@@ -80,6 +93,65 @@ public final class ArtistTagParser {
             if (parts.stream().noneMatch(name::equalsIgnoreCase)) parts.add(name);
         }
         return List.copyOf(parts);
+    }
+
+    /** How many different artists a MusicBrainz artist id tag names, whatever the ids are joined with. */
+    public static int countMusicBrainzIds(String tag) {
+        if (tag == null) return 0;
+        return (int) MUSICBRAINZ_ID.matcher(tag).results()
+                .map(id -> id.group().toLowerCase(Locale.ROOT)).distinct().count();
+    }
+
+    /**
+     * The names in an {@code ARTISTS} tag, which taggers such as Picard write next to {@code artist}
+     * with one value per artist. Empty when the tag names fewer than two, or when it contradicts the
+     * number of MusicBrainz ids ({@code artists}, below two when the file does not tell).
+     */
+    public static List<String> listedArtists(String tag, int artists) {
+        if (tag == null) return List.of();
+        List<String> names = values(tag, ";");
+        // ID3v2.3 joins with a slash; "AC/DC" makes that readable only when the number is known.
+        if (artists > 1 && names.size() != artists) names = values(tag, "/");
+        return names.size() > 1 && (artists < 2 || names.size() == artists) ? names : List.of();
+    }
+
+    private static List<String> values(String tag, String separator) {
+        return Stream.of(tag.split(separator)).map(String::strip).filter(name -> !name.isEmpty()).toList();
+    }
+
+    /**
+     * Every way to read a credit as exactly {@code artists} names. "Mumford &amp; Sons with Hozier"
+     * by two artists can only be split on "with"; "Tyler, The Creator &amp; Kali Uchis" by two has
+     * two readings, and the caller has to know the artists to choose. Empty when the credit does not
+     * hold that many names.
+     */
+    public static List<List<String>> splitInto(String credit, int artists) {
+        List<MatchResult> separators = CREDIT_SEPARATOR.matcher(credit).results().toList();
+        List<MatchResult> weak = separators.stream().filter(s -> s.group("strong") == null).toList();
+        int weakNeeded = artists - 1 - (separators.size() - weak.size());
+        if (weakNeeded < 0 || weakNeeded > weak.size() || weak.size() > MAX_WEAK_SEPARATORS) return List.of();
+
+        List<List<String>> readings = new ArrayList<>();
+        for (int chosen = 0; chosen < 1 << weak.size(); chosen++) {
+            if (Integer.bitCount(chosen) != weakNeeded) continue;
+            int choice = chosen;
+            List<String> names = cut(credit, separators.stream()
+                    .filter(s -> !weak.contains(s) || (choice >> weak.indexOf(s) & 1) == 1)
+                    .toList());
+            if (names.stream().noneMatch(String::isEmpty)) readings.add(names);
+        }
+        return List.copyOf(readings);
+    }
+
+    private static List<String> cut(String credit, List<MatchResult> separators) {
+        List<String> names = new ArrayList<>();
+        int from = 0;
+        for (MatchResult separator : separators) {
+            names.add(stripSeparators(credit.substring(from, separator.start())));
+            from = separator.end();
+        }
+        names.add(stripSeparators(credit.substring(from)));
+        return List.copyOf(names);
     }
 
     /** The primary artist of a tag, or null when the tag is empty. */

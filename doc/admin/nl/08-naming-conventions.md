@@ -106,7 +106,10 @@ Grease_ Soundtrack (1991)/        # plat: geen artiestenmap
 - Een optioneel `(jaar)` op de artiestenmap is het geboortejaar van de artiest; op de albummap is
   het het releasejaar.
 - Tracknummers komen uit de voorloopcijfers van de bestandsnaam: `01 - Titel`, `01. Titel`,
-  `01-Titel` werken allemaal; `1-01 - Titel` wordt gelezen als disc 1, track 1. Zonder
+  `01-Titel` werken allemaal; `1-01 - Titel` wordt gelezen als disc 1, track 1. Een tweede
+  getal boven de 99 hoort bij de titel (`15-405` is track 15). Schrijf bij een titel die met een
+  kleiner getal begint `03 - 7 rings` en niet `03-7 rings`: dat laatste leest als disc 3, track 7
+  totdat het bestand geanalyseerd is. De tags `track` en `disc` gaan dan boven de bestandsnaam. Zonder
   voorloopcijfers worden de op ` - ` gescheiden segmenten afgezocht naar een nummer
   (`Artiest - 20 - Titel` → track 20), en lukt ook dat niet, dan komt het tracknummer uit de
   audiotags.
@@ -125,7 +128,10 @@ Grease_ Soundtrack (1991)/        # plat: geen artiestenmap
   het losse nummer — op een verzamelalbum bestaat de echte artiest alleen in die tag per track. Een
   `feat.`/`ft.`/`featuring`-gast mag in de `artist`-tag blijven staan: de server crediteert de
   primaire artiest en de gast apart, zodat het nummer op beide artiestenpagina's verschijnt. Een
-  ampersand blijft ongemoeid ("Simon & Garfunkel" blijft één artiest).
+  andere vermelding ("Mumford & Sons with Hozier") wordt gesplitst als het bestand vertelt hoeveel
+  artiesten het zijn: een `ARTISTS`-tag met een waarde per artiest, of een `MUSICBRAINZ_ARTISTID` voor
+  elk. Zonder die tags blijft een ampersand ongemoeid ("Simon & Garfunkel" blijft één artiest), tenzij
+  elk deel een artiest is die de server al kent.
 - Artiestennamen worden vergeleken zonder te letten op hoofdletters en dubbele spaties, dus "ABBA"
   en "Abba" zijn één artiest.
 - Audioformaten: `mp3`, `flac`, `aac`, `opus`, `ogg`, `wav`, `m4a`, `wma`.

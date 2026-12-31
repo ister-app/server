@@ -68,6 +68,13 @@ an album artist itself: "Victoria Justice & Elizabeth Gillies" becomes two credi
 Sons" ("Sons" is nobody) and "Selena Gomez & The Scene" (owns albums) stay one act. The first part
 becomes the track artist, the rest are credited as featured.
 
+That guesswork is skipped when the file itself tells how many artists there are: an `ARTISTS` tag lists
+them, and several ids in `MUSICBRAINZ_ARTISTID` say into how many names the credit has to be split
+(`ArtistTagParser.splitInto`). "Mumford & Sons with Hozier" with two ids can only be cut at "with". A
+credit with more than one reading ("Tyler, The Creator & Kali Uchis") is split only when exactly one of
+them consists of known artists. The ids are only counted, not stored. A single id proves nothing, as
+some taggers write only that of the first artist.
+
 ### Files whose analysis got lost
 
 The row of a file is committed before the event that has it analyzed is published, and the scanners

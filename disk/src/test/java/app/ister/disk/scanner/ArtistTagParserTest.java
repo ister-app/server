@@ -96,4 +96,49 @@ class ArtistTagParserTest {
     void collaboratorsKeepsANameWithoutACleanSplitWhole(String name) {
         assertEquals(List.of(name.strip()), ArtistTagParser.collaborators(name));
     }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "Mumford & Sons with Hozier | 2 | Mumford & Sons;Hozier",
+        "Earth, Wind & Fire feat. The Emotions | 2 | Earth, Wind & Fire;The Emotions",
+        "Queen & David Bowie | 2 | Queen;David Bowie",
+        "A, B, and C | 3 | A;B;C",
+        "AC/DC vs. Iron Maiden | 2 | AC/DC;Iron Maiden",
+        "Robin Schulz (feat. Jasmine Thompson) | 2 | Robin Schulz;Jasmine Thompson"
+    })
+    void splitsACreditIntoAKnownNumberOfArtists(String credit, int artists, String expected) {
+        assertEquals(List.of(List.of(expected.split(";"))), ArtistTagParser.splitInto(credit, artists));
+    }
+
+    @Test
+    void returnsEveryReadingOfAnAmbiguousCredit() {
+        assertEquals(List.of(List.of("Tyler", "The Creator & Kali Uchis"), List.of("Tyler, The Creator", "Kali Uchis")),
+                ArtistTagParser.splitInto("Tyler, The Creator & Kali Uchis", 2));
+    }
+
+    @Test
+    void readsNothingWhenTheNumberDoesNotFit() {
+        assertEquals(List.of(), ArtistTagParser.splitInto("Hozier", 2));
+        assertEquals(List.of(), ArtistTagParser.splitInto("A feat. B with C", 2));
+    }
+
+    @Test
+    void countsMusicBrainzIdsHoweverTheyAreJoined() {
+        String one = "c44e9c22-ef82-4a77-9bcd-af6c958446d6";
+        String two = "b5d6b4f5-0000-4a77-9bcd-af6c958446d6";
+        assertEquals(2, ArtistTagParser.countMusicBrainzIds(one + ";" + two));
+        assertEquals(2, ArtistTagParser.countMusicBrainzIds(one + "/" + two));
+        assertEquals(1, ArtistTagParser.countMusicBrainzIds(one + ";" + one.toUpperCase()));
+        assertEquals(0, ArtistTagParser.countMusicBrainzIds("nothing"));
+        assertEquals(0, ArtistTagParser.countMusicBrainzIds(null));
+    }
+
+    @Test
+    void listsTheArtistsTag() {
+        assertEquals(List.of("Mumford & Sons", "Hozier"), ArtistTagParser.listedArtists("Mumford & Sons;Hozier", 0));
+        assertEquals(List.of("Mumford & Sons", "Hozier"), ArtistTagParser.listedArtists("Mumford & Sons/Hozier", 2));
+        assertEquals(List.of(), ArtistTagParser.listedArtists("AC/DC", 0));
+        assertEquals(List.of(), ArtistTagParser.listedArtists("A;B;C", 2));
+        assertEquals(List.of(), ArtistTagParser.listedArtists(null, 2));
+    }
 }

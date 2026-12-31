@@ -29,7 +29,8 @@ public class MusicPathObject {
 
     private static final String REGEX_ALBUM_YEAR = "^(.*?)\\s*\\((\\d{4})\\)\\s*$";
     private static final String REGEX_TRACK_NUMBER = "^(\\d+)(?:[-./\\s].*)?$";
-    private static final String REGEX_DISC_TRACK = "^(\\d+)[-./](\\d+)(?:[-./\\s].*)?$";
+    // A CD holds at most 99 tracks, so "15-405" is track 15 with the title "405", not disc 15.
+    private static final String REGEX_DISC_TRACK = "^(\\d+)[-./](\\d{1,2})(?:[-./\\s].*)?$";
     private static final List<String> AUDIO_EXTENSIONS = List.of("mp3", "flac", "aac", "opus", "ogg", "wav", "m4a", "wma");
     private static final List<String> IMAGE_EXTENSIONS = List.of("jpg", "jpeg", "png");
     private static final List<String> ARTIST_IMAGE_NAMES = List.of("artist", "folder", "background", "thumb");
@@ -174,6 +175,18 @@ public class MusicPathObject {
             }
         }
         // trackNumber stays 0 — will be corrected from tags in HandleAudioFileFound
+    }
+
+    /**
+     * The disc a file name stands for once the tags have told its track number. "03-7 rings" reads
+     * as disc 3, track 7; when the tag says track 3, the first number was the track all along and
+     * the name holds no disc.
+     */
+    public static int discNumberForTrack(String path, int trackNumber) {
+        MusicPathObject file = new MusicPathObject("", "");
+        file.parseTrackInfo(path.substring(path.lastIndexOf('/') + 1));
+        boolean discIsTheTrack = file.discNumber == trackNumber && file.trackNumber != trackNumber;
+        return discIsTheTrack ? 1 : file.discNumber;
     }
 
     private String parseAlbumName(String dirName, String artistNameToStrip) {

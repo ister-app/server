@@ -102,7 +102,10 @@ Grease_ Soundtrack (1991)/        # flat: no artist folder
 - Optional `(year)` on the artist folder is the artist's birth year; on the album folder it is the
   release year.
 - Track numbers come from the leading digits of the filename: `01 - Title`, `01. Title`,
-  `01-Title` all work; `1-01 - Title` is read as disc 1, track 1. Without a leading number the
+  `01-Title` all work; `1-01 - Title` is read as disc 1, track 1. A second number above 99 is
+  part of the title (`15-405` is track 15). For a title that starts with a smaller number write
+  `03 - 7 rings` rather than `03-7 rings`: the latter reads as disc 3, track 7 until the file is
+  analyzed. The `track` and `disc` tags win over the file name then. Without a leading number the
   ` - `-separated segments are scanned for one (`Artist - 20 - Title` → track 20), and failing
   that the track number is taken from the audio tags.
 - Album folder names are normalized: a trailing format marker (` FLAC`, `(MP3)`, `[FLAC]`, …) and
@@ -118,8 +121,11 @@ Grease_ Soundtrack (1991)/        # flat: no artist folder
 - Tags decide who performs what: `album_artist` identifies the album, `artist` the performer of the
   individual track — on a compilation that per-track tag is the only place the real artist exists.
   A `feat.`/`ft.`/`featuring` guest may stay in the `artist` tag: the server credits the primary
-  artist and the guest separately, so the track shows up on both artist pages. An ampersand is left
-  alone ("Simon & Garfunkel" stays one artist).
+  artist and the guest separately, so the track shows up on both artist pages. Any other credit
+  ("Mumford & Sons with Hozier") is split when the file tells how many artists there are: an
+  `ARTISTS` tag with a value per artist, or a `MUSICBRAINZ_ARTISTID` for each. Without those an
+  ampersand is left alone ("Simon & Garfunkel" stays one artist), unless every part is an artist the
+  server already knows.
 - Artist names are matched ignoring case and repeated spaces, so "ABBA" and "Abba" are one artist.
 - Audio formats: `mp3`, `flac`, `aac`, `opus`, `ogg`, `wav`, `m4a`, `wma`.
 - Special files: `artist.nfo` at artist level plus artist images whose name contains `artist`,

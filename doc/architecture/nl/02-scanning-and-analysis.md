@@ -70,6 +70,13 @@ albumartiest is: "Victoria Justice & Elizabeth Gillies" wordt twee credits, terw
 ("Sons" is niemand) en "Selena Gomez & The Scene" (heeft albums) één act blijven. Het eerste deel
 wordt de trackartiest, de rest krijgt een featured-credit.
 
+Dat giswerk vervalt als het bestand zelf vertelt hoeveel artiesten het zijn: een `ARTISTS`-tag noemt ze,
+en meerdere ID's in `MUSICBRAINZ_ARTISTID` zeggen in hoeveel namen de vermelding uiteen moet vallen
+(`ArtistTagParser.splitInto`). "Mumford & Sons with Hozier" met twee ID's kan alleen bij "with"
+gesplitst worden. Een vermelding die op meer manieren te lezen is ("Tyler, The Creator & Kali Uchis")
+wordt alleen gesplitst als precies één lezing uit bekende artiesten bestaat. De ID's worden alleen
+geteld, niet opgeslagen. Eén ID bewijst niets: sommige taggers schrijven alleen dat van de eerste artiest.
+
 ### Bestanden waarvan de analyse verloren ging
 
 De rij van een bestand wordt gecommit voordat het event voor de analyse is gepubliceerd, en de

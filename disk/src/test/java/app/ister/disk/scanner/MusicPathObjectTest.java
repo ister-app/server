@@ -131,6 +131,32 @@ class MusicPathObjectTest {
         assertEquals(FileType.AUDIO, subject.getFileType());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "15-405.flac, 1, 15",
+        "10-500 Miles.flac, 1, 10",
+        "1-99 - Last.flac, 1, 99",
+        "2-01 - Again.flac, 2, 1"
+    })
+    void aNumberNoDiscHoldsIsTheTitle(String file, int disc, int track) {
+        var subject = new MusicPathObject(ROOT, "/music/Artist/Album/" + file);
+        assertEquals(disc, subject.getDiscNumber());
+        assertEquals(track, subject.getTrackNumber());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "03-7 rings.flac, 3, 1",
+        "15-405.flac, 15, 1",
+        "2-01 - Again.flac, 1, 2",
+        "2-02 - Again.flac, 2, 2",
+        "01 - Moon.flac, 1, 1",
+        "Moon.flac, 4, 1"
+    })
+    void discNumberOnceTheTagsToldTheTrack(String file, int tagTrack, int disc) {
+        assertEquals(disc, MusicPathObject.discNumberForTrack("/music/Artist/Album/" + file, tagTrack));
+    }
+
     @Test
     void multiDiscTrack() {
         var subject = new MusicPathObject(ROOT, "/music/Artist/Album/1-01 - Track.flac");

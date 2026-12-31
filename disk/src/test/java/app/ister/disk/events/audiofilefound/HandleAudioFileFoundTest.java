@@ -53,6 +53,7 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -1428,10 +1429,14 @@ class HandleAudioFileFoundTest {
 
     /** Runs the handler over a track whose file carries [artistTag]; returns the credits it saved. */
     private List<TrackCreditEntity> handleTrackWithArtistTag(TrackEntity track, String artistTag) {
+        return handleTrackWithTags(track, PATH, Map.of("track", "1", "disc", "1", "title", "Take A Hint", "artist", artistTag));
+    }
+
+    private List<TrackCreditEntity> handleTrackWithTags(TrackEntity track, String path, Map<String, String> tags) {
         DirectoryEntity directory = DirectoryEntity.builder().build();
         ReflectionTestUtils.setField(directory, "id", DIRECTORY_ID);
         UUID mediaFileId = UUID.randomUUID();
-        MediaFileEntity mediaFile = MediaFileEntity.builder().path(PATH).size(1000L).build();
+        MediaFileEntity mediaFile = MediaFileEntity.builder().path(path).size(1000L).build();
         ReflectionTestUtils.setField(mediaFile, "id", mediaFileId);
         ReflectionTestUtils.setField(track, "id", TRACK_ID);
 
@@ -1441,15 +1446,11 @@ class HandleAudioFileFoundTest {
         when(jaffreeMock.getFFPROBE()).thenReturn(ffprobe);
         when(ffprobe.execute()).thenReturn(result);
         when(result.getFormat()).thenReturn(format);
-        when(format.getTag(anyString())).thenReturn(null);
-        when(format.getTag("track")).thenReturn("1");
-        when(format.getTag("disc")).thenReturn("1");
-        when(format.getTag("title")).thenReturn("Take A Hint");
-        when(format.getTag("artist")).thenReturn(artistTag);
+        when(format.getTag(anyString())).thenAnswer(inv -> tags.get(inv.<String>getArgument(0)));
 
         when(directoryRepositoryMock.findById(DIRECTORY_ID)).thenReturn(Optional.of(directory));
-        when(mediaFileRepositoryMock.findByDirectoryEntityAndPathForUpdate(directory, PATH)).thenReturn(Optional.of(mediaFile));
-        when(mediaFileRepositoryMock.findByDirectoryEntityAndPath(directory, PATH)).thenReturn(Optional.of(mediaFile));
+        when(mediaFileRepositoryMock.findByDirectoryEntityAndPathForUpdate(directory, path)).thenReturn(Optional.of(mediaFile));
+        when(mediaFileRepositoryMock.findByDirectoryEntityAndPath(directory, path)).thenReturn(Optional.of(mediaFile));
         when(mediaFileRepositoryMock.findById(mediaFileId)).thenReturn(Optional.of(mediaFile));
         when(mediaFileFoundCheckForStreamsMock.checkForStreams(any(), any(), any()))
                 .thenReturn(new MediaFileFoundCheckForStreams.CheckResult(List.of(), false, 180000L));
@@ -1459,7 +1460,7 @@ class HandleAudioFileFoundTest {
                 .eventType(EventType.AUDIO_FILE_FOUND)
                 .directoryEntityUUID(DIRECTORY_ID)
                 .trackEntityUUID(TRACK_ID)
-                .path(PATH).build());
+                .path(path).build());
 
         ArgumentCaptor<TrackCreditEntity> credits = ArgumentCaptor.forClass(TrackCreditEntity.class);
         verify(trackCreditRepositoryMock, atLeastOnce()).save(credits.capture());
@@ -1532,5 +1533,58 @@ class HandleAudioFileFoundTest {
 
         assertEquals(act, track.getPersonEntity());
         assertEquals(List.of(act), credits.stream().map(TrackCreditEntity::getPersonEntity).toList());
+    }
+
+    private static final String TWO_IDS = "c44e9c22-ef82-4a77-9bcd-af6c958446d6;b5d6b4f5-0000-4a77-9bcd-af6c958446d6";
+
+    @Test
+    void handleCreditsAGuestWhoseMusicBrainzIdIsInTheTags() {
+        LibraryEntity library = LibraryEntity.builder().libraryType(LibraryType.MUSIC).name("Music").build();
+        PersonEntity band = person(library, "Mumford & Sons");
+        PersonEntity hozier = person(library, "Hozier");
+        TrackEntity track = compilationTrack(library, band);
+        when(scannerHelperServiceMock.getOrCreatePerson(library, "Hozier")).thenReturn(hozier);
+
+        List<TrackCreditEntity> credits = handleTrackWithTags(track, PATH, Map.of("track", "1", "title", "Rubber Band Man",
+                "ARTIST", "Mumford & Sons with Hozier", "MUSICBRAINZ_ARTISTID", TWO_IDS));
+
+        assertEquals(band, track.getPersonEntity());
+        assertEquals(List.of(band, hozier), credits.stream().map(TrackCreditEntity::getPersonEntity).toList());
+    }
+
+    @Test
+    void handleChoosesTheReadingWhoseArtistsAreKnown() {
+        LibraryEntity library = LibraryEntity.builder().libraryType(LibraryType.MUSIC).name("Music").build();
+        PersonEntity tyler = person(library, "Tyler, The Creator");
+        PersonEntity kali = person(library, "Kali Uchis");
+        TrackEntity track = compilationTrack(library, tyler);
+        when(scannerHelperServiceMock.findPerson(any(), anyString())).thenReturn(Optional.empty());
+        when(scannerHelperServiceMock.findPerson(library, "Tyler, The Creator")).thenReturn(Optional.of(tyler));
+        when(scannerHelperServiceMock.findPerson(library, "Kali Uchis")).thenReturn(Optional.of(kali));
+        when(scannerHelperServiceMock.getOrCreatePerson(library, "Kali Uchis")).thenReturn(kali);
+
+        List<TrackCreditEntity> credits = handleTrackWithTags(track, PATH, Map.of("track", "1", "title", "See You Again",
+                "ARTIST", "Tyler, The Creator & Kali Uchis", "MUSICBRAINZ_ARTISTID", TWO_IDS));
+
+        assertEquals(List.of(tyler, kali), credits.stream().map(TrackCreditEntity::getPersonEntity).toList());
+    }
+
+    @Test
+    void handleTakesADiscThatWasTheTrackNumberBack() {
+        LibraryEntity library = LibraryEntity.builder().libraryType(LibraryType.MUSIC).name("Music").build();
+        PersonEntity artist = person(library, "Artist");
+        AlbumEntity album = AlbumEntity.builder().libraryEntity(library).personEntity(artist).name("Album").releaseYear(2024).build();
+        TrackEntity misread = TrackEntity.builder().personEntity(artist).albumEntity(album).number(7).discNumber(3).build();
+        TrackEntity right = TrackEntity.builder().personEntity(artist).albumEntity(album).number(3).discNumber(1).build();
+        UUID rightId = UUID.randomUUID();
+        ReflectionTestUtils.setField(right, "id", rightId);
+        when(scannerHelperServiceMock.getOrCreateTrack(artist, album, 3, 1)).thenReturn(right);
+        when(trackRepositoryMock.findById(rightId)).thenReturn(Optional.of(right));
+
+        List<TrackCreditEntity> credits = handleTrackWithTags(misread, "/music/Artist/Album/03-7 rings.flac",
+                Map.of("track", "3", "title", "7 rings", "ARTIST", "Artist"));
+
+        assertEquals(right, credits.getFirst().getTrackEntity());
+        verify(trackRepositoryMock).delete(misread);
     }
 }
