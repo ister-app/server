@@ -1,0 +1,20 @@
+[package]
+name = "ister-query"
+version = "0.0.0"
+description = "The filter engine behind saved views and filter play queues, and the photo access rules and listings"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+ister-db.workspace = true
+ister-domain.workspace = true
+ister-playback = { path = "../ister-playback" }
+sqlx.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+tokio.workspace = true

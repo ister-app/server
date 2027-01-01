@@ -1,0 +1,22 @@
+[package]
+name = "ister-db"
+version = "0.0.0"
+description = "The server's tables as Rust types, and a database to test against"
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# A fresh copy of the migrated schema per test; see `testing`.
+test-util = ["dep:tokio"]
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, optional = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { path = ".", features = ["test-util"] }
+tokio.workspace = true

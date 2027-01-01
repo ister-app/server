@@ -1,0 +1,54 @@
+# The Rust implementation of the server. The build needs the whole checkout as its context:
+# the configuration defaults (the module YAML files) and the GraphQL schema are compiled in
+# from where the Java modules keep them.
+#
+#   podman build -f Dockerfile.rust -t ister-server-rust .
+FROM docker.io/library/rust:1-trixie AS build
+WORKDIR /src
+COPY rust rust
+# File by file: a machine-local override (core-local.yaml, which holds a real API token) must
+# never end up in a layer.
+COPY server/src/main/resources/application.yaml server/src/main/resources/application.yaml
+COPY core/src/main/resources/core.yaml core/src/main/resources/core.yaml
+COPY disk/src/main/resources/disk.yaml disk/src/main/resources/disk.yaml
+COPY transcoder/src/main/resources/transcoder.yaml transcoder/src/main/resources/transcoder.yaml
+COPY search/src/main/resources/search.yaml search/src/main/resources/search.yaml
+COPY api/src/main/resources/graphql/schema.graphqls api/src/main/resources/graphql/schema.graphqls
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/rust/target \
+    cd rust && cargo build --release --locked --bin ister-server \
+    && cp target/release/ister-server /ister-server
+
+# The same base and tools as Dockerfile.native: FFmpeg 9 is what the transcoder requires,
+# and the photo pipeline runs exiftool and vipsthumbnail as processes. One more than there:
+# poppler-utils, whose pdftoppm draws the pages of a PDF comic.
+FROM fedora:45
+WORKDIR /home/app
+EXPOSE 8080
+RUN dnf install -y \
+    https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+    https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm \
+    && dnf install -y \
+    mkvtoolnix \
+    ffmpeg \
+    fontconfig \
+    google-noto-sans-vf-fonts \
+    vips-tools \
+    vips-heif \
+    libheif-freeworld \
+    LibRaw \
+    perl-Image-ExifTool \
+    poppler-utils \
+    mesa-va-drivers-freeworld \
+    libva \
+    libva-intel-driver \
+    intel-media-driver \
+    && dnf clean all
+# Runs as UID/GID 1000, not root. /cache and /tmp/ister are the default mount points, created
+# here so a named volume starts out owned by that user.
+RUN useradd --uid 1000 --user-group --home-dir /home/app --no-create-home ister \
+    && mkdir -p /cache /tmp/ister \
+    && chown ister:ister /home/app /cache /tmp/ister
+COPY --from=build /ister-server /home/app/server
+USER 1000:1000
+ENTRYPOINT ["/home/app/server"]

@@ -1,0 +1,38 @@
+[package]
+name = "ister-storage"
+version = "0.0.0"
+description = "Directories on disk and in S3, the cache and tmp stores, and writing into a library"
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# The in-memory object store, for the tests of the crates that read and write through this one.
+test-util = []
+
+[dependencies]
+async-trait.workspace = true
+aws-config = { version = "1.15", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process", "sso"] }
+aws-credential-types = "1"
+aws-sdk-s3 = { version = "1.168", features = ["behavior-version-latest"] }
+aws-smithy-types = { version = "1.10", features = ["http-body-1-x", "rt-tokio"] }
+bytes = "1"
+chrono.workspace = true
+futures-util.workspace = true
+http-body = "1"
+ister-config.workspace = true
+ister-db.workspace = true
+rustix = { version = "1", features = ["fs"] }
+sha2 = "0.10"
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+tracing.workspace = true
+unicode-normalization = "0.1"
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+ister-storage = { path = ".", features = ["test-util"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

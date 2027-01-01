@@ -1,0 +1,29 @@
+[package]
+name = "ister-search"
+version = "0.0.0"
+description = "Full-text search in Typesense: the index, the handlers that keep it, and the query"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+ister-config.workspace = true
+ister-core.workspace = true
+ister-db.workspace = true
+ister-wire.workspace = true
+ister-worker = { path = "../ister-worker" }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+tokio.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+wiremock = "0.6"

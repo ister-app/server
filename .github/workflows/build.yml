@@ -41,6 +41,20 @@ jobs:
       - name: Validate the documentation
         run: ci/build-docs.sh --check
 
+  # The Rust server (rust/): its own tests, against a real PostgreSQL and RabbitMQ.
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # PostgreSQL with the schema of the Flyway migrations, and RabbitMQ: without them the
+      # tests that need a database or a broker skip themselves and the run is green for nothing.
+      - name: Test
+        run: |
+          eval "$(rust/dev/test-services.sh)"
+          test -n "$ISTER_TEST_DATABASE" && test -n "$ISTER_TEST_AMQP"
+          cd rust && cargo test --locked
+
   # Whether every operation and path of the API has its access level written down. Seconds, no server.
   contract-check:
     name: Contract is complete

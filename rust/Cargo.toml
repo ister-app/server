@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde"] }
+serde_yaml_ng = "0.10"
+thiserror = "2"
+anyhow = "1"
+async-trait = "0.1"
+futures-util = "0.3"
+lapin = "4"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "macros", "bigdecimal"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+ister-config = { path = "crates/ister-config" }
+ister-wire = { path = "crates/ister-wire" }
+ister-core = { path = "crates/ister-core" }
+ister-db = { path = "crates/ister-db" }
+ister-domain = { path = "crates/ister-domain" }
+
+# Without debug info: the crates with many integration tests link one binary per test file,
+# and with it those came to tens of gigabytes. A backtrace still names the functions.
+[profile.dev]
+debug = false

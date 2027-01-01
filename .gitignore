@@ -44,6 +44,8 @@ garage-data/
 
 ### Quick-start volumes (docker-compose.yml)
 media/
+# Not a directory of media: a module of the Rust server.
+!rust/crates/**/src/media/
 cache-data/
 transcode-tmp/
 

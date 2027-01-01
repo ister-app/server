@@ -1,0 +1,11 @@
+[package]
+name = "ister-config"
+version = "0.0.0"
+description = "Reads the server's configuration the way the Java server does: same files, same keys, same environment variables"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true

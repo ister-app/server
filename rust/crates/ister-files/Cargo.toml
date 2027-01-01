@@ -1,0 +1,43 @@
+[package]
+name = "ister-files"
+version = "0.0.0"
+description = "The files of the libraries over HTTP: downloads, readers, games, photos and uploads"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", features = ["macros", "multipart"] }
+chrono = { workspace = true, features = ["clock"] }
+futures-util.workspace = true
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+ister-config.workspace = true
+ister-core.workspace = true
+ister-db.workspace = true
+ister-disk = { path = "../ister-disk" }
+ister-domain.workspace = true
+ister-node = { path = "../ister-node" }
+ister-query = { path = "../ister-query" }
+ister-storage = { path = "../ister-storage" }
+ister-web = { path = "../ister-web" }
+ister-wire.workspace = true
+ister-worker = { path = "../ister-worker" }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+ister-storage = { path = "../ister-storage", features = ["test-util"] }
+lapin.workspace = true
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+wiremock = "0.6"

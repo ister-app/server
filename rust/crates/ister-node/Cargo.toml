@@ -1,0 +1,27 @@
+[package]
+name = "ister-node"
+version = "0.0.0"
+description = "Node to node: where a media file is read from, and the tokens and transfers between nodes"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ister-config.workspace = true
+ister-db.workspace = true
+ister-domain.workspace = true
+ister-storage = { path = "../ister-storage" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum = "0.8"
+ister-db = { workspace = true, features = ["test-util"] }
+ister-storage = { path = "../ister-storage", features = ["test-util"] }
+tempfile = "3"

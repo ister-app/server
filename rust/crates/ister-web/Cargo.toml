@@ -1,0 +1,27 @@
+[package]
+name = "ister-web"
+version = "0.0.0"
+description = "The HTTP side every part of the server shares: who is asking, and what they may ask"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", features = ["ws", "macros"] }
+chrono.workspace = true
+ister-config.workspace = true
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower = "0.5"
+tower-http = { version = "0.7", features = ["cors", "compression-gzip", "trace"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }

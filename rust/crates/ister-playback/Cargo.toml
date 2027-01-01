@@ -1,0 +1,24 @@
+[package]
+name = "ister-playback"
+version = "0.0.0"
+description = "Play queues, playlists, playback history and the sharing of playback sessions"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+bigdecimal = "0.4"
+chrono.workspace = true
+ister-db.workspace = true
+ister-wire.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+tokio.workspace = true

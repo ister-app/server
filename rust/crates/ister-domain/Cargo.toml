@@ -1,0 +1,25 @@
+[package]
+name = "ister-domain"
+version = "0.0.0"
+description = "What the server knows and decides about its data, for every part that needs it"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+ister-config.workspace = true
+ister-core.workspace = true
+ister-db.workspace = true
+ister-wire.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+lapin.workspace = true
