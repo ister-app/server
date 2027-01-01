@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.MetadataBackfillRequestedData"
+    }
+  },
+  "filled" : {
+    "eventType" : "METADATA_BACKFILL_REQUESTED",
+    "libraryId" : "215578ce-db2d-38f5-a5ef-95b2aa501512",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "libraryId" : null,
+    "version" : 0
+  }
+}

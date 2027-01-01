@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.ContinueWatchingRebuildRequestedData"
+    }
+  },
+  "filled" : {
+    "eventType" : "CONTINUE_WATCHING_REBUILD_REQUESTED",
+    "userId" : "8e44f008-9b07-3e18-a718-eb9ca3d94674",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "userId" : null,
+    "version" : 0
+  }
+}

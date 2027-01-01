@@ -1,0 +1,25 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.UpdateImagesRequestedData"
+    }
+  },
+  "filled" : {
+    "afterId" : "71cae388-5a51-3dd9-b2b6-2ad14ad0430e",
+    "directoryEntityId" : "899a7702-73f0-3a28-aae7-8d86cdc8f3d0",
+    "directoryName" : "directoryName",
+    "eventType" : "UPDATE_IMAGES_REQUESTED",
+    "imageId" : "3f634a41-4d18-3368-bc41-638f11235cdc",
+    "version" : 7
+  },
+  "empty" : {
+    "afterId" : null,
+    "directoryEntityId" : null,
+    "directoryName" : null,
+    "eventType" : null,
+    "imageId" : null,
+    "version" : 0
+  }
+}

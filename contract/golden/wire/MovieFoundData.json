@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.MovieFoundData"
+    }
+  },
+  "filled" : {
+    "eventType" : "MOVIE_FOUND",
+    "movieId" : "a71d589f-f49c-3c63-8fa8-7cf1b8851358",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "movieId" : null,
+    "version" : 0
+  }
+}

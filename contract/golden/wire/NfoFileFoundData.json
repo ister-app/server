@@ -1,0 +1,21 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.NfoFileFoundData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "NFO_FILE_FOUND",
+    "path" : "path",
+    "version" : 7
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "path" : null,
+    "version" : 0
+  }
+}

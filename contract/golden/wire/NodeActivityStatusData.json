@@ -1,0 +1,66 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.NodeActivityStatusData"
+    }
+  },
+  "filled" : {
+    "facts" : {
+      "availableProcessors" : 7,
+      "dbPool" : {
+        "max" : 7,
+        "active" : 7,
+        "idle" : 7,
+        "waiting" : 7,
+        "peakActive" : 7,
+        "peakWaiting" : 7
+      },
+      "directories" : [ {
+        "name" : "name",
+        "path" : "path",
+        "type" : "type",
+        "library" : "library",
+        "totalBytes" : 7000000000,
+        "freeBytes" : 7000000000,
+        "writable" : true
+      } ],
+      "ffmpegMajorVersion" : 7,
+      "helperDisks" : [ {
+        "name" : "name",
+        "jobs" : [ "jobs" ]
+      } ],
+      "hostname" : "hostname",
+      "javaVersion" : "javaVersion",
+      "maxMemoryBytes" : 7000000000,
+      "offloadJobs" : [ "offloadJobs" ],
+      "startedAt" : "2026-01-02T03:04:05.678Z",
+      "version" : "version"
+    },
+    "failedCount" : 7000000000,
+    "nodeName" : "nodeName",
+    "processedCount" : 7000000000,
+    "processing" : [ {
+      "context" : "context",
+      "contextId" : "contextId",
+      "contextType" : "contextType",
+      "directory" : "directory",
+      "eventType" : "eventType",
+      "library" : "library",
+      "queue" : "queue",
+      "startedAt" : "2026-01-02T03:04:05.678Z",
+      "step" : "step",
+      "subject" : "subject"
+    } ],
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "facts" : null,
+    "failedCount" : 0,
+    "nodeName" : null,
+    "processedCount" : 0,
+    "processing" : null,
+    "timestamp" : null
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PlaybackCommandData"
+    }
+  },
+  "filled" : {
+    "playQueueId" : "17e1d2be-109b-3de0-9089-08a907303478",
+    "command" : "PLAY",
+    "positionInMilliseconds" : 7000000000,
+    "playQueueItemId" : "f6f977cb-4d32-331e-92bc-1507d55a29ba",
+    "targetDeviceId" : "targetDeviceId",
+    "repeatMode" : "NONE",
+    "volume" : 7,
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "playQueueId" : null,
+    "command" : null,
+    "positionInMilliseconds" : null,
+    "playQueueItemId" : null,
+    "targetDeviceId" : null,
+    "repeatMode" : null,
+    "volume" : null,
+    "timestamp" : null
+  }
+}

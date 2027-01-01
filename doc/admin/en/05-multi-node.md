@@ -97,6 +97,11 @@ helper is up, the work simply waits on the queue (visible as queue depth on the 
 nothing is lost, and nothing runs until a helper appears. Transcoding for the node's own cache
 directory (podcast downloads) is never offloaded.
 
+Outside the three job families, `app.ister.events.disabled` (`APP_ISTER_EVENTS_DISABLED`, a
+comma-separated list of event types such as `MOVIE_FOUND,SHOW_FOUND`) makes a node leave those
+events alone altogether. The same holds as for offloading: the messages wait until some node
+consumes them, so only disable an event on every node when something else handles it.
+
 Watch the spelling of the `disks[n].name` values: they are used verbatim as queue names. Startup
 looks each one up in the cluster's directories and logs a **warning** for a name it does not know
 (it does not fail: the owning node may simply not be up yet). A misspelled name leaves the helper

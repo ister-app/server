@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.ComicSeriesFoundData"
+    }
+  },
+  "filled" : {
+    "eventType" : "COMIC_SERIES_FOUND",
+    "seriesId" : "bcbb620e-722e-31b8-9cac-e2954f45ca5a",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "seriesId" : null,
+    "version" : 0
+  }
+}

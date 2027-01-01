@@ -1,0 +1,33 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.DeviceCommandData"
+    }
+  },
+  "filled" : {
+    "ownerUserId" : "9903cf2d-582b-374c-a661-b265055ec910",
+    "deviceId" : "671b750d-ad5f-30d6-aaf7-36b4cb910d35",
+    "command" : "PLAY_MEDIA",
+    "mediaType" : "MOVIE",
+    "mediaId" : "5b58cca1-e23d-3f68-a57d-7a0409741df9",
+    "startId" : "1479c40f-2636-36e3-aeed-28e17c8a08d9",
+    "playQueueId" : "17e1d2be-109b-3de0-9089-08a907303478",
+    "positionInMilliseconds" : 7000000000,
+    "targetDeviceId" : "e350e79e-9f95-3d05-a5b1-cf7ad786bb0a",
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "ownerUserId" : null,
+    "deviceId" : null,
+    "command" : null,
+    "mediaType" : null,
+    "mediaId" : null,
+    "startId" : null,
+    "playQueueId" : null,
+    "positionInMilliseconds" : null,
+    "targetDeviceId" : null,
+    "timestamp" : null
+  }
+}

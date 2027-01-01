@@ -57,6 +57,12 @@ Two files are to be kept up, and a change to the API without them fails:
 - **`uncovered.json`** holds what no test calls with success, each with the reason. A full run fails
   on something new that is not tested, and on something in the list that is by now.
 
+**`golden/wire/`** holds every message that goes over RabbitMQ between nodes (work queues and the
+status exchange), as the present server writes it: the properties, a message with every field set
+and one with none. The suite itself never reads the broker; the server's own `EventWireFormatTest`
+keeps the files true. A server that is to run next to the present one, in one cluster, reads and
+writes these.
+
 `CONTRACT_WRITE_GOLDEN=1 contract/run.py test scan` writes `golden/scan.json` anew. Read the
 difference: it is what everybody's library will look like after the next scan. After a change in
 `harness/media.py`, remove `contract/work` first.

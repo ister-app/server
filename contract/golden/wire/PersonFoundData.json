@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PersonFoundData"
+    }
+  },
+  "filled" : {
+    "eventType" : "PERSON_FOUND",
+    "personId" : "15c658d3-609c-3838-bffb-6318a341ec05",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "personId" : null,
+    "version" : 0
+  }
+}

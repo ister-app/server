@@ -1,0 +1,23 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PhotoFileFoundData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "PHOTO_FILE_FOUND",
+    "path" : "path",
+    "photoAssetEntityUUID" : "8d725a9a-2ed1-3a73-8e7a-4461da3bc4b5",
+    "version" : 7
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "path" : null,
+    "photoAssetEntityUUID" : null,
+    "version" : 0
+  }
+}

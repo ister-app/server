@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.AlbumFoundData"
+    }
+  },
+  "filled" : {
+    "albumId" : "2a233bdd-6155-36c3-b098-6ed0ddece08c",
+    "eventType" : "ALBUM_FOUND",
+    "version" : 7
+  },
+  "empty" : {
+    "albumId" : null,
+    "eventType" : null,
+    "version" : 0
+  }
+}

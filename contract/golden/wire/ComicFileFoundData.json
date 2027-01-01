@@ -1,0 +1,25 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.ComicFileFoundData"
+    }
+  },
+  "filled" : {
+    "bookEntityUUID" : "b3ece111-7923-36b9-b518-b1a8e743baf6",
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "COMIC_FILE_FOUND",
+    "mediaFileEntityUUID" : "fc5cd941-9180-3bdc-8b94-f41420d04167",
+    "path" : "path",
+    "version" : 7
+  },
+  "empty" : {
+    "bookEntityUUID" : null,
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "mediaFileEntityUUID" : null,
+    "path" : null,
+    "version" : 0
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PodcastRefreshRequestedData"
+    }
+  },
+  "filled" : {
+    "eventType" : "PODCAST_REFRESH_REQUESTED",
+    "podcastId" : "95e725d4-9bb8-32a8-9c5d-2395be857332",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "podcastId" : null,
+    "version" : 0
+  }
+}

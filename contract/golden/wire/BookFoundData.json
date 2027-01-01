@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.BookFoundData"
+    }
+  },
+  "filled" : {
+    "bookId" : "0b3d210b-3032-3809-9d83-86c4b108f00c",
+    "eventType" : "BOOK_FOUND",
+    "version" : 7
+  },
+  "empty" : {
+    "bookId" : null,
+    "eventType" : null,
+    "version" : 0
+  }
+}

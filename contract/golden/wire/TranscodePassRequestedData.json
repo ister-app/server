@@ -1,0 +1,37 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.TranscodePassRequestedData"
+    }
+  },
+  "filled" : {
+    "audioStreamIndex" : 7,
+    "background" : true,
+    "endSegment" : 7,
+    "eventType" : "TRANSCODE_PASS_REQUESTED",
+    "mediaFileId" : "466a4a78-d056-3809-8994-dcbe8a23afc0",
+    "mediaFilePath" : "mediaFilePath",
+    "passCategory" : "passCategory",
+    "passKey" : "passKey",
+    "qualityLabel" : "qualityLabel",
+    "requestingNodeUrl" : "requestingNodeUrl",
+    "startSegment" : 7,
+    "version" : 7
+  },
+  "empty" : {
+    "audioStreamIndex" : null,
+    "background" : null,
+    "endSegment" : null,
+    "eventType" : null,
+    "mediaFileId" : null,
+    "mediaFilePath" : null,
+    "passCategory" : null,
+    "passKey" : null,
+    "qualityLabel" : null,
+    "requestingNodeUrl" : null,
+    "startSegment" : null,
+    "version" : 0
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.FileScanRequestedData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "FILE_SCAN_REQUESTED",
+    "lastModified" : "2026-01-02T03:04:05.678Z",
+    "path" : "path",
+    "regularFile" : true,
+    "size" : 7000000000,
+    "version" : 7
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "lastModified" : null,
+    "path" : null,
+    "regularFile" : null,
+    "size" : 0,
+    "version" : 0
+  }
+}

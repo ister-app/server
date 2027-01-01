@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.GameFoundData"
+    }
+  },
+  "filled" : {
+    "eventType" : "GAME_FOUND",
+    "gameId" : "6e776b7f-e0b1-33e3-8807-5dc9acf6c51e",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "gameId" : null,
+    "version" : 0
+  }
+}

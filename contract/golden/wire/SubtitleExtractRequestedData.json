@@ -1,0 +1,23 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.SubtitleExtractRequestedData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "SUBTITLE_EXTRACT_REQUESTED",
+    "mediaFileEntityUUID" : "fc5cd941-9180-3bdc-8b94-f41420d04167",
+    "subtitleStreamEntityUUID" : "1c8e6cc8-4fd8-37bc-80ac-845d56f7cc6b",
+    "version" : 7
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "mediaFileEntityUUID" : null,
+    "subtitleStreamEntityUUID" : null,
+    "version" : 0
+  }
+}

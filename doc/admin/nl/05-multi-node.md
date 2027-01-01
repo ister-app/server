@@ -102,6 +102,12 @@ queue-diepte op de clusterpagina) — er gaat niets verloren, en er draait niets
 verschijnt. Transcoderen voor de eigen cache-directory van de node (podcastdownloads) wordt nooit
 uit handen gegeven.
 
+Buiten de drie jobfamilies laat een node met `app.ister.events.disabled`
+(`APP_ISTER_EVENTS_DISABLED`, een kommagescheiden lijst event-types zoals
+`MOVIE_FOUND,SHOW_FOUND`) die events helemaal liggen. Hetzelfde geldt als bij uit handen geven:
+de berichten wachten tot een node ze consumeert, dus zet een event alleen op elke node uit als
+iets anders het afhandelt.
+
 Let op de spelling van de `disks[n].name`-waarden: ze worden letterlijk als queuenamen gebruikt.
 Het opstarten zoekt elke naam op in de directories van het cluster en logt een **waarschuwing**
 voor een naam die hij niet kent (hij faalt niet: de eigenaarsnode kan simpelweg nog niet

@@ -100,6 +100,20 @@ owner's queues as a competing consumer and reads the source through `MediaFileIn
 cache-directory queue is always consumed by its owner, offloaded or not. The deprecated
 `app.ister.transcoder.disks` is mapped onto helper disks with the `TRANSCODE` job.
 
+**Leaving an event to another node.** `app.ister.events.disabled` (a list of `EventType` names,
+`APP_ISTER_EVENTS_DISABLED`) keeps the listener containers of those events from starting on this
+node (`DisabledEventsConfig`, which recognises a container by the base name of its queues,
+`MessageQueue.baseName`). The queues are still declared and published to, so the messages wait
+for a node that does consume them. It is the general form of `offload-jobs`: any event, not only
+the three helper families, and it is how a handler written in another implementation takes an
+event over in a running cluster.
+
+**The wire format is an interface.** A message is the JSON of its class in
+`app.ister.core.eventdata`, with the class name in the `__TypeId__` header; `null` fields are
+written, unknown fields are ignored when read. `contract/golden/wire/` holds every message as the
+converter writes it and `EventWireFormatTest` (worker) fails on a difference, because a node of
+an older version, or of another implementation, reads the same bytes.
+
 ## Handler reference
 
 | Handler | Module | Receives | Sends |

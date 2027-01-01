@@ -1,0 +1,23 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.QueueStatsStatusData"
+    }
+  },
+  "filled" : {
+    "nodeName" : "nodeName",
+    "timestamp" : "2026-01-02T03:04:05.678Z",
+    "stats" : [ {
+      "queue" : "queue",
+      "depth" : 7,
+      "consumers" : 7
+    } ]
+  },
+  "empty" : {
+    "nodeName" : null,
+    "timestamp" : null,
+    "stats" : null
+  }
+}

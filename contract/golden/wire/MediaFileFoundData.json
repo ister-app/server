@@ -1,0 +1,29 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.MediaFileFoundData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "episodeEntityUUID" : "fad112e6-2159-3ec9-8cd5-326b238f1dbb",
+    "episodeEntityUUIDs" : [ "bc6810c1-65f9-398b-a1f0-86c2f4239881" ],
+    "eventType" : "MEDIA_FILE_FOUND",
+    "movieEntityUUID" : "1956e144-81e4-30f5-b58c-4e74b5a895bf",
+    "path" : "path",
+    "version" : 7,
+    "videoFormatOnly" : true
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "episodeEntityUUID" : null,
+    "episodeEntityUUIDs" : null,
+    "eventType" : null,
+    "movieEntityUUID" : null,
+    "path" : null,
+    "version" : 0,
+    "videoFormatOnly" : false
+  }
+}

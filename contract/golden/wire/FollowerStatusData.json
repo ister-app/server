@@ -1,0 +1,31 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.FollowerStatusData"
+    }
+  },
+  "filled" : {
+    "playQueueId" : "17e1d2be-109b-3de0-9089-08a907303478",
+    "deviceId" : "deviceId",
+    "userId" : "8e44f008-9b07-3e18-a718-eb9ca3d94674",
+    "userName" : "userName",
+    "deviceName" : "deviceName",
+    "platform" : "ANDROID",
+    "active" : true,
+    "forced" : true,
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "playQueueId" : null,
+    "deviceId" : null,
+    "userId" : null,
+    "userName" : null,
+    "deviceName" : null,
+    "platform" : null,
+    "active" : false,
+    "forced" : false,
+    "timestamp" : null
+  }
+}

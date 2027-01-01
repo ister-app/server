@@ -1,0 +1,23 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.EventFailureStatusData"
+    }
+  },
+  "filled" : {
+    "nodeName" : "nodeName",
+    "timestamp" : "2026-01-02T03:04:05.678Z",
+    "queue" : "queue",
+    "eventType" : "eventType",
+    "errorMessage" : "errorMessage"
+  },
+  "empty" : {
+    "nodeName" : null,
+    "timestamp" : null,
+    "queue" : null,
+    "eventType" : null,
+    "errorMessage" : null
+  }
+}

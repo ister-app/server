@@ -1,0 +1,53 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.TranscodeActivityStatusData"
+    }
+  },
+  "filled" : {
+    "capacity" : {
+      "fileSlots" : 7,
+      "fileSlotsInUse" : 7,
+      "passThreads" : 7,
+      "passesWaiting" : 7
+    },
+    "ended" : [ {
+      "mediaFileId" : "mediaFileId",
+      "title" : "title",
+      "quality" : "quality",
+      "background" : true,
+      "startSegment" : 7,
+      "firstSegment" : 7,
+      "lastSegment" : 7,
+      "segments" : 7,
+      "startedAt" : "2026-01-02T03:04:05.678Z",
+      "endedAt" : "2026-01-02T03:04:05.678Z",
+      "outcome" : "outcome",
+      "reason" : "reason"
+    } ],
+    "nodeName" : "nodeName",
+    "passes" : [ {
+      "background" : true,
+      "context" : "context",
+      "contextId" : "contextId",
+      "contextType" : "contextType",
+      "lastSegment" : 7,
+      "mediaFileId" : "mediaFileId",
+      "quality" : "quality",
+      "segments" : 7,
+      "startSegment" : 7,
+      "startedAt" : "2026-01-02T03:04:05.678Z",
+      "title" : "title"
+    } ],
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "capacity" : null,
+    "ended" : null,
+    "nodeName" : null,
+    "passes" : null,
+    "timestamp" : null
+  }
+}

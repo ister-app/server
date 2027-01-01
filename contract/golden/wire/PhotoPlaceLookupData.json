@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PhotoPlaceLookupData"
+    }
+  },
+  "filled" : {
+    "eventType" : "PHOTO_PLACE_LOOKUP",
+    "photoAssetEntityUUID" : "8d725a9a-2ed1-3a73-8e7a-4461da3bc4b5",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "photoAssetEntityUUID" : null,
+    "version" : 0
+  }
+}

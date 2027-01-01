@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.DevicePresenceData"
+    }
+  },
+  "filled" : {
+    "ownerUserId" : "9903cf2d-582b-374c-a661-b265055ec910",
+    "deviceId" : "671b750d-ad5f-30d6-aaf7-36b4cb910d35",
+    "timestamp" : "2026-01-02T03:04:05.678Z"
+  },
+  "empty" : {
+    "ownerUserId" : null,
+    "deviceId" : null,
+    "timestamp" : null
+  }
+}

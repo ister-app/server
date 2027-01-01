@@ -303,6 +303,12 @@ app:
       local-copy-dir: "${S3_LOCAL_COPY_DIR:${app.ister.server.tmp-dir}s3-scratch/}"
       local-copy-max-bytes: "${S3_LOCAL_COPY_MAX_BYTES:2147483648}"
 
+    events:
+      # Event types this node does not consume (EventType names, comma-separated). Their queues
+      # are still declared and filled; the messages wait for a node that does consume them.
+      # From the environment: APP_ISTER_EVENTS_DISABLED.
+      disabled: ""
+
     # Helper nodes (see doc/admin: Multi-node). A node always serves its own directories; on top of
     # that it can help other nodes with the heavy job families TRANSCODE, DETECT_SEGMENTS and
     # SUBTITLES for the directories listed here. It reads the source over HTTP from the owning node.

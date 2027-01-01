@@ -104,6 +104,20 @@ eigenaar, die byte-ranges serveert). De cache-directory-queue wordt altijd door 
 geconsumeerd, ook bij offloaden. Het verouderde `app.ister.transcoder.disks` wordt vertaald naar
 helper-schijven met de `TRANSCODE`-job.
 
+**Een event aan een andere node laten.** `app.ister.events.disabled` (een lijst `EventType`-namen,
+`APP_ISTER_EVENTS_DISABLED`) zorgt dat de listener-containers van die events op deze node niet
+starten (`DisabledEventsConfig`, dat een container herkent aan de basisnaam van zijn queues,
+`MessageQueue.baseName`). De queues worden nog steeds gedeclareerd en gevuld, dus de berichten
+wachten op een node die ze wel consumeert. Het is de algemene vorm van `offload-jobs`: elk event,
+niet alleen de drie helper-families, en zo neemt een handler uit een andere implementatie een
+event over in een draaiend cluster.
+
+**Het berichtformaat is een interface.** Een bericht is de JSON van zijn klasse in
+`app.ister.core.eventdata`, met de klassenaam in de header `__TypeId__`; `null`-velden worden
+geschreven, onbekende velden worden bij het lezen genegeerd. `contract/golden/wire/` bevat elk
+bericht zoals de converter het schrijft en `EventWireFormatTest` (worker) faalt op een verschil,
+omdat een node van een oudere versie, of van een andere implementatie, dezelfde bytes leest.
+
 ## Handler-referentie
 
 | Handler | Module | Ontvangt | Verstuurt |

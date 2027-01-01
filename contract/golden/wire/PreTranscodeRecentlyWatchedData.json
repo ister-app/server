@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PreTranscodeRecentlyWatchedData"
+    }
+  },
+  "filled" : {
+    "diskName" : "diskName",
+    "eventType" : "PRE_TRANSCODE_RECENTLY_WATCHED",
+    "version" : 7
+  },
+  "empty" : {
+    "diskName" : null,
+    "eventType" : null,
+    "version" : 0
+  }
+}

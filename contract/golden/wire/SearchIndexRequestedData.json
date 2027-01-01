@@ -1,0 +1,23 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.SearchIndexRequestedData"
+    }
+  },
+  "filled" : {
+    "action" : "UPSERT",
+    "entityId" : "b1b26d9d-2456-35a2-8f84-22f066203b2a",
+    "entityType" : "MOVIE",
+    "eventType" : "SEARCH_INDEX_REQUESTED",
+    "version" : 7
+  },
+  "empty" : {
+    "action" : null,
+    "entityId" : null,
+    "entityType" : null,
+    "eventType" : null,
+    "version" : 0
+  }
+}

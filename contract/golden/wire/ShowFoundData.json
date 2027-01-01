@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.ShowFoundData"
+    }
+  },
+  "filled" : {
+    "eventType" : "SHOW_FOUND",
+    "showId" : "1b0a50a6-8254-33a7-958d-b106a982d715",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "showId" : null,
+    "version" : 0
+  }
+}

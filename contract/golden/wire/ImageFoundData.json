@@ -1,0 +1,47 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.ImageFoundData"
+    }
+  },
+  "filled" : {
+    "albumEntityId" : "e44e0954-ee16-32f6-beb4-84aba8e02e59",
+    "bookEntityId" : "63a996b2-5477-3194-8fec-596078655b16",
+    "directoryEntityId" : "899a7702-73f0-3a28-aae7-8d86cdc8f3d0",
+    "episodeEntityId" : "2ac31459-a1ad-3fa5-b640-a4af7ea33475",
+    "eventType" : "IMAGE_FOUND",
+    "gameEntityId" : "84831ace-7b04-3568-8f03-9ad414fbd8d8",
+    "imageType" : "COVER",
+    "language" : "language",
+    "movieEntityId" : "13fcb04d-c9d6-30c7-923d-31ed75ff09ad",
+    "path" : "path",
+    "personEntityId" : "8a5772bb-f6df-3186-bb34-5ed0d024e466",
+    "podcastEntityId" : "094fc3a6-d1d8-3e5f-96ed-fc904ccb10b7",
+    "seasonEntityId" : "d8b6d48e-67c0-349d-afab-f15fedc16182",
+    "seriesEntityId" : "60bf2ed2-5f13-33dd-94fd-4b4de0030fcd",
+    "showEntityId" : "02cd7986-0246-3889-a172-c86f6b60c3c2",
+    "sourceUri" : "sourceUri",
+    "version" : 7
+  },
+  "empty" : {
+    "albumEntityId" : null,
+    "bookEntityId" : null,
+    "directoryEntityId" : null,
+    "episodeEntityId" : null,
+    "eventType" : null,
+    "gameEntityId" : null,
+    "imageType" : null,
+    "language" : null,
+    "movieEntityId" : null,
+    "path" : null,
+    "personEntityId" : null,
+    "podcastEntityId" : null,
+    "seasonEntityId" : null,
+    "seriesEntityId" : null,
+    "showEntityId" : null,
+    "sourceUri" : null,
+    "version" : 0
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.MessageData"
+    }
+  },
+  "filled" : {
+    "eventType" : "NEW_DIRECTORIES_SCAN_REQUEST",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "version" : 0
+  }
+}

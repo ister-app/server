@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.PodcastEpisodeDownloadRequestedData"
+    }
+  },
+  "filled" : {
+    "eventType" : "PODCAST_EPISODE_DOWNLOAD_REQUESTED",
+    "podcastEpisodeId" : "1ca392a2-9c92-33d7-90bd-0aa8f0503d36",
+    "version" : 7
+  },
+  "empty" : {
+    "eventType" : null,
+    "podcastEpisodeId" : null,
+    "version" : 0
+  }
+}

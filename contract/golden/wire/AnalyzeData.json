@@ -1,0 +1,37 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.AnalyzeData"
+    }
+  },
+  "filled" : {
+    "albumId" : "2a233bdd-6155-36c3-b098-6ed0ddece08c",
+    "bookId" : "0b3d210b-3032-3809-9d83-86c4b108f00c",
+    "directoryId" : "876c86fa-7d84-304c-af1a-7f385d56a641",
+    "episodeId" : "22d53f0f-c869-3d70-bc98-db64cbbe0417",
+    "eventType" : "NEW_DIRECTORIES_SCAN_REQUEST",
+    "libraryId" : "215578ce-db2d-38f5-a5ef-95b2aa501512",
+    "movieId" : "a71d589f-f49c-3c63-8fa8-7cf1b8851358",
+    "personId" : "15c658d3-609c-3838-bffb-6318a341ec05",
+    "seriesId" : "bcbb620e-722e-31b8-9cac-e2954f45ca5a",
+    "showId" : "1b0a50a6-8254-33a7-958d-b106a982d715",
+    "trackId" : "acf2cdb0-5758-3d04-99aa-2095665e7262",
+    "version" : 7
+  },
+  "empty" : {
+    "albumId" : null,
+    "bookId" : null,
+    "directoryId" : null,
+    "episodeId" : null,
+    "eventType" : null,
+    "libraryId" : null,
+    "movieId" : null,
+    "personId" : null,
+    "seriesId" : null,
+    "showId" : null,
+    "trackId" : null,
+    "version" : 0
+  }
+}

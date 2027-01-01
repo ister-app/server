@@ -1,0 +1,53 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.TranscodeRequestedData"
+    }
+  },
+  "filled" : {
+    "audioLanguages" : [ "audioLanguages" ],
+    "burnSubtitleStreamId" : "ab532923-e75f-3577-afc3-0e71fa73d93e",
+    "convertAudio" : true,
+    "convertAudioTo" : "convertAudioTo",
+    "copyAudio" : true,
+    "defaultAudioStreamId" : "732dd7e7-de60-3ea4-8167-f7631408b60c",
+    "direct" : true,
+    "eventType" : "TRANSCODE_REQUESTED",
+    "fmp4" : true,
+    "fmp4Audio" : true,
+    "keepUntilEpochMillis" : 7000000000,
+    "maxHeight" : 7,
+    "maxVideoHeight" : 7,
+    "mediaFileId" : "466a4a78-d056-3809-8994-dcbe8a23afc0",
+    "preTranscode" : true,
+    "requestingNodeUrl" : "requestingNodeUrl",
+    "resumeMilliseconds" : 7000000000,
+    "subtitleFormat" : "WEBVTT",
+    "transcode" : true,
+    "version" : 7
+  },
+  "empty" : {
+    "audioLanguages" : null,
+    "burnSubtitleStreamId" : null,
+    "convertAudio" : null,
+    "convertAudioTo" : null,
+    "copyAudio" : null,
+    "defaultAudioStreamId" : null,
+    "direct" : null,
+    "eventType" : null,
+    "fmp4" : null,
+    "fmp4Audio" : null,
+    "keepUntilEpochMillis" : null,
+    "maxHeight" : null,
+    "maxVideoHeight" : null,
+    "mediaFileId" : null,
+    "preTranscode" : null,
+    "requestingNodeUrl" : null,
+    "resumeMilliseconds" : null,
+    "subtitleFormat" : null,
+    "transcode" : null,
+    "version" : 0
+  }
+}

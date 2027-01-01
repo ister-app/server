@@ -1,0 +1,21 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.DetectSegmentsData"
+    }
+  },
+  "filled" : {
+    "directoryEntityUUID" : "21a9c07d-2572-3f18-8f0d-f81ccc1c8416",
+    "eventType" : "DETECT_SEGMENTS",
+    "seasonEntityUUID" : "6a3e5fb8-795f-3915-a386-f5ef36f0dcef",
+    "version" : 7
+  },
+  "empty" : {
+    "directoryEntityUUID" : null,
+    "eventType" : null,
+    "seasonEntityUUID" : null,
+    "version" : 0
+  }
+}

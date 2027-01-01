@@ -1,0 +1,19 @@
+{
+  "properties" : {
+    "contentType" : "application/json",
+    "contentEncoding" : "UTF-8",
+    "headers" : {
+      "__TypeId__" : "app.ister.core.eventdata.EpisodeFoundData"
+    }
+  },
+  "filled" : {
+    "episodeId" : "22d53f0f-c869-3d70-bc98-db64cbbe0417",
+    "eventType" : "EPISODE_FOUND",
+    "version" : 7
+  },
+  "empty" : {
+    "episodeId" : null,
+    "eventType" : null,
+    "version" : 0
+  }
+}
