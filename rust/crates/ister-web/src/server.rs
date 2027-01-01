@@ -81,7 +81,12 @@ pub async fn serve(
     port: u16,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
+    // Both address families through one socket: a cluster that speaks IPv6 only reaches the
+    // server as well as one that speaks IPv4. A machine without IPv6 gets the IPv4 socket.
+    let listener = match TcpListener::bind(SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port))).await {
+        Ok(listener) => listener,
+        Err(_) => TcpListener::bind(SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port))).await?,
+    };
     tracing::info!("Listening on port {port}");
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown)
