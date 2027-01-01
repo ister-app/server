@@ -1,5 +1,28 @@
 # Changelog
 
+## server v6.10.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.10.0` |
+| `ghcr.io/ister-app/migrations` | `6.10.0` |
+
+### Features
+
+- feat(transcoder): AV1 and VP9 are passed on in fragmented MP4 ([`23bd28f8`](https://github.com/ister-app/server/commit/23bd28f8))
+
+### Fixes
+
+- fix(disk): the tags tell the disc and the guests of a track ([`4ad32a3c`](https://github.com/ister-app/server/commit/4ad32a3c))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.10.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.9.1...v6.10.0
+
 ## server v6.9.1
 
 | Image | Tag |
