@@ -14,11 +14,18 @@ pub enum Requirement {
 
 /// Paths anybody may ask for. GraphQL is among them because its operations carry their own
 /// rules, and the websocket authenticates in its first message.
-const PUBLIC_PREFIXES: &[&str] = &["/v3/api-docs/", "/swagger-ui/", "/graphiql/", "/actuator/"];
+///
+/// `/idp/` is the server's own sign-in, which is where somebody becomes known; `/setup` makes
+/// the first account and has rules of its own. Both exist only on a server that has them on.
+///
+/// `/agent/` is for the computers that joined the cluster to transcode: they present the token
+/// they were given, which is no login, and their paths check it themselves.
+const PUBLIC_PREFIXES: &[&str] = &["/v3/api-docs/", "/swagger-ui/", "/graphiql/", "/actuator/", "/idp/", "/agent/"];
 const PUBLIC_EXACT: &[&str] = &[
     "/graphiql",
     "/graphql",
     "/.well-known/ister",
+    "/setup",
     // The clock probe of listen-along sync: free of authentication, so that the round trip it
     // measures is as light as possible.
     "/time",
@@ -76,7 +83,16 @@ mod tests {
 
     #[test]
     fn public_paths_need_nobody() {
-        for path in ["/graphql", "/graphiql", "/time", "/.well-known/ister", "/actuator/health", "/swagger-ui/index.html"] {
+        for path in [
+            "/graphql",
+            "/graphiql",
+            "/time",
+            "/.well-known/ister",
+            "/actuator/health",
+            "/swagger-ui/index.html",
+            "/idp/token",
+            "/setup",
+        ] {
             assert_eq!(requirement(&Method::GET, path), Requirement::Public, "{path}");
         }
         assert_ne!(requirement(&Method::GET, "/graphqlx"), Requirement::Public);

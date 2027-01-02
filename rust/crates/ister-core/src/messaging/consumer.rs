@@ -142,7 +142,7 @@ impl Consumers {
         let this = Arc::new(self);
         loop {
             if let Err(error) = this.clone().run_once().await {
-                tracing::warn!("RabbitMQ consumers stopped ({error}); connecting again in 5 s");
+                tracing::warn!("The consumers stopped ({error}); starting them again in 5 s");
             }
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
@@ -150,6 +150,12 @@ impl Consumers {
 
     /// Declares what this node needs: its queues, the dead-letter queue and the status exchange.
     pub async fn declare_all(&self) -> lapin::Result<()> {
+        if let Some(local) = self.broker.as_local() {
+            for queue in self.queue_names() {
+                local.declare(&queue);
+            }
+            return Ok(());
+        }
         let channel = self.broker.channel().await?;
         for queue in self.queue_names() {
             channel.queue_declare(short(&queue), QueueDeclareOptions::durable(), FieldTable::default()).await?;
@@ -197,6 +203,22 @@ impl Consumers {
     }
 
     async fn consume(self: Arc<Self>, listener: Arc<Listener>) -> lapin::Result<()> {
+        if let Some(local) = self.broker.as_local() {
+            let mut subscription = local.subscribe(&listener.queues);
+            loop {
+                let lease = subscription.next().await;
+                let message = lease.message();
+                let settled = self
+                    .settle(&listener, lease.queue(), &message.exchange, &message.properties, &message.body)
+                    .await;
+                if settled {
+                    lease.ack();
+                } else {
+                    drop(lease);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        }
         let channel = self.broker.channel().await?;
         channel.basic_qos(1, BasicQosOptions::default()).await?;
         let mut streams = Vec::new();
@@ -216,9 +238,26 @@ impl Consumers {
     }
 
     async fn process(&self, listener: &Listener, queue: &str, delivery: Delivery) -> lapin::Result<()> {
-        let type_id = header(&delivery.properties, TYPE_ID_HEADER);
-        let body: Arc<[u8]> = delivery.data.as_slice().into();
-        let outcome = self.attempts(listener, queue, type_id.as_deref(), body).await;
+        if self.settle(listener, queue, delivery.exchange.as_str(), &delivery.properties, &delivery.data).await {
+            delivery.ack(BasicAckOptions::default()).await?;
+        } else {
+            delivery.nack(BasicNackOptions { requeue: true, ..BasicNackOptions::default() }).await?;
+        }
+        Ok(())
+    }
+
+    /// Handles one message to the end: handled, dropped or dead-lettered. `false` when it could
+    /// not be dead-lettered and has to be given out again: better handled twice than lost.
+    async fn settle(
+        &self,
+        listener: &Listener,
+        queue: &str,
+        exchange: &str,
+        properties: &BasicProperties,
+        data: &[u8],
+    ) -> bool {
+        let type_id = header(properties, TYPE_ID_HEADER);
+        let outcome = self.attempts(listener, queue, type_id.as_deref(), data.into()).await;
         match outcome {
             Ok(()) => {}
             Err(error) if is_repeated_anyway(type_id.as_deref()) => {
@@ -228,20 +267,14 @@ impl Consumers {
                 tracing::error!("Dead-lettering message from queue {queue} after exhausted retries: {error:?}");
                 crate::metrics::increment(crate::metrics::EVENTS_DEAD_LETTERED, &[("queue", queue)]);
                 self.broadcast_failure(queue, type_id.as_deref(), &error).await;
-                let properties = dead_letter_properties(&delivery, queue, &error);
-                if let Err(publish) =
-                    self.sender.publish_raw("", DEAD_LETTER_QUEUE, &delivery.data, properties).await
-                {
-                    // Not acknowledged, so the broker gives the message out again: better
-                    // handled twice than lost.
+                let dead = dead_letter_properties(properties, exchange, queue, &error);
+                if let Err(publish) = self.sender.publish_raw("", DEAD_LETTER_QUEUE, data, dead).await {
                     tracing::error!("Could not dead-letter a message from queue {queue}: {publish:#}");
-                    delivery.nack(BasicNackOptions { requeue: true, ..BasicNackOptions::default() }).await?;
-                    return Ok(());
+                    return false;
                 }
             }
         }
-        delivery.ack(BasicAckOptions::default()).await?;
-        Ok(())
+        true
     }
 
     /// Tries the handler as often as the retry policy says, pausing in between.
@@ -311,12 +344,17 @@ pub fn dead_letter_headers(queue: &str, exchange: &str, error: &HandlerError) ->
     ]
 }
 
-fn dead_letter_properties(delivery: &Delivery, queue: &str, error: &HandlerError) -> BasicProperties {
-    let mut headers = delivery.properties.headers().clone().unwrap_or_default();
-    for (name, value) in dead_letter_headers(queue, delivery.exchange.as_str(), error) {
+fn dead_letter_properties(
+    properties: &BasicProperties,
+    exchange: &str,
+    queue: &str,
+    error: &HandlerError,
+) -> BasicProperties {
+    let mut headers = properties.headers().clone().unwrap_or_default();
+    for (name, value) in dead_letter_headers(queue, exchange, error) {
         headers.insert(short(name), AMQPValue::LongString(value.into()));
     }
-    delivery.properties.clone().with_headers(headers).with_delivery_mode(2)
+    properties.clone().with_headers(headers).with_delivery_mode(2)
 }
 
 fn truncate(mut text: String, max: usize) -> String {

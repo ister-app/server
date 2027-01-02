@@ -16,8 +16,9 @@ pub fn routes() -> Router<Arc<App>> {
 }
 
 /// Three lines: the name of the cluster, the OIDC discovery url, the url of this server.
-async fn well_known(State(app): State<Arc<App>>) -> impl IntoResponse {
-    let body = format!("{}\n{}\n{}", app.meta.cluster_name, app.meta.open_id_url, app.meta.url);
+async fn well_known(State(app): State<Arc<App>>, headers: axum::http::HeaderMap) -> impl IntoResponse {
+    let (url, open_id_url) = app.meta.addresses(crate::app::origin_of(&headers).as_deref());
+    let body = format!("{}\n{}\n{}", app.meta.cluster_name, open_id_url, url);
     ([(header::CONTENT_TYPE, "text/plain;charset=UTF-8")], body)
 }
 

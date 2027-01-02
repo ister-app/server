@@ -34,7 +34,7 @@ use crate::segment_upload::SegmentUploadCoordinator;
 use crate::settings::TranscoderSettings;
 use crate::shared_tmp::SharedTmpReadThrough;
 use crate::subtitle_service::HlsSubtitleService;
-use crate::transcode_service::{self, HlsTranscodeService, ProcessFfmpeg};
+use crate::transcode_service::{self, FfmpegRunner, HlsTranscodeService, ProcessFfmpeg};
 use crate::transcode_state::{FileState, TranscodeStateService};
 use crate::viewer_demand::{PlaybackSessions, Viewer, ViewerDemand};
 
@@ -48,6 +48,9 @@ pub const TMP_CLEANUP_JOB: &str = "tmp-transcode-cleanup";
 /// How long the passes that are running get to end when the node stops, before they are
 /// interrupted.
 pub const SHUT_DOWN_WAIT: Duration = Duration::from_secs(5);
+
+/// Makes of the FFmpeg of this node the one its passes are run with.
+pub type RunnerWrap = dyn Fn(Arc<dyn FfmpegRunner>) -> Arc<dyn FfmpegRunner>;
 
 /// Everything the transcoder of a node consists of. Used behind an [`Arc`]; every part is shared.
 pub struct TranscoderDeps {
@@ -95,6 +98,8 @@ impl TranscoderDeps {
     /// - `tokens`: the tokens nodes authenticate to each other with
     /// - `ffmpeg`: the FFmpeg installation, whose version the caller has checked
     ///   ([`Ffmpeg::check_version`])
+    /// - `elsewhere`: puts something in front of the FFmpeg of this node, such as the computers
+    ///   that joined the cluster to run FFmpeg for it
     ///
     /// Creates the nice wrappers of background passes below the tmp dir and removes the work
     /// directories passes of an earlier run left there.
@@ -108,6 +113,7 @@ impl TranscoderDeps {
         stores: Arc<ObjectStoreRegistry>,
         tokens: Arc<NodeTokenManager>,
         ffmpeg: Arc<Ffmpeg>,
+        elsewhere: Option<&RunnerWrap>,
     ) -> anyhow::Result<Arc<Self>> {
         let settings = TranscoderSettings::from_config(config)?;
         let queue_names = TranscoderQueueNames::new(DirectoryQueueNames::from_config(config)?);
@@ -124,7 +130,12 @@ impl TranscoderDeps {
 
         let probes = FfprobeService::new(&ffmpeg, &settings);
         let runner = ProcessFfmpeg::new(ffmpeg.clone(), BackgroundFfmpeg::from_config(config)?);
-        let transcode = HlsTranscodeService::new(Arc::new(runner), Arc::new(probes), settings.clone());
+        let runner: Arc<dyn FfmpegRunner> = Arc::new(runner);
+        let runner = match elsewhere {
+            Some(wrap) => wrap(runner),
+            None => runner,
+        };
+        let transcode = HlsTranscodeService::new(runner, Arc::new(probes), settings.clone());
         transcode.set_keyframe_grid_store(Arc::new(KeyframeGridStore::new(pool.clone())));
         let viewer_demand = Arc::new(ViewerDemand::new(Arc::new(ClusterSessions(status.clone())), settings.demand));
         transcode.set_viewer_demand(viewer_demand.clone());
@@ -305,6 +316,7 @@ mod tests {
                 Arc::new(ObjectStoreRegistry::of([]).unwrap()),
                 Arc::new(NodeTokenManager::fixed(db.pool.clone(), "down", "up")),
                 Arc::new(test_media::ffmpeg()),
+                None,
             )
             .unwrap();
             Some(Self { db, temp_dir, node_name, directory_name, directory, deps })

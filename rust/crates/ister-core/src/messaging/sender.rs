@@ -70,6 +70,12 @@ impl MessageSender {
         properties: BasicProperties,
         mandatory: bool,
     ) -> anyhow::Result<()> {
+        if let Some(local) = self.broker.as_local() {
+            if !local.publish(exchange, routing_key, body, properties) && mandatory {
+                unroutable(routing_key, "no such queue in this process");
+            }
+            return Ok(());
+        }
         // One more try on a fresh channel: the first failure is usually a connection that
         // went away while nothing was being sent.
         let mut last = None;
@@ -103,13 +109,7 @@ impl MessageSender {
         // A message for a queue that no node declared is returned instead of silently dropped,
         // which turns a routing bug into a loud log line.
         if let Some(returned) = confirmation.take_message() {
-            tracing::error!(
-                "Message returned as unroutable: no queue {routing_key} exists (replyCode={}, replyText={}). \
-                 The event is lost; check the queue naming/declaration config for this directory or node.",
-                returned.reply_code,
-                returned.reply_text
-            );
-            crate::metrics::increment(crate::metrics::EVENTS_UNROUTABLE, &[("queue", routing_key)]);
+            unroutable(routing_key, &format!("replyCode={}, replyText={}", returned.reply_code, returned.reply_text));
         }
         Ok(())
     }
@@ -126,6 +126,14 @@ impl MessageSender {
         *guard = Some(channel.clone());
         Ok(channel)
     }
+}
+
+fn unroutable(routing_key: &str, reply: &str) {
+    tracing::error!(
+        "Message returned as unroutable: no queue {routing_key} exists ({reply}). \
+         The event is lost; check the queue naming/declaration config for this directory or node."
+    );
+    crate::metrics::increment(crate::metrics::EVENTS_UNROUTABLE, &[("queue", routing_key)]);
 }
 
 /// The properties the Java server's converter gives a message.

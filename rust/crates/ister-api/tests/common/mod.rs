@@ -56,6 +56,7 @@ pub async fn api_built(configure: impl FnOnce(&mut Config), change: impl FnOnce(
             cluster_name: "Test cluster".into(),
             url: "http://localhost:8080".into(),
             open_id_url: "http://issuer.test/.well-known/openid-configuration".into(),
+            as_the_caller_reached_it: false,
         },
         status: Arc::new(ClusterStatus::default()),
         sharing: Arc::new(PlaybackSharing::new()),

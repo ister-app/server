@@ -25,6 +25,7 @@ use ister_web::middleware::AuthState;
 use ister_web::server::{self, ServerSettings};
 use ister_wire::EventType;
 use ister_wire::messages::NodeFacts;
+use ister_standalone::Standalone;
 use sqlx::PgPool;
 
 use crate::management::{self, Health};
@@ -43,8 +44,49 @@ pub struct Foundation {
 }
 
 /// Runs until the process is asked to stop.
-pub async fn run(config: Config) -> anyhow::Result<()> {
-    let config = Arc::new(config);
+pub async fn run(base: Config) -> anyhow::Result<()> {
+    // A computer that joined a cluster is no node: it only runs FFmpeg for one.
+    if ister_agent::is_agent(&base)? {
+        let with_stdin = base.bool_or(ister_agent::worker::STOP_WITH_STDIN, false)?;
+        return ister_agent::worker::run(&base, shutdown_signal(with_stdin)).await;
+    }
+    // A server that runs alone brings its own database, which outlives a change of settings.
+    let standalone = match ister_standalone::is_enabled(&base)? {
+        true => Some(Standalone::start(&base).await?),
+        false => None,
+    };
+    let result = async {
+        loop {
+            let mut config = base.clone();
+            if let Some(standalone) = &standalone {
+                standalone.configure(&mut config)?;
+            }
+            if ister_idp::is_enabled(&config)? {
+                ister_idp::point_at_self(&mut config)?;
+            }
+            let stop_with_stdin = standalone.is_some() && config.bool_or(ister_standalone::STOP_WITH_STDIN, false)?;
+            match serve(Arc::new(config), standalone.as_ref(), stop_with_stdin).await? {
+                Ended::Stop => return Ok(()),
+                Ended::Restart => tracing::info!("Starting anew"),
+            }
+        }
+    }
+    .await;
+    if let Some(standalone) = standalone {
+        standalone.stop().await;
+    }
+    result
+}
+
+/// Why the server stopped serving.
+enum Ended {
+    /// It was asked to stop.
+    Stop,
+    /// Its settings changed, and it is to start again with them.
+    Restart,
+}
+
+async fn serve(config: Arc<Config>, standalone: Option<&Standalone>, stop_with_stdin: bool) -> anyhow::Result<Ended> {
     let node_name = config.string("app.ister.server.name")?;
     tracing::info!("Starting Ister server, node {node_name}");
 
@@ -52,7 +94,24 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     ffmpeg.check_version(&config)?;
 
     let pool = DatabaseSettings::from_config(&config)?.pool();
-    let broker = Broker::new(&BrokerSettings::from_config(&config)?);
+    let broker = match standalone {
+        Some(standalone) => {
+            let applied = ister_standalone::migrate::migrate(&pool).await?;
+            if applied > 0 {
+                tracing::info!("Applied {applied} migration(s)");
+            }
+            let broker = Broker::local();
+            if let Some(local) = broker.as_local() {
+                match local.restore(&standalone.queue_file()) {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!("{count} message(s) were waiting when the server last stopped"),
+                    Err(error) => tracing::warn!("The messages that waited at the last stop cannot be read: {error}"),
+                }
+            }
+            broker
+        }
+        None => Broker::new(&BrokerSettings::from_config(&config)?),
+    };
     let sender = MessageSender::new(broker.clone());
     let stores = Arc::new(ObjectStoreRegistry::new(&S3Properties::from_config(&config)?)?);
     let foundation = Foundation { config: config.clone(), pool, broker, sender, node_name, ffmpeg, stores };
@@ -95,6 +154,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     )?;
     ister_worker::schedule(&worker, &mut scheduler).map_err(anyhow::Error::msg)?;
     ister_worker::at_startup(&worker).await?;
+    let computers = ister_agent::Hub::new();
     let transcoder = ister_transcoder::TranscoderDeps::from_config(
         &config,
         foundation.pool.clone(),
@@ -104,6 +164,12 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         foundation.stores.clone(),
         tokens.clone(),
         foundation.ffmpeg.clone(),
+        // FFmpeg runs on a computer that joined the cluster when one is free, and here
+        // otherwise.
+        Some(&{
+            let computers = computers.clone();
+            move |here| Arc::new(ister_agent::RemoteFirst::new(here, computers.clone())) as _
+        }),
     )?;
     ister_transcoder::schedule(&transcoder, &mut scheduler).map_err(anyhow::Error::msg)?;
     let disk = ister_disk::DiskDeps::from_config(
@@ -147,7 +213,20 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let jobs = scheduler.start();
 
     let settings = ServerSettings::from_config(&config)?;
-    let api = api(&foundation, status, &settings, transcoder.clone(), disk.clone())?;
+    let restart = Arc::new(tokio::sync::Notify::new());
+    // The paths only a server that runs alone has, behind the same door as the others.
+    let own = standalone.map(|standalone| {
+        ister_standalone::settings::routes(ister_standalone::settings::SettingsState {
+            file: standalone.settings_file(),
+            restart: restart.clone(),
+        })
+    });
+    let joined = ister_agent::routes(Arc::new(ister_agent::Agents { pool: foundation.pool.clone(), hub: computers }));
+    let own = Some(match own {
+        Some(own) => own.merge(joined),
+        None => joined,
+    });
+    let api = api(&foundation, status, &settings, transcoder.clone(), disk.clone(), own)?;
     let health = Health { pool: foundation.pool.clone(), broker: foundation.broker.clone() };
     let (stop, _) = tokio::sync::broadcast::channel::<()>(1);
     let stopped = |stop: &tokio::sync::broadcast::Sender<()>| {
@@ -156,15 +235,32 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
             let _ = stop.recv().await;
         }
     };
-    let serving = tokio::spawn(server::serve(api, settings.port, stopped(&stop)));
-    let managing = tokio::spawn(server::serve(management::routes(health), settings.management_port, stopped(&stop)));
+    let mut serving = tokio::spawn(server::serve(api, settings.address, settings.port, stopped(&stop)));
+    let mut managing = tokio::spawn(server::serve(
+        management::routes(health),
+        settings.management_address,
+        settings.management_port,
+        stopped(&stop),
+    ));
 
-    shutdown_signal().await;
+    // A port that is taken ends the server at once, instead of leaving it running unreachable.
+    let mut failure = None;
+    let mut ended = Ended::Stop;
+    tokio::select! {
+        () = shutdown_signal(stop_with_stdin) => {}
+        () = restart.notified() => ended = Ended::Restart,
+        ended = &mut serving => failure = Some(ended_early("API", ended)),
+        ended = &mut managing => failure = Some(ended_early("management", ended)),
+    }
     tracing::info!("Stopping: letting the requests under way finish");
     let _ = stop.send(());
     let _ = tokio::time::timeout(Duration::from_secs(30), async {
-        let _ = serving.await;
-        let _ = managing.await;
+        if !serving.is_finished() {
+            let _ = (&mut serving).await;
+        }
+        if !managing.is_finished() {
+            let _ = (&mut managing).await;
+        }
     })
     .await;
     for job in jobs {
@@ -172,8 +268,25 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     }
     ister_transcoder::shut_down(&transcoder).await;
     tasks.shutdown().await;
+    // After the consumers: what they were working on is back in its queue by now.
+    if let (Some(standalone), Some(local)) = (standalone, foundation.broker.as_local())
+        && let Err(error) = local.save(&standalone.queue_file())
+    {
+        tracing::warn!("The messages that are waiting could not be kept for the next start: {error}");
+    }
     foundation.pool.close().await;
-    Ok(())
+    match failure {
+        Some(failure) => Err(failure),
+        None => Ok(ended),
+    }
+}
+
+fn ended_early(what: &str, ended: Result<std::io::Result<()>, tokio::task::JoinError>) -> anyhow::Error {
+    match ended {
+        Ok(Ok(())) => anyhow::anyhow!("the {what} server stopped by itself"),
+        Ok(Err(error)) => anyhow::Error::from(error).context(format!("the {what} server cannot listen")),
+        Err(error) => anyhow::Error::from(error).context(format!("the {what} server failed")),
+    }
 }
 
 /// A scheduled job that failed is put where an administrator sees it.
@@ -206,9 +319,10 @@ fn disabled_events(config: &Config) -> anyhow::Result<Vec<EventType>> {
 /// What this node tells the cluster about itself with every heartbeat.
 fn facts(foundation: &Foundation, looked: crate::node_facts::Looked) -> impl Fn() -> Option<NodeFacts> + Send + 'static {
     let started_at = chrono::Utc::now();
-    let hostname = std::env::var("HOSTNAME").ok().or_else(|| {
-        std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|name| name.trim().to_string())
-    });
+    let hostname = std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|name| name.trim().to_string()))
+        .or_else(crate::node_facts::host_name_without_proc);
     let version = foundation.config.string_or("git.build.version", "?.?.?-development").ok();
     let ffmpeg = foundation.ffmpeg.clone();
     let pool = foundation.pool.clone();
@@ -242,9 +356,18 @@ fn api(
     settings: &ServerSettings,
     transcoder: Arc<ister_transcoder::TranscoderDeps>,
     disk: ister_disk::DiskDeps,
+    more: Option<axum::Router>,
 ) -> anyhow::Result<axum::Router> {
     let config = &foundation.config;
-    let jwt = Arc::new(JwtVerifier::from_config(config)?);
+    // A server that signs people in itself checks their tokens with the key it signed them with.
+    let idp = match ister_idp::is_enabled(config)? {
+        true => Some(Arc::new(ister_idp::Idp::from_config(config, foundation.pool.clone(), &settings.context_path)?)),
+        false => None,
+    };
+    let jwt = Arc::new(match &idp {
+        Some(idp) => idp.verifier(config.non_empty("app.ister.server.oidc.audience")?),
+        None => JwtVerifier::from_config(config)?,
+    });
     let meta = ServerMeta::from_config(config)?;
     let typesense = TypesenseProperties::from_config(config)?;
     let search =
@@ -289,25 +412,56 @@ fn api(
     let graphql = transport::routes(GraphqlState { schema: engine.schema, jwt: jwt.clone(), origins: Arc::new(origins) });
     let routes = graphql.merge(ister_api::rest::routes().with_state(app)).merge(ister_transcoder::routes(transcoder))
         .merge(ister_files::routes(files));
+    let routes = match idp {
+        Some(idp) => routes.merge(ister_idp::routes(idp)),
+        None => routes,
+    };
+    let routes = match more {
+        Some(more) => routes.merge(more),
+        None => routes,
+    };
     let media_access = LibraryMediaAccess { pool: foundation.pool.clone(), library_access };
     let auth = AuthState { jwt, pool: foundation.pool.clone(), media_access: Some(Arc::new(media_access)) };
     Ok(server::assemble(routes, auth, settings))
 }
 
-async fn shutdown_signal() {
-    let interrupt = tokio::signal::ctrl_c();
-    let mut terminate = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-        Ok(terminate) => terminate,
-        Err(error) => {
-            tracing::warn!("Cannot listen for SIGTERM: {error}");
-            let _ = interrupt.await;
-            return;
+/// Resolves when the process is asked to stop: Ctrl-C, SIGTERM, or, when `with_stdin`, the
+/// end of standard input.
+async fn shutdown_signal(with_stdin: bool) {
+    let stdin = async {
+        if !with_stdin {
+            return std::future::pending().await;
         }
+        use tokio::io::AsyncReadExt;
+        let mut input = tokio::io::stdin();
+        let mut buffer = [0u8; 256];
+        // What is written to it is of no interest; that it ended is.
+        while matches!(input.read(&mut buffer).await, Ok(read) if read > 0) {}
+        tracing::info!("Standard input ended: what started this server is gone");
     };
     tokio::select! {
-        _ = interrupt => {}
-        _ = terminate.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+        () = terminate() => {}
+        () = stdin => {}
     }
+}
+
+#[cfg(unix)]
+async fn terminate() {
+    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        Ok(mut terminate) => {
+            terminate.recv().await;
+        }
+        Err(error) => {
+            tracing::warn!("Cannot listen for SIGTERM: {error}");
+            std::future::pending().await
+        }
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminate() {
+    std::future::pending().await
 }
 
 #[cfg(test)]

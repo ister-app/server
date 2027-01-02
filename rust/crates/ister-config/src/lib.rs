@@ -66,6 +66,21 @@ pub struct Effective {
     pub source: String,
 }
 
+/// Where the server keeps its temporary files when nothing says where, with the separator at
+/// the end as the shipped default has it: other keys append to it.
+#[cfg(not(windows))]
+pub fn default_tmp_dir() -> String {
+    "/tmp/ister/".to_string()
+}
+
+/// Where the server keeps its temporary files when nothing says where, with the separator at
+/// the end as the shipped default has it: other keys append to it. There is no `/tmp` here;
+/// the system's own folder for temporary files, which is the user's, is the nearest thing.
+#[cfg(windows)]
+pub fn default_tmp_dir() -> String {
+    std::env::temp_dir().join("ister").join("").display().to_string()
+}
+
 /// The source name of the process environment.
 pub const ENVIRONMENT: &str = "systemEnvironment";
 
@@ -108,6 +123,15 @@ impl Config {
         for (name, yaml) in EMBEDDED_NAMES.iter().zip(EMBEDDED) {
             self.reading = format!("default ({name})");
             self.add_yaml(yaml).map_err(|e| ConfigError::File("embedded".into(), e))?;
+        }
+        // The shipped files name a folder that is only a place for temporary files where
+        // paths begin with a slash. It stays a default: `TMP_DIR` and whoever asks
+        // `is_default` see it as one.
+        #[cfg(windows)]
+        {
+            let key = relaxed("app.ister.server.tmp-dir");
+            self.sources.insert(key.clone(), "default (this system)".to_string());
+            self.properties.insert(key, format!("${{TMP_DIR:{}}}", default_tmp_dir()));
         }
         self.reading.clear();
         Ok(())
@@ -178,6 +202,21 @@ impl Config {
         self.properties.insert(relaxed(key), value.into());
         self.written.entry(relaxed(key)).or_insert_with(|| key.to_string());
         self.sources.insert(relaxed(key), "override".to_string());
+    }
+
+    /// Whether the key has the value the server ships with: no configuration file, environment
+    /// variable or override set it, neither directly nor through the placeholders in it.
+    pub fn is_default(&self, key: &str) -> bool {
+        let shipped = self.sources.get(&relaxed(key)).is_none_or(|source| source.starts_with("default ("));
+        shipped && self.properties.get(&relaxed(key)).is_none_or(|raw| !self.names_the_environment(raw))
+    }
+
+    /// Whether a placeholder in `raw` names an environment variable that is set.
+    fn names_the_environment(&self, raw: &str) -> bool {
+        raw.split("${").skip(1).any(|rest| {
+            let name = rest.split([':', '}']).next().unwrap_or_default();
+            self.env.contains_key(name)
+        })
     }
 
     fn flatten(&mut self, prefix: &str, value: &serde_yaml_ng::Value) {
@@ -482,6 +521,20 @@ mod tests {
 
     fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn a_default_is_one_that_nothing_set() {
+        let shipped = Config::with_defaults(env(&[])).unwrap();
+        assert!(shipped.is_default("app.ister.server.cache-dir"));
+        assert!(shipped.is_default("app.ister.no.such.key"));
+        // Through the placeholder of the shipped value, and directly.
+        assert!(!Config::with_defaults(env(&[("CACHE_DIR", "/c/")])).unwrap().is_default("app.ister.server.cache-dir"));
+        let direct = Config::with_defaults(env(&[("APP_ISTER_SERVER_CACHEDIR", "/c/")])).unwrap();
+        assert!(!direct.is_default("app.ister.server.cache-dir"));
+        let mut overridden = shipped.clone();
+        overridden.set("app.ister.server.cache-dir", "/c/");
+        assert!(!overridden.is_default("app.ister.server.cache-dir"));
     }
 
     #[test]

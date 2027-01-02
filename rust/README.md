@@ -10,6 +10,14 @@ eval "$(rust/dev/test-services.sh)"   # PostgreSQL with the migrated schema + Ra
 cd rust && cargo test                 # without the line above the integration tests are skipped
 ```
 
+The server alone on one computer (`doc/admin/en/14-standalone.md`) is started for real by a
+script, which `.github/workflows/standalone.yml` runs on Linux, Windows and macOS:
+
+```bash
+cd rust && cargo build -p ister-server
+dev/standalone-smoke.py target/debug/ister-server "$(dev/fetch-postgres.py target/postgres)"
+```
+
 ## Crates
 
 | Crate | What | Java counterpart |
@@ -19,6 +27,9 @@ cd rust && cargo test                 # without the line above the integration t
 | `ister-core` | handler contract, retry and dead-lettering, RabbitMQ runtime, scheduler, live status, FFmpeg | `core` |
 | `ister-db` | one struct per table, a database per test | `database/.../entity` |
 | `ister-storage` | directories on disk and in S3, cache and tmp stores | `core/.../storage` |
+| `ister-standalone` | a server alone on one computer: its own PostgreSQL, the migrations, settings chosen in an app | — |
+| `ister-idp` | the server's own sign-in: an OIDC issuer with accounts in the database | — |
+| `ister-agent` | computers that joined the cluster to transcode: FFmpeg runs handed to a desktop, and the desktop's side of it | — |
 | `ister-node` | tokens between nodes, the other node as a source of files | `core/.../node` |
 | `ister-domain` | what several parts share: scanner helpers, events, library access, continue watching, maintenance | `database` services, `core` services |
 | `ister-query` | the larger read queries: filters, photo lists and photo access | `api` query services |
@@ -52,7 +63,8 @@ CONTRACT_MIGRATIONS_IMAGE=localhost/ister-contract-migrations contract/run.py
   configuration keys and environment variables, file names in the cache and tmp directories,
   playlist and segment names, HTTP paths between nodes. The Java server reads what a Rust node
   writes and the other way round.
-- **The schema belongs to Flyway.** No migrations here. `ister-db::rows` is generated from the
+- **The schema belongs to Flyway.** No migrations of our own here: a server that runs alone
+  (`ister-standalone`) applies the very same files, into Flyway's history table. `ister-db::rows` is generated from the
   migrated schema (`rust/dev/gen-rows.sh`); queries live with the code that needs them, written
   with `sqlx::query`/`query_as` (not the compile-time macros: there is no database at build
   time), and every query is run by at least one test against the real schema (`TestDb`).

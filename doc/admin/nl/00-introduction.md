@@ -73,3 +73,4 @@ een fractie van een seconde en bevat geen JVM. Normaal gesproken pull je gewoon
 11. [Media uploaden](11-uploading-media.md) — admin-upload vanuit de player: preview, hervatbare overdracht, eisen aan proxy en mount
 12. [Foto's](12-photos.md) — fotolibraries: eigendom per gebruiker, de telefoon-backup, gedeelde albums, de prullenbak, de optionele kaart en plaatsnamen
 13. [Diagnose](13-diagnostics.md) — admin-hulpmiddelen voor triage: dead-lettered events, waarom een bestand ontbreekt of niet speelt, node-gezondheid en effectieve configuratie, consistentierapporten
+14. [Standalone](14-standalone.md) — de server alleen op één computer, met eigen database, wachtrijen en aanmelding: wat de Girens-desktopapp start

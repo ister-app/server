@@ -7,7 +7,7 @@
 //! off once and re-queues the ones it was not asked about.
 
 use lapin::BasicProperties;
-use lapin::options::{BasicGetOptions, BasicNackOptions, QueueDeclareOptions};
+use lapin::options::{BasicGetOptions, BasicNackOptions};
 use lapin::types::{AMQPValue, FieldTable, ShortString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -84,18 +84,17 @@ impl DeadLetters {
 
     /// How many messages are waiting.
     pub async fn count(&self) -> anyhow::Result<u32> {
-        let channel = self.broker.channel().await?;
-        let options = QueueDeclareOptions { passive: true, durable: true, ..QueueDeclareOptions::default() };
-        let info = channel.queue_declare(self.name(), options, FieldTable::default()).await?;
-        let count = info.message_count();
-        let _ = channel.close(200, ShortString::truncated("OK")).await;
-        Ok(count)
+        Ok(self.broker.queue_info(&self.queue).await?.map_or(0, |(waiting, _)| waiting))
     }
 
     /// The first `limit` dead letters, oldest first. Nothing is consumed: the messages are
     /// fetched unacknowledged and rejected with requeue, which puts them back where they were.
     pub async fn list(&self, limit: i32) -> anyhow::Result<Vec<DeadLetter>> {
         let max = usize::try_from(limit).unwrap_or(0).clamp(1, MAX_LIST);
+        if let Some(local) = self.broker.as_local() {
+            let waiting = local.peek(&self.queue, max);
+            return Ok(waiting.iter().map(|message| describe(&message.properties, &message.body)).collect());
+        }
         let channel = self.broker.channel().await?;
         let mut found = Vec::new();
         let mut last_tag = None;
@@ -144,27 +143,41 @@ impl DeadLetters {
     async fn for_each(&self, filter: &DeadLetterFilter, action: Action) -> anyhow::Result<(u32, u32)> {
         // Bounds the loop: a message that fails again lands back here.
         let waiting = self.count().await?;
-        let channel = self.broker.channel().await?;
+        let channel = match self.broker.as_local() {
+            Some(_) => None,
+            None => Some(self.broker.channel().await?),
+        };
         let mut done = 0;
         for _ in 0..waiting {
-            let Some(message) = channel.basic_get(self.name(), BasicGetOptions { no_ack: true }).await? else {
-                break;
+            let (data, properties) = match (&channel, self.broker.as_local()) {
+                (Some(channel), _) => {
+                    let Some(message) = channel.basic_get(self.name(), BasicGetOptions { no_ack: true }).await? else {
+                        break;
+                    };
+                    (message.delivery.data, message.delivery.properties)
+                }
+                (None, Some(local)) => {
+                    let Some(message) = local.take(&self.queue) else { break };
+                    (message.body, message.properties)
+                }
+                (None, None) => break,
             };
-            let delivery = message.delivery;
-            if !filter.matches(&describe(&delivery.properties, &delivery.data)) {
-                self.sender.publish_raw("", &self.queue, &delivery.data, delivery.properties).await?;
+            if !filter.matches(&describe(&properties, &data)) {
+                self.sender.publish_raw("", &self.queue, &data, properties).await?;
                 continue;
             }
             match action {
                 Action::Discard => done += 1,
                 Action::Replay => {
-                    if self.replay_one(&delivery.data, delivery.properties).await? {
+                    if self.replay_one(&data, properties).await? {
                         done += 1;
                     }
                 }
             }
         }
-        let _ = channel.close(200, ShortString::truncated("OK")).await;
+        if let Some(channel) = channel {
+            let _ = channel.close(200, ShortString::truncated("OK")).await;
+        }
         Ok((done, waiting))
     }
 

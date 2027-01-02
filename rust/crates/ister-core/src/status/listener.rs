@@ -119,6 +119,19 @@ pub async fn run_listener(broker: Broker, status: Arc<ClusterStatus>) {
 }
 
 async fn listen_once(broker: &Broker, status: &ClusterStatus) -> lapin::Result<()> {
+    if let Some(local) = broker.as_local() {
+        let mut messages = local.status();
+        loop {
+            match messages.recv().await {
+                Ok(message) => take_in(status, text_header(&message.properties, TYPE_ID_HEADER), &message.body),
+                // Status is only of use while it is fresh: what was missed is not asked for again.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::debug!("The status listener fell {missed} message(s) behind");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
+            }
+        }
+    }
     let channel = broker.channel().await?;
     channel
         .exchange_declare(
@@ -155,17 +168,24 @@ async fn listen_once(broker: &Broker, status: &ClusterStatus) -> lapin::Result<(
         .await?;
     while let Some(delivery) = consumer.next().await {
         let delivery = delivery?;
-        let type_id = delivery.properties.headers().as_ref().and_then(|headers| match headers.inner().get(TYPE_ID_HEADER) {
-            Some(AMQPValue::LongString(value)) => Some(String::from_utf8_lossy(value.as_bytes()).into_owned()),
-            _ => None,
-        });
-        match status.accept(type_id.as_deref().unwrap_or(""), &delivery.data) {
-            Ok(true) => {}
-            Ok(false) => tracing::debug!("Ignoring a status message of unknown type {type_id:?}"),
-            Err(error) => tracing::warn!("A status message of type {type_id:?} cannot be read: {error}"),
-        }
+        take_in(status, text_header(&delivery.properties, TYPE_ID_HEADER), &delivery.data);
     }
     Ok(())
+}
+
+fn text_header(properties: &lapin::BasicProperties, name: &str) -> Option<String> {
+    match properties.headers().as_ref()?.inner().get(name)? {
+        AMQPValue::LongString(value) => Some(String::from_utf8_lossy(value.as_bytes()).into_owned()),
+        _ => None,
+    }
+}
+
+fn take_in(status: &ClusterStatus, type_id: Option<String>, body: &[u8]) {
+    match status.accept(type_id.as_deref().unwrap_or(""), body) {
+        Ok(true) => {}
+        Ok(false) => tracing::debug!("Ignoring a status message of unknown type {type_id:?}"),
+        Err(error) => tracing::warn!("A status message of type {type_id:?} cannot be read: {error}"),
+    }
 }
 
 #[cfg(test)]

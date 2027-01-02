@@ -22,6 +22,11 @@ pub struct ServerMeta {
     pub url: String,
     /// The discovery document of the OIDC provider, where a player starts its login.
     pub open_id_url: String,
+    /// Whether both addresses are given as the caller reached the server
+    /// (`app.ister.idp.enabled`): a server that signs people in itself is reached by the
+    /// computer it runs on at another address than by a television in the house, and each is
+    /// told the one that works for it.
+    pub as_the_caller_reached_it: bool,
 }
 
 impl ServerMeta {
@@ -30,7 +35,77 @@ impl ServerMeta {
             cluster_name: config.string("app.ister.cluster.name")?,
             url: config.string("app.ister.server.url")?,
             open_id_url: config.string("springdoc.oAuthFlow.openIdConnectUrl")?,
+            as_the_caller_reached_it: config.bool_or("app.ister.idp.enabled", false)?,
         })
+    }
+
+    /// The url of this server and of its discovery document for a caller that reached it at
+    /// `origin` (`http://192.168.1.5:8080`).
+    pub fn addresses(&self, origin: Option<&str>) -> (String, String) {
+        match origin {
+            Some(origin) if self.as_the_caller_reached_it => {
+                (at_origin(&self.url, origin), at_origin(&self.open_id_url, origin))
+            }
+            _ => (self.url.clone(), self.open_id_url.clone()),
+        }
+    }
+}
+
+/// `origin` of the caller's request: its scheme and host, behind a proxy the ones the proxy
+/// was reached at. `None` without a `Host`.
+pub fn origin_of(headers: &axum::http::HeaderMap) -> Option<String> {
+    let first = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let scheme = first("x-forwarded-proto").filter(|scheme| scheme == "https" || scheme == "http");
+    let host = first("x-forwarded-host").or_else(|| first("host"))?;
+    Some(format!("{}://{host}", scheme.as_deref().unwrap_or("http")))
+}
+
+/// The same path at another scheme and host.
+fn at_origin(url: &str, origin: &str) -> String {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = after_scheme.find('/').map_or("", |at| &after_scheme[at..]);
+    format!("{origin}{path}")
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+
+    #[test]
+    fn a_server_that_signs_in_itself_names_the_address_it_was_reached_at() {
+        let mut meta = ServerMeta {
+            cluster_name: "Home".into(),
+            url: "http://127.0.0.1:8080".into(),
+            open_id_url: "http://127.0.0.1:8080/idp/.well-known/openid-configuration".into(),
+            as_the_caller_reached_it: true,
+        };
+        assert_eq!(
+            meta.addresses(Some("http://192.168.1.5:8080")),
+            (
+                "http://192.168.1.5:8080".to_string(),
+                "http://192.168.1.5:8080/idp/.well-known/openid-configuration".to_string()
+            )
+        );
+        assert_eq!(meta.addresses(None).0, "http://127.0.0.1:8080");
+        meta.as_the_caller_reached_it = false;
+        assert_eq!(meta.addresses(Some("http://192.168.1.5:8080")).0, "http://127.0.0.1:8080");
+    }
+
+    #[test]
+    fn the_origin_of_a_request() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert_eq!(origin_of(&headers), None);
+        headers.insert("host", "192.168.1.5:8080".parse().unwrap());
+        assert_eq!(origin_of(&headers).as_deref(), Some("http://192.168.1.5:8080"));
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert_eq!(origin_of(&headers).as_deref(), Some("https://192.168.1.5:8080"));
     }
 }
 

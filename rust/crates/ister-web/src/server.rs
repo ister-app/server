@@ -1,6 +1,6 @@
 //! The HTTP server the routes of the other crates are mounted on.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use axum::Router;
@@ -15,6 +15,10 @@ use crate::middleware::{AuthState, authenticate};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerSettings {
+    /// The address to listen on (`server.address`); every address of this machine when not set.
+    pub address: Option<IpAddr>,
+    /// The same for the health and metrics endpoints (`management.server.address`).
+    pub management_address: Option<IpAddr>,
     pub port: u16,
     /// `""` or `/something`, never with a slash at the end.
     pub context_path: String,
@@ -26,10 +30,26 @@ pub struct ServerSettings {
 impl ServerSettings {
     pub fn from_config(config: &Config) -> Result<Self, ConfigError> {
         Ok(Self {
+            address: address(config, "server.address")?,
+            management_address: match address(config, "management.server.address")? {
+                Some(address) => Some(address),
+                None => address(config, "server.address")?,
+            },
             port: config.parse_or("server.port", "port", 8080)?,
             context_path: normalize_context_path(&config.string_or("server.servlet.context-path", "")?),
             management_port: config.parse_or("management.server.port", "port", 8081)?,
         })
+    }
+}
+
+fn address(config: &Config, key: &str) -> Result<Option<IpAddr>, ConfigError> {
+    match config.non_empty(key)? {
+        None => Ok(None),
+        Some(text) => text.trim().parse().map(Some).map_err(|_| ConfigError::Invalid {
+            key: key.to_string(),
+            value: text,
+            expected: "IP address",
+        }),
     }
 }
 
@@ -78,16 +98,23 @@ fn is_json(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bo
 /// Serves until `shutdown` resolves, then lets the requests under way finish.
 pub async fn serve(
     app: Router,
+    address: Option<IpAddr>,
     port: u16,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    // Both address families through one socket: a cluster that speaks IPv6 only reaches the
-    // server as well as one that speaks IPv4. A machine without IPv6 gets the IPv4 socket.
-    let listener = match TcpListener::bind(SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port))).await {
-        Ok(listener) => listener,
-        Err(_) => TcpListener::bind(SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port))).await?,
+    let listener = match address {
+        Some(address) => TcpListener::bind(SocketAddr::from((address, port))).await?,
+        // Both address families through one socket: a cluster that speaks IPv6 only reaches
+        // the server as well as one that speaks IPv4. A machine without IPv6 gets the IPv4 socket.
+        None => match TcpListener::bind(SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port))).await {
+            Ok(listener) => listener,
+            Err(_) => TcpListener::bind(SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port))).await?,
+        },
     };
-    tracing::info!("Listening on port {port}");
+    match address {
+        Some(address) => tracing::info!("Listening on {address}, port {port}"),
+        None => tracing::info!("Listening on port {port}"),
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown)
         .await
@@ -96,6 +123,20 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_address_to_listen_on() {
+        let with = |env: &[(&str, &str)]| {
+            let env = env.iter().map(|(name, value)| (name.to_string(), value.to_string()));
+            ServerSettings::from_config(&Config::with_defaults(env).unwrap())
+        };
+        let all = with(&[]).unwrap();
+        assert_eq!((all.address, all.management_address), (None, None));
+        let local = with(&[("SERVER_ADDRESS", "127.0.0.1")]).unwrap();
+        assert_eq!(local.address, Some(IpAddr::from([127, 0, 0, 1])));
+        assert_eq!(local.management_address, local.address);
+        assert!(with(&[("SERVER_ADDRESS", "localhost")]).is_err());
+    }
 
     #[test]
     fn context_paths() {

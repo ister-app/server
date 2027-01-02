@@ -1,10 +1,15 @@
-//! The connection to RabbitMQ, opened when first needed and again after it was lost.
+//! The connection to RabbitMQ, opened when first needed and again after it was lost; or the
+//! queues inside this process, for a server that runs alone.
 
 use std::sync::Arc;
 
 use ister_config::{Config, ConfigError};
+use lapin::options::QueueDeclareOptions;
+use lapin::types::{FieldTable, ShortString};
 use lapin::{Connection, ConnectionProperties};
 use tokio::sync::Mutex;
+
+use super::LocalBroker;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BrokerSettings {
@@ -47,11 +52,13 @@ fn percent_encode(text: &str) -> String {
         .collect()
 }
 
-/// One connection, shared by the sender and the consumers.
+/// One connection, shared by the sender and the consumers; or, for a server that runs alone,
+/// the queues inside this process.
 #[derive(Clone)]
 pub struct Broker {
     uri: Arc<str>,
     connection: Arc<Mutex<Option<Arc<Connection>>>>,
+    local: Option<Arc<LocalBroker>>,
 }
 
 impl Broker {
@@ -60,11 +67,53 @@ impl Broker {
     }
 
     pub fn from_uri(uri: &str) -> Self {
-        Self { uri: uri.into(), connection: Arc::new(Mutex::new(None)) }
+        Self { uri: uri.into(), connection: Arc::new(Mutex::new(None)), local: None }
+    }
+
+    /// Queues inside this process instead of RabbitMQ.
+    pub fn local() -> Self {
+        Self { uri: "".into(), connection: Arc::new(Mutex::new(None)), local: Some(Arc::default()) }
+    }
+
+    /// The queues inside this process, when that is what this broker is.
+    pub fn as_local(&self) -> Option<&Arc<LocalBroker>> {
+        self.local.as_ref()
+    }
+
+    /// Whether messages can be sent and received now.
+    pub async fn is_up(&self) -> bool {
+        if self.local.is_some() {
+            return true;
+        }
+        matches!(self.connection().await, Ok(connection) if connection.status().connected())
+    }
+
+    /// How many messages wait in a queue and how many consumers it has; `None` for a queue
+    /// that does not exist. A passive declare: it creates nothing, and RabbitMQ answers a
+    /// missing queue by closing the channel it was asked on, hence a channel per question.
+    pub async fn queue_info(&self, queue: &str) -> lapin::Result<Option<(u32, u32)>> {
+        if let Some(local) = &self.local {
+            return Ok(local.info(queue));
+        }
+        let channel = self.channel().await?;
+        let options = QueueDeclareOptions { passive: true, durable: true, ..QueueDeclareOptions::default() };
+        match channel.queue_declare(ShortString::truncated(queue), options, FieldTable::default()).await {
+            Ok(info) => {
+                // Nothing depends on this channel any more; a close that fails leaves it to
+                // the connection to clean up.
+                let _ = channel.close(200, ShortString::truncated("OK")).await;
+                Ok(Some((info.message_count(), info.consumer_count())))
+            }
+            Err(error) if is_not_found(&error) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The live connection, opening one when there is none or the last one was lost.
     pub async fn connection(&self) -> lapin::Result<Arc<Connection>> {
+        if self.local.is_some() {
+            return Err(std::io::Error::other("this server keeps its queues in the process; there is no RabbitMQ connection").into());
+        }
         let mut guard = self.connection.lock().await;
         if let Some(connection) = guard.as_ref()
             && connection.status().connected()
@@ -80,6 +129,11 @@ impl Broker {
     pub async fn channel(&self) -> lapin::Result<lapin::Channel> {
         self.connection().await?.create_channel().await
     }
+}
+
+/// The reply code of a broker that does not have what was asked for.
+fn is_not_found(error: &lapin::Error) -> bool {
+    matches!(error.kind(), lapin::ErrorKind::ProtocolError(refusal) if refusal.get_id() == 404)
 }
 
 #[cfg(test)]

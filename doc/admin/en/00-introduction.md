@@ -71,3 +71,4 @@ building it yourself is covered in [Installation](02-installation.md).
 11. [Uploading media](11-uploading-media.md) — admin upload from the player: preview, resumable transfer, proxy and mount requirements
 12. [Photos](12-photos.md) — photo libraries: per-user ownership, the phone backup, shared albums, the trash, the optional map and place names
 13. [Diagnostics](13-diagnostics.md) — admin tools for triage: dead-lettered events, why a file is missing or does not play, node health and effective configuration, consistency reports
+14. [Standalone](14-standalone.md) — the server alone on one computer, with its own database, queues and sign-in: what the Girens desktop app starts

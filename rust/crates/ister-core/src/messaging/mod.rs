@@ -9,6 +9,7 @@ mod broker;
 mod consumer;
 mod dead_letters;
 mod handler;
+mod local;
 mod outbox;
 mod sender;
 
@@ -16,6 +17,7 @@ pub use broker::{Broker, BrokerSettings};
 pub use consumer::{Consumers, Listener, dead_letter_headers};
 pub use dead_letters::{DeadLetter, DeadLetterFilter, DeadLetters, MAX_LIST, MAX_TEXT};
 pub use handler::{Handler, RetryPolicy};
+pub use local::{Lease, LocalBroker, Stored, Subscription};
 pub use outbox::{Outbox, Outgoing};
 pub use sender::MessageSender;
 

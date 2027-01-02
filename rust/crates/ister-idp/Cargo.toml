@@ -1,0 +1,32 @@
+[package]
+name = "ister-idp"
+version = "0.0.0"
+description = "The server's own sign-in: an OIDC issuer with accounts in the database, for a server without a provider"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2 = "0.5"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono.workspace = true
+ed25519-dalek = "3"
+getrandom = "0.3"
+ister-config.workspace = true
+ister-web = { path = "../ister-web" }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+tower = "0.5"
+url = "2"

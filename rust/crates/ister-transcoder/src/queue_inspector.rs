@@ -2,13 +2,8 @@
 
 use async_trait::async_trait;
 use ister_core::messaging::Broker;
-use lapin::options::QueueDeclareOptions;
-use lapin::types::{FieldTable, ShortString};
 
 use crate::hls_service::QueueInspector;
-
-/// The reply code of a broker that does not have what was asked for.
-const NOT_FOUND: u16 = 404;
 
 /// The queues of the broker this node is connected to.
 #[derive(Clone)]
@@ -24,30 +19,15 @@ impl BrokerQueues {
 
 #[async_trait]
 impl QueueInspector for BrokerQueues {
-    /// A passive declare: it creates nothing, and the broker answers a missing queue by closing
-    /// the channel it was asked on. Hence a channel per question.
     async fn queue_exists(&self, queue: &str) -> anyhow::Result<bool> {
-        let channel = self.broker.channel().await?;
-        let options = QueueDeclareOptions { passive: true, ..QueueDeclareOptions::default() };
-        match channel.queue_declare(ShortString::truncated(queue), options, FieldTable::default()).await {
-            Ok(_) => {
-                // Nothing depends on this channel any more; a close that fails leaves it to the
-                // connection to clean up.
-                let _ = channel.close(200, ShortString::truncated("OK")).await;
-                Ok(true)
-            }
-            Err(error) if is_not_found(&error) => Ok(false),
-            Err(error) => Err(error.into()),
-        }
+        Ok(self.broker.queue_info(queue).await?.is_some())
     }
-}
-
-fn is_not_found(error: &lapin::Error) -> bool {
-    matches!(error.kind(), lapin::ErrorKind::ProtocolError(refusal) if refusal.get_id() == NOT_FOUND)
 }
 
 #[cfg(test)]
 mod tests {
+    use lapin::options::QueueDeclareOptions;
+    use lapin::types::{FieldTable, ShortString};
     use uuid::Uuid;
 
     use super::*;

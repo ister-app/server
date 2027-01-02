@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use chrono::Utc;
 use ister_wire::messages::{QueueStat, QueueStatsStatusData};
-use lapin::options::QueueDeclareOptions;
-use lapin::types::{FieldTable, ShortString};
 
 use crate::messaging::{Broker, MessageSender};
 
@@ -39,17 +37,8 @@ pub async fn poll_queue_depths(broker: Broker, sender: MessageSender, node_name:
     }
 }
 
-/// `None` for a queue that does not exist (any more). A passive declare of a missing queue
-/// closes its channel, hence a channel per question.
+/// `None` for a queue that does not exist (any more).
 async fn poll(broker: &Broker, queue: &str) -> Option<QueueStat> {
-    let channel = broker.channel().await.ok()?;
-    let options = QueueDeclareOptions { passive: true, durable: true, ..QueueDeclareOptions::default() };
-    let info = channel.queue_declare(ShortString::truncated(queue), options, FieldTable::default()).await.ok()?;
-    let stat = QueueStat {
-        queue: Some(queue.to_string()),
-        depth: info.message_count() as i32,
-        consumers: info.consumer_count() as i32,
-    };
-    let _ = channel.close(200, ShortString::truncated("OK")).await;
-    Some(stat)
+    let (depth, consumers) = broker.queue_info(queue).await.ok()??;
+    Some(QueueStat { queue: Some(queue.to_string()), depth: depth as i32, consumers: consumers as i32 })
 }

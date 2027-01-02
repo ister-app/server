@@ -25,10 +25,7 @@ impl Health {
         if !matches!(database, Ok(Ok(1))) {
             return false;
         }
-        matches!(
-            tokio::time::timeout(std::time::Duration::from_secs(5), self.broker.connection()).await,
-            Ok(Ok(connection)) if connection.status().connected()
-        )
+        matches!(tokio::time::timeout(std::time::Duration::from_secs(5), self.broker.is_up()).await, Ok(true))
     }
 }
 
