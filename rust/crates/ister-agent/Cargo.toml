@@ -1,0 +1,37 @@
+[package]
+name = "ister-agent"
+version = "0.0.0"
+description = "Computers that help a cluster transcode: FFmpeg runs handed to a desktop that joined, over requests the desktop makes"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono.workspace = true
+futures-util.workspace = true
+getrandom = "0.3"
+ister-config.workspace = true
+ister-core.workspace = true
+ister-db.workspace = true
+ister-node = { path = "../ister-node" }
+ister-transcoder = { path = "../ister-transcoder" }
+ister-web = { path = "../ister-web" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ister-db = { workspace = true, features = ["test-util"] }
+tempfile = "3"
+tower = "0.5"
+tokio = { workspace = true, features = ["test-util"] }

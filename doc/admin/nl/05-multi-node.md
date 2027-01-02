@@ -119,6 +119,53 @@ helper-schijven met alleen de `TRANSCODE`-job en vervangt, zoals voorheen, de ei
 van de node voor het transcoderen) en logt een deprecatiewaarschuwing; verplaats het naar
 `app.ister.helper.disks`.
 
+## Een computer die meedoet om te transcoderen
+
+Een helper-node is een volledige node: hij heeft de database nodig, de broker en een adres dat de
+andere nodes bereiken. Een desktop heeft dat niet, en heeft het ook niet nodig. Wie bij het
+cluster is aangemeld kan vanuit de Girens-desktopapp **de eigen computer** toevoegen (Voorkeuren →
+Server → *Deze computer toevoegen voor transcoderen*); vanaf dan draait die computer FFmpeg voor
+het cluster zolang de app open is.
+
+Hoe het werkt:
+
+- De app vraagt de node om een plek in het cluster (`POST /computers`) met de login van de
+  gebruiker en krijgt een token voor de computer. De computer van een beheerder doet meteen mee;
+  die van ieder ander wacht tot een beheerder hem toelaat, onder Serverbeheer in Girens of met
+  `POST /computers/{id}/approve`. Verwijderen (`POST /computers/{id}/delete`) maakt het token
+  waardeloos.
+- De computer vraagt de node daarna om werk (`POST /agent/work`, een verzoek dat de node vasthoudt
+  tot er werk is). Elke verbinding wordt **door de computer** gelegd: hij kan achter een
+  thuisrouter staan, en heeft geen adres, database of broker nodig.
+- De node houdt de hele transcode bij: welke segmenten er moeten komen, waar ze heen gaan, wie er
+  kijkt. Alleen het FFmpeg-proces verhuist. Start een pass FFmpeg terwijl er een computer vrij
+  is, dan geeft de node hem de lijst met argumenten; de computer leest de bron over HTTP van de
+  node (met byte-ranges) en stuurt elk segment terug zodra FFmpeg het af heeft. De pass vindt de
+  segmenten in zijn werkmap alsof FFmpeg ernaast had gedraaid.
+- Is er geen computer vrij, neemt er binnen twee seconden geen de run aan, of faalt de computer
+  vóór zijn eerste segment, dan draait FFmpeg zoals altijd op de node. Een computer die halverwege
+  verdwijnt laat die pass mislukken, precies zoals een gecrashte FFmpeg; het volgende verzoek
+  start een nieuwe.
+
+Wat een computer **niet** aanneemt, en dus op de node blijft:
+
+- runs die de hardware van de node gebruiken (VAAPI, NVENC): de argumenten noemen zijn apparaten;
+- runs die meer lezen dan de bron, zoals ondertitels inbranden;
+- runs die een encoder nodig hebben die de FFmpeg van de computer mist — hij vertelt de node welke
+  hij heeft;
+- alles wat geen transcode-pass is: analyse, intro-detectie, ondertitels uitpakken.
+
+De computer helpt de node waarbij hij is aangemeld. In een cluster van meerdere nodes achter
+verschillende adressen neemt hij de FFmpeg-runs van die ene node aan; in een cluster achter één
+adres die van de node die antwoordt. De node moet vanaf de computer bereikbaar zijn op het adres
+waarop de gebruiker zich aanmeldt, en beide hebben FFmpeg 9 of nieuwer nodig.
+
+Hetzelfde programma is de kant van de computer: `APP_ISTER_MODE=agent` met
+`APP_ISTER_AGENT_SERVER` (het adres van het cluster) en `APP_ISTER_AGENT_TOKEN`.
+`APP_ISTER_AGENT_RUNS` bepaalt hoeveel FFmpeg-runs hij tegelijk aanneemt (standaard 1),
+`APP_ISTER_AGENT_WORKDIR` waar FFmpeg schrijft voordat de segmenten verstuurd worden. Girens zet
+dit allemaal; het staat hier voor wie er een wil draaien op een machine zonder de app.
+
 ## S3-directories: gekoppelde nodes
 
 Een directory in een S3-bucket ([Objectopslag](10-object-storage.md)) breekt de één-eigenaar-regel

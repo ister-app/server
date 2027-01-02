@@ -111,6 +111,51 @@ listening on a queue nobody publishes to.
 disks with the `TRANSCODE` job only and, as before, replaces the node's own directories for
 transcoding) and logs a deprecation warning; move it to `app.ister.helper.disks`.
 
+## A computer that joins to transcode
+
+A helper node is a full node: it needs the database, the broker and an address the other nodes
+reach. A desktop has none of that, and does not need it. Somebody who is signed in to the cluster
+can add **their own computer** from the Girens desktop app (Preferences → Server → *Add this
+computer for transcoding*), and from then on that computer runs FFmpeg for the cluster while the
+app is open.
+
+How it works:
+
+- The app asks the node for a place in the cluster (`POST /computers`) with the login of its user
+  and gets a token for the computer. The computer of an administrator is in at once; that of
+  anybody else waits until an administrator lets it in, under Server management in Girens or with
+  `POST /computers/{id}/approve`. Removing it (`POST /computers/{id}/delete`) makes the token
+  worthless.
+- The computer then asks the node for work (`POST /agent/work`, a request the node holds until
+  there is some). Every connection is made **by the computer**: it can sit behind a home router,
+  and needs no address, database or broker.
+- The node keeps the whole transcode: which segments to make, where they go, who is watching.
+  Only the FFmpeg process moves. When a pass starts FFmpeg and a computer is free, the node hands
+  it the argument list; the computer reads the source from the node over HTTP (with byte ranges),
+  and sends every segment back as soon as FFmpeg has finished it. The pass finds the segments in
+  its work directory as if FFmpeg had run beside it.
+- When no computer is free, when none takes the run within two seconds, or when the computer
+  fails before its first segment, FFmpeg runs on the node as always. A computer that disappears
+  halfway fails that pass, exactly as a crashed FFmpeg would; the next request starts a new one.
+
+What a computer does **not** take, and so stays on the node:
+
+- runs that use the hardware of the node (VAAPI, NVENC): the arguments name its devices;
+- runs that read more than the source, such as burning subtitles in;
+- runs that need an encoder the computer's FFmpeg lacks — it tells the node which it has;
+- everything that is no transcode pass: analysis, intro detection, subtitle extraction.
+
+The computer helps the node it is signed in to. In a cluster of several nodes behind different
+addresses it takes the FFmpeg runs of that one node; in a cluster behind one address it takes
+those of whichever node answers. The node must be reachable from the computer at the address its
+user signs in at, and both need FFmpeg 9 or newer.
+
+The same binary is the computer's side: `APP_ISTER_MODE=agent` with `APP_ISTER_AGENT_SERVER`
+(the address of the cluster) and `APP_ISTER_AGENT_TOKEN`. `APP_ISTER_AGENT_RUNS` sets how many
+FFmpeg runs it takes at once (default 1), `APP_ISTER_AGENT_WORKDIR` where FFmpeg writes before
+the segments are sent. Girens sets all of this; it is listed here for whoever wants to run one on
+a machine without the app.
+
 ## S3 directories: attached nodes
 
 A directory in an S3 bucket ([Object storage](10-object-storage.md)) breaks the one-owner rule on

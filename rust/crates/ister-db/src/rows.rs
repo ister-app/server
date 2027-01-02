@@ -315,6 +315,27 @@ impl Image {
     pub const COLUMNS: &'static str = "id, date_created, date_updated, directory_entity_id, file_creation_time, file_last_modified_time, path, type, language, source_uri, blur_hash, movie_entity_id, show_entity_id, season_entity_id, episode_entity_id, person_entity_id, album_entity_id, book_entity_id, podcast_entity_id, podcast_episode_entity_id, series_entity_id, source, game_entity_id, selected";
 }
 
+/// A row of `joined_computer`.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinedComputer {
+    pub id: Uuid,
+    pub date_created: DateTime<Utc>,
+    pub name: String,
+    pub platform: Option<String>,
+    pub added_by: String,
+    pub added_by_name: Option<String>,
+    pub approved: bool,
+    pub token_hash: String,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+impl JoinedComputer {
+    pub const TABLE: &'static str = "joined_computer";
+    /// Every column, for a `select` that fills this struct.
+    pub const COLUMNS: &'static str = "id, date_created, name, platform, added_by, added_by_name, approved, token_hash, last_seen_at";
+}
+
 /// A row of `library_entity`.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -331,6 +352,44 @@ impl Library {
     pub const TABLE: &'static str = "library_entity";
     /// Every column, for a `select` that fills this struct.
     pub const COLUMNS: &'static str = "id, date_created, date_updated, library_type, name, visible_to_all";
+}
+
+/// A row of `local_account`.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAccount {
+    pub id: Uuid,
+    pub date_created: DateTime<Utc>,
+    pub date_updated: DateTime<Utc>,
+    pub username: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub password_hash: String,
+    pub admin: bool,
+}
+
+impl LocalAccount {
+    pub const TABLE: &'static str = "local_account";
+    /// Every column, for a `select` that fills this struct.
+    pub const COLUMNS: &'static str = "id, date_created, date_updated, username, name, email, password_hash, admin";
+}
+
+/// A row of `local_session`.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSession {
+    pub id: Uuid,
+    pub date_created: DateTime<Utc>,
+    pub local_account_id: Uuid,
+    pub token_hash: String,
+    pub last_used_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl LocalSession {
+    pub const TABLE: &'static str = "local_session";
+    /// Every column, for a `select` that fills this struct.
+    pub const COLUMNS: &'static str = "id, date_created, local_account_id, token_hash, last_used_at, expires_at";
 }
 
 /// A row of `maintenance_run`.
@@ -1498,7 +1557,10 @@ pub const ALL: &[(&str, &str)] = &[
     (Game::TABLE, Game::COLUMNS),
     (GameSave::TABLE, GameSave::COLUMNS),
     (Image::TABLE, Image::COLUMNS),
+    (JoinedComputer::TABLE, JoinedComputer::COLUMNS),
     (Library::TABLE, Library::COLUMNS),
+    (LocalAccount::TABLE, LocalAccount::COLUMNS),
+    (LocalSession::TABLE, LocalSession::COLUMNS),
     (MaintenanceRun::TABLE, MaintenanceRun::COLUMNS),
     (MediaFile::TABLE, MediaFile::COLUMNS),
     (MediaFileEpisode::TABLE, MediaFileEpisode::COLUMNS),
