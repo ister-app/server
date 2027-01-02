@@ -229,7 +229,8 @@ mod tests {
         assert!(s3.connections.is_empty());
         assert!(!s3.ffmpeg_direct);
         assert_eq!(s3.presign_ttl, Duration::from_secs(7200));
-        assert_eq!(s3.local_copy_dir.as_deref(), Some("/tmp/ister/s3-scratch/"));
+        let scratch = format!("{}s3-scratch/", ister_config::default_tmp_dir());
+        assert_eq!(s3.local_copy_dir.as_deref(), Some(scratch.as_str()));
         assert_eq!(s3.local_copy_max_bytes, 2_147_483_648);
         assert_eq!(s3.local_copy_sweep_interval, Duration::from_secs(600));
 

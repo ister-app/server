@@ -26,6 +26,10 @@ pub fn space(path: &Path) -> Option<Space> {
 /// `None` when the system does not tell, for instance because the path is not there.
 #[cfg(not(unix))]
 pub fn space(path: &Path) -> Option<Space> {
+    // Asked about a path that is not there, the system answers for the volume it would be on.
+    if !path.exists() {
+        return None;
+    }
     Some(Space { total: fs4::total_space(path).ok()?, usable: fs4::available_space(path).ok()? })
 }
 

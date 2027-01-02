@@ -1,6 +1,6 @@
 # The Rust implementation of the server. The build needs the whole checkout as its context:
-# the configuration defaults (the module YAML files) and the GraphQL schema are compiled in
-# from where the Java modules keep them.
+# the configuration defaults (the module YAML files), the GraphQL schema and the database
+# migrations are compiled in from where the Java modules keep them.
 #
 #   podman build -f Dockerfile.rust -t ister-server-rust .
 FROM docker.io/library/rust:1-trixie AS build
@@ -14,6 +14,8 @@ COPY disk/src/main/resources/disk.yaml disk/src/main/resources/disk.yaml
 COPY transcoder/src/main/resources/transcoder.yaml transcoder/src/main/resources/transcoder.yaml
 COPY search/src/main/resources/search.yaml search/src/main/resources/search.yaml
 COPY api/src/main/resources/graphql/schema.graphqls api/src/main/resources/graphql/schema.graphqls
+# The migrations, which a server that runs alone carries in it and applies itself.
+COPY database/src/main/resources/db/migration database/src/main/resources/db/migration
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/rust/target \
     cd rust && cargo build --release --locked --bin ister-server \

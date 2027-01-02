@@ -323,7 +323,9 @@ mod tests {
     fn local() -> Local {
         let tmp = tempfile::tempdir().unwrap();
         // not created up front: the first write makes it
-        let root = tmp.path().join("cache");
+        // In the spelling a directory has in the database, which is what the paths of what is
+        // stored are built on.
+        let root = PathBuf::from(path_strings::portable(tmp.path().join("cache").to_str().unwrap()).into_owned());
         let store = LocalCacheStore::new(local_directory("node-cache-directory", root.to_str().unwrap()));
         Local { tmp, root, store }
     }
