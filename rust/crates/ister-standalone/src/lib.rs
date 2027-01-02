@@ -8,6 +8,7 @@ pub mod settings;
 
 use std::path::PathBuf;
 
+use anyhow::Context;
 use ister_config::Config;
 
 use crate::postgres::{DATABASE, Postgres, Programs, USER};
@@ -67,6 +68,9 @@ impl Standalone {
             if config.is_default(key) {
                 // With the separator at the end, as the defaults have it: other keys append to it.
                 let path = data_dir.join(directory).join("");
+                // A cluster is given these directories; here nobody made them, and a tool
+                // that is told to write a file into one does not make it either.
+                std::fs::create_dir_all(&path).with_context(|| format!("making {}", path.display()))?;
                 config.set(key, path.display().to_string());
             }
         }

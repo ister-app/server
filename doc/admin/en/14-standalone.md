@@ -100,6 +100,9 @@ server starts anew with them inside the same process, which takes a few seconds;
 keeps running. Taking a folder out of a library stops it being scanned; what was found in it
 stays in the database.
 
+Every start looks through the folders of all libraries, so what was added while the server was
+off shows up, and so does a folder that was just chosen.
+
 ## Accounts
 
 The server's own sign-in speaks OpenID Connect under `/idp/`, so every player signs in the way

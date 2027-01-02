@@ -257,7 +257,8 @@ fn now_millis() -> i64 {
 
 /// Serving a file counts as use: its modification time is what the cache cleanup goes by.
 fn touch(file: &Path) -> std::io::Result<()> {
-    std::fs::File::open(file)?.set_modified(SystemTime::now())
+    // Opened for writing: a file opened to be read may not have its times set everywhere.
+    std::fs::File::options().write(true).open(file)?.set_modified(SystemTime::now())
 }
 
 /// A cached master is only served when it has stream entries and carries the current

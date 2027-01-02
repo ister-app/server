@@ -101,6 +101,9 @@ worden bewaard, en de server start er binnen hetzelfde proces opnieuw mee; dat d
 seconden, en de database blijft draaien. Haal je een map uit een bibliotheek, dan wordt die
 niet meer gescand; wat erin gevonden was blijft in de database.
 
+Bij elke start worden de mappen van alle bibliotheken doorzocht. Zo verschijnt wat is toegevoegd
+terwijl de server uit stond, en ook een map die net is gekozen.
+
 ## Accounts
 
 De eigen aanmelding van de server spreekt OpenID Connect onder `/idp/`, dus elke speler meldt

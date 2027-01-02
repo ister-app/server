@@ -107,7 +107,8 @@ pub fn delete_segments(cache_dir: &Path, name_matches: impl Fn(&str) -> bool) {
 /// receives it from another, out of a temp file), so "it exists" means "it is whole". Serving it
 /// counts as use: its modification time is what the cache cleanup goes by.
 pub fn stable_segment_or_null(segment_path: &Path) -> io::Result<Option<PathBuf>> {
-    let file = match std::fs::File::open(segment_path) {
+    // Opened for writing: a file opened to be read may not have its times set everywhere.
+    let file = match std::fs::File::options().write(true).open(segment_path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),

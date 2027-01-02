@@ -211,6 +211,9 @@ async fn serve(config: Arc<Config>, standalone: Option<&Standalone>, stop_with_s
     ));
     tasks.spawn(consumers.run());
     let jobs = scheduler.start();
+    if standalone.is_some() {
+        scan_libraries(&foundation).await;
+    }
 
     let settings = ServerSettings::from_config(&config)?;
     let restart = Arc::new(tokio::sync::Notify::new());
@@ -423,6 +426,39 @@ fn api(
     let media_access = LibraryMediaAccess { pool: foundation.pool.clone(), library_access };
     let auth = AuthState { jwt, pool: foundation.pool.clone(), media_access: Some(Arc::new(media_access)) };
     Ok(server::assemble(routes, auth, settings))
+}
+
+/// Asks for every library folder to be looked through. A server that runs alone does so at
+/// each start: nobody else asks it to, and a start is also how new settings come into force,
+/// so a folder that was just chosen shows what is in it without another step.
+async fn scan_libraries(foundation: &Foundation) {
+    let query = format!(
+        "select {} from {} where directory_type = 'LIBRARY'",
+        ister_db::rows::Directory::COLUMNS,
+        ister_db::rows::Directory::TABLE
+    );
+    let directories: Vec<ister_db::rows::Directory> =
+        match sqlx::query_as(ister_db::sql(query)).fetch_all(&foundation.pool).await {
+            Ok(directories) => directories,
+            Err(error) => {
+                tracing::warn!("Could not read the library folders to look through: {error}");
+                return;
+            }
+        };
+    for directory in directories {
+        let request = ister_wire::messages::NewDirectoriesScanRequestedData {
+            event_type: Some(ister_wire::EventType::NewDirectoriesScanRequest),
+            directory_entity_uuid: Some(directory.id),
+            ..Default::default()
+        };
+        if let Err(error) = foundation
+            .sender
+            .send_scoped(ister_wire::EventType::NewDirectoriesScanRequest, &directory.name, &request)
+            .await
+        {
+            tracing::warn!("Could not ask for {} to be looked through: {error}", directory.name);
+        }
+    }
 }
 
 /// Resolves when the process is asked to stop: Ctrl-C, SIGTERM, or, when `with_stdin`, the
