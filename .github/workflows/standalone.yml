@@ -1,0 +1,65 @@
+# The Rust server as the Girens app ships it: one program that runs alone on somebody's own
+# computer (doc/admin/en/14-standalone.md), or helps a cluster transcode. Built and started on
+# the three desktop systems, because that is where it differs: paths, processes, the PostgreSQL
+# it starts itself.
+#
+# Its own workflow, so that a runner of another system that is slow or missing never stands
+# between main and a release; release.yml looks at build.yml and docker-publish.yml only.
+name: Standalone
+
+on:
+  push:
+    branches: [main]
+    paths: ['rust/**', 'database/src/main/resources/db/migration/**', '*/src/main/resources/*.yaml',
+            'api/src/main/resources/graphql/**', '.github/workflows/standalone.yml']
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['rust/**', 'database/src/main/resources/db/migration/**', '*/src/main/resources/*.yaml',
+            'api/src/main/resources/graphql/**', '.github/workflows/standalone.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, program: ister-server }
+          - { name: Windows, os: windows-latest, program: ister-server.exe }
+          - { name: macOS, os: macos-latest, program: ister-server }
+    env:
+      # The assembly of the TLS library, ready-made: a Windows runner has no NASM.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: standalone-${{ matrix.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: standalone-${{ matrix.os }}-
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --locked -p ister-server
+
+      # What needs neither a database nor a broker, of the parts that touch the system.
+      - name: Test
+        working-directory: rust
+        run: cargo test --locked -p ister-standalone -p ister-agent -p ister-storage
+
+      - name: Start it alone, set it up, stop it, start it again
+        shell: bash
+        run: |
+          python=$(command -v python || command -v python3)
+          postgres=$("$python" rust/dev/fetch-postgres.py "$RUNNER_TEMP/postgres")
+          "$python" rust/dev/standalone-smoke.py "rust/target/debug/${{ matrix.program }}" "$postgres"
