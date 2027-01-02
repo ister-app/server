@@ -273,7 +273,8 @@ mod tests {
         }
         .tidy();
         assert_eq!(good.libraries[0].kind, "MOVIE");
-        assert_eq!(good.libraries[0].folders, [films.clone()]);
+        // Kept in the one spelling, which on Windows is the one with forward slashes.
+        assert_eq!(good.libraries[0].folders, [one_spelling(&films)]);
         assert_eq!(good.address.as_deref(), Some("http://192.168.1.5:8080"));
         assert_eq!(good.problem(|_| true), None);
         assert!(good.problem(|_| false).unwrap().contains("is not a folder"));
