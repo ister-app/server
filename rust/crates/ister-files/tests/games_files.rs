@@ -230,6 +230,7 @@ async fn a_file_of_a_game_can_be_checked_again_and_taken_in_parts() {
     world.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_file_of_a_folder_game_comes_from_its_folder_and_from_nowhere_else() {
     let Some(world) = World::create().await else { return };

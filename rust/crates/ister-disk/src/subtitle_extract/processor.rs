@@ -52,9 +52,10 @@ impl SubtitleExtractionProcessor {
     }
 
     pub fn with_extractor(deps: DiskDeps, extractor: SubtitleExtractor) -> Self {
-        let tmp_dir = deps.config.string_or("app.ister.server.tmp-dir", "/tmp/ister/").unwrap_or_else(|error| {
-            tracing::warn!("{error}; extracting subtitles in /tmp/ister/");
-            "/tmp/ister/".to_string()
+        let default = ister_config::default_tmp_dir();
+        let tmp_dir = deps.config.string_or("app.ister.server.tmp-dir", &default).unwrap_or_else(|error| {
+            tracing::warn!("{error}; extracting subtitles in {default}");
+            default.clone()
         });
         Self { deps, extractor, tmp_dir: PathBuf::from(tmp_dir) }
     }

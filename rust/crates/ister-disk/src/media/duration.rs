@@ -1,6 +1,6 @@
 //! How long a media file plays.
 
-use ister_core::ffmpeg::Ffmpeg;
+use ister_core::ffmpeg::{Ffmpeg, NULL_OUTPUT};
 use serde_json::Value;
 
 use super::streams;
@@ -35,7 +35,7 @@ pub async fn duration_by_decoding(ffmpeg: &Ffmpeg, input: &str) -> anyhow::Resul
     let mut arguments = vec!["-loglevel".to_string(), "level+info".to_string()];
     arguments.extend(ister_node::ffmpeg_input_arguments(input).into_iter().map(str::to_string));
     arguments.extend(
-        ["-i", input, "-n", "-nostats", "-progress", "pipe:1", "-f", "null", "-c", "copy", "/dev/null"]
+        ["-i", input, "-n", "-nostats", "-progress", "pipe:1", "-f", "null", "-c", "copy", NULL_OUTPUT]
             .map(str::to_string),
     );
     let printed = tools::ffmpeg(ffmpeg, &arguments, input).await?;

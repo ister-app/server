@@ -12,10 +12,9 @@
 //! - a segment that is already there is never overwritten, so two passes meeting on the same
 //!   stretch of a file cannot damage each other's output.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, FileExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -286,17 +285,42 @@ struct Offset<'a> {
 
 impl io::Read for Offset<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let read = self.file.read_at(buffer, self.at)?;
+        let read = read_at(self.file, buffer, self.at)?;
         self.at += read as u64;
         Ok(read)
     }
 }
 
+#[cfg(unix)]
+fn read_at(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, at)
+}
+
+/// This read does move the position of the file, which nothing here reads from.
+#[cfg(windows)]
+fn read_at(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, at)
+}
+
 /// A directory in the system's temp directory that only this process can get into.
 pub fn scratch_directory(prefix: &str) -> io::Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("{prefix}{}", Uuid::new_v4().simple()));
-    DirBuilder::new().mode(0o700).create(&dir)?;
+    private_directory().create(&dir)?;
     Ok(dir)
+}
+
+#[cfg(unix)]
+fn private_directory() -> DirBuilder {
+    let mut private = DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+    private
+}
+
+/// The temp directory is the user's own here, and a folder in it is closed to others as it
+/// is made.
+#[cfg(not(unix))]
+fn private_directory() -> DirBuilder {
+    DirBuilder::new()
 }
 
 /// What comes before the first `moof` box of an MP4 file; empty when that is nothing sensible.
@@ -360,7 +384,7 @@ pub fn header_length(file: &File) -> io::Result<u64> {
 fn read_fully(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
     let mut filled = 0;
     while filled < buffer.len() {
-        match file.read_at(&mut buffer[filled..], at + filled as u64) {
+        match read_at(file, &mut buffer[filled..], at + filled as u64) {
             Ok(0) => break,
             Ok(read) => filled += read,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -376,54 +400,121 @@ fn read_fully(file: &File, buffer: &mut [u8], at: u64) -> io::Result<usize> {
 pub fn await_writers(dir: &Path, timeout: Duration) {
     let needle = dir.to_string_lossy().into_owned();
     let deadline = Instant::now() + timeout;
-    for process in descendants(std::process::id()) {
-        if !writes_into(process, &needle) {
-            continue;
-        }
-        while is_running(process) && Instant::now() < deadline {
+    for process in processes::writers_below(std::process::id(), &needle) {
+        while processes::is_running(process) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
 
-/// The parent of a process and whether it still runs, as `/proc/<pid>/stat` tells it.
-fn stat_of(process: u32) -> Option<(u32, bool)> {
-    let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
-    // The name of the program is in brackets and may hold anything, brackets too.
-    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
-    let state = fields.next()?;
-    let parent = fields.next()?.parse().ok()?;
-    // A process that ended and was not collected by its parent yet is gone for our purpose.
-    Some((parent, !matches!(state, "Z" | "X")))
-}
+/// Which processes there are, read from `/proc`.
+#[cfg(target_os = "linux")]
+mod processes {
+    use std::collections::HashMap;
+    use std::fs;
 
-fn is_running(process: u32) -> bool {
-    stat_of(process).is_some_and(|(_, running)| running)
-}
-
-fn descendants(of: u32) -> Vec<u32> {
-    let Ok(entries) = fs::read_dir("/proc") else { return Vec::new() };
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for process in entries.flatten().filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok()) {
-        if let Some((parent, true)) = stat_of(process) {
-            children.entry(parent).or_default().push(process);
-        }
+    /// The processes started by `of`, directly or not, that have `needle` in an argument.
+    pub fn writers_below(of: u32, needle: &str) -> Vec<u32> {
+        descendants(of).into_iter().filter(|process| writes_into(*process, needle)).collect()
     }
-    let mut found = Vec::new();
-    let mut pending = vec![of];
-    while let Some(parent) = pending.pop() {
-        for child in children.remove(&parent).unwrap_or_default() {
-            found.push(child);
-            pending.push(child);
-        }
+
+    /// The parent of a process and whether it still runs, as `/proc/<pid>/stat` tells it.
+    fn stat_of(process: u32) -> Option<(u32, bool)> {
+        let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
+        // The name of the program is in brackets and may hold anything, brackets too.
+        let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
+        let state = fields.next()?;
+        let parent = fields.next()?.parse().ok()?;
+        // A process that ended and was not collected by its parent yet is gone for our purpose.
+        Some((parent, !matches!(state, "Z" | "X")))
     }
-    found
+
+    pub fn is_running(process: u32) -> bool {
+        stat_of(process).is_some_and(|(_, running)| running)
+    }
+
+    fn descendants(of: u32) -> Vec<u32> {
+        let Ok(entries) = fs::read_dir("/proc") else { return Vec::new() };
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for process in entries.flatten().filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok()) {
+            if let Some((parent, true)) = stat_of(process) {
+                children.entry(parent).or_default().push(process);
+            }
+        }
+        let mut found = Vec::new();
+        let mut pending = vec![of];
+        while let Some(parent) = pending.pop() {
+            for child in children.remove(&parent).unwrap_or_default() {
+                found.push(child);
+                pending.push(child);
+            }
+        }
+        found
+    }
+
+    fn writes_into(process: u32, needle: &str) -> bool {
+        fs::read(format!("/proc/{process}/cmdline")).is_ok_and(|command_line| {
+            command_line.split(|byte| *byte == 0).any(|argument| String::from_utf8_lossy(argument).contains(needle))
+        })
+    }
 }
 
-fn writes_into(process: u32, needle: &str) -> bool {
-    fs::read(format!("/proc/{process}/cmdline")).is_ok_and(|command_line| {
-        command_line.split(|byte| *byte == 0).any(|argument| String::from_utf8_lossy(argument).contains(needle))
-    })
+/// Which processes there are, asked of the system through `sysinfo`: there is no `/proc` to
+/// read here. A process whose command line the system keeps to itself is not waited for.
+#[cfg(not(target_os = "linux"))]
+mod processes {
+    use std::collections::HashMap;
+
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+
+    /// The processes started by `of`, directly or not, that have `needle` in an argument.
+    pub fn writers_below(of: u32, needle: &str) -> Vec<u32> {
+        let Ok(mut system) = System::new() else { return Vec::new() };
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+        for (id, process) in system.processes() {
+            if let Some(parent) = process.parent()
+                && runs(process.status())
+            {
+                children.entry(parent).or_default().push(*id);
+            }
+        }
+        let mut found = Vec::new();
+        let mut pending = vec![Pid::from_u32(of)];
+        while let Some(parent) = pending.pop() {
+            for child in children.remove(&parent).unwrap_or_default() {
+                found.push(child);
+                pending.push(child);
+            }
+        }
+        // The command lines are the dear part, so they are only asked of our own processes.
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&found),
+            true,
+            ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
+        );
+        found
+            .into_iter()
+            .filter(|id| {
+                system
+                    .process(*id)
+                    .is_some_and(|process| process.cmd().iter().any(|argument| argument.to_string_lossy().contains(needle)))
+            })
+            .map(Pid::as_u32)
+            .collect()
+    }
+
+    pub fn is_running(process: u32) -> bool {
+        let id = Pid::from_u32(process);
+        let Ok(mut system) = System::new() else { return false };
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, ProcessRefreshKind::nothing());
+        system.process(id).is_some_and(|process| runs(process.status()))
+    }
+
+    /// A process that ended and was not collected by its parent yet is gone for our purpose.
+    fn runs(status: ProcessStatus) -> bool {
+        !matches!(status, ProcessStatus::Zombie | ProcessStatus::Dead)
+    }
 }
 
 /// Removes a directory and everything in it; what cannot be removed is left and logged.
@@ -456,7 +547,9 @@ pub fn discard_leftovers(cache_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::process::{Command, Stdio};
     use tempfile::TempDir;
 
@@ -733,6 +826,7 @@ mod tests {
         assert_eq!(Some(1), index_of("seg_audio_3_fmp4_00001.m4s", "seg_audio_3_fmp4_"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_scratch_directory_is_for_this_process_alone() {
         let scratch = scratch_directory("ister-test").unwrap();
@@ -741,6 +835,7 @@ mod tests {
         assert_eq!(0o700, mode & 0o777);
     }
 
+    #[cfg(unix)]
     /// A stopped pass's FFmpeg lives a moment longer than whoever stopped it is told; the
     /// directory must not go from under it.
     #[test]
@@ -760,6 +855,7 @@ mod tests {
         assert!(!alive, "the directory was given up while its writer was alive");
     }
 
+    #[cfg(unix)]
     #[test]
     fn gives_up_on_a_writer_that_does_not_stop() {
         let dir = TempDir::new().unwrap();

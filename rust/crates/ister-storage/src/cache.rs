@@ -148,7 +148,7 @@ impl CacheStore for LocalCacheStore {
             if !std::fs::metadata(&root).is_ok_and(|m| m.is_dir()) {
                 return;
             }
-            let walked = fs_util::walk_files(&root, &mut |path| match local_stat(&path.to_string_lossy()) {
+            let walked = fs_util::walk_files(&root, &mut |path| match local_stat(&path_strings::portable(&path.to_string_lossy())) {
                 Some(stat) => sender.blocking_send(Ok(stat)).is_ok(),
                 None => true,
             });

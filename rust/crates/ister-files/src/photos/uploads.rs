@@ -12,7 +12,6 @@
 //! No transaction is open while bytes move or the storage is asked something.
 
 use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -173,7 +172,10 @@ impl<E: Into<anyhow::Error>> From<E> for UploadError {
 }
 
 /// ` (owned by <user>)`, or nothing when that cannot be told.
+#[cfg(unix)]
 fn owner_of(path: &str) -> String {
+    use std::os::unix::fs::MetadataExt;
+
     let Ok(metadata) = std::fs::metadata(path) else { return String::new() };
     let uid = metadata.uid();
     let name = std::fs::read_to_string("/etc/passwd").ok().and_then(|users| {
@@ -184,6 +186,12 @@ fn owner_of(path: &str) -> String {
         })
     });
     format!(" (owned by {})", name.unwrap_or_else(|| uid.to_string()))
+}
+
+/// Who owns a folder is not a number and a name here, and the message does without it.
+#[cfg(not(unix))]
+fn owner_of(_path: &str) -> String {
+    String::new()
 }
 
 /// A storage failure as the client gets it: a folder the server may not write is named, the

@@ -109,7 +109,10 @@ pub fn resolve(streams: &[Stream], stream_id: Uuid) -> Option<&Stream> {
 ///
 /// `seek_to` is where the pass begins, in seconds; `None` or zero for a pass from the start.
 pub fn text_filter(subtitle_file: &Path, seek_to: Option<f64>) -> String {
-    let subtitles = format!("subtitles=filename={}", escape(&subtitle_file.to_string_lossy()));
+    // With slashes also where paths are written with backslashes: those would have to pass
+    // three parsers unharmed, and the filter reads a path with slashes everywhere.
+    let file = subtitle_file.to_string_lossy();
+    let subtitles = format!("subtitles=filename={}", escape(&ister_storage::path_strings::portable(&file)));
     match seek_to {
         Some(seek_to) if seek_to > 0.0 => {
             let ticks = format!("round({}/TB)", seek_recipe::format(seek_to));

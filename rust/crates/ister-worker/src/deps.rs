@@ -85,7 +85,12 @@ impl WorkerDeps {
         let worker = WorkerConfig::from_config(config)?;
         let cache = Arc::new(CacheDirectoryResolver::from_config(config, pool.clone(), registry.clone())?);
         let file_access = FileAccess::new(registry);
-        let tmp_dir = PathBuf::from(worker.tmp_dir.clone().unwrap_or_else(|| "/tmp".to_string()));
+        // There is no `/tmp` on Windows; the system's own folder for temporary files is the nearest thing.
+        let tmp_dir = match &worker.tmp_dir {
+            Some(tmp_dir) => PathBuf::from(tmp_dir),
+            None if cfg!(windows) => std::env::temp_dir(),
+            None => PathBuf::from("/tmp"),
+        };
         let tmdb = TmdbClient::new(&worker.tmdb);
         let tmdb_image_base = TmdbImageBase::new(worker.tmdb.image_base.clone());
         let wikipedia = Arc::new(Wikipedia::new(&worker.wikipedia));

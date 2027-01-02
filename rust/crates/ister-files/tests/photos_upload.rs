@@ -654,6 +654,7 @@ async fn somebody_who_signs_in_for_the_first_time_gets_a_folder_by_their_name() 
     f.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_library_or_folder_the_server_may_not_write_is_told_as_such() {
     use std::os::unix::fs::PermissionsExt;

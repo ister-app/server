@@ -31,6 +31,10 @@ tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
+# Which processes there are comes from /proc on Linux; elsewhere it has to be asked.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
 [dev-dependencies]
 ister-db = { workspace = true, features = ["test-util"] }
 ister-storage = { path = "../ister-storage", features = ["test-util"] }

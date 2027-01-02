@@ -2,6 +2,19 @@
 //! so the scanners and path parsers can stay string-based instead of needing a
 //! [`std::path::Path`], which cannot represent an object key.
 
+use std::borrow::Cow;
+
+/// A path of this computer in the one form the helpers here and the stored paths know: with `/`
+/// between its parts. Every path that comes from the system or from a person goes through this
+/// before it is kept or compared.
+///
+/// Windows writes `C:\Films\a.mkv` and reads `C:/Films/a.mkv` just as well, so there the one
+/// becomes the other. Anywhere else a backslash is an ordinary character of a name and the
+/// path is left as it is.
+pub fn portable(path: &str) -> Cow<'_, str> {
+    if cfg!(windows) && path.contains('\\') { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) }
+}
+
 /// The last path segment (`/a/b/c.mkv` → `c.mkv`); the input itself when it has no separator.
 pub fn file_name(path: &str) -> &str {
     let trimmed = path.strip_suffix('/').unwrap_or(path);
@@ -108,6 +121,16 @@ mod tests {
         assert_eq!(parent("/file"), Some("/"));
         assert_eq!(parent("s3://bucket/file"), Some("s3://bucket"));
         assert_eq!(parent("file"), None);
+    }
+
+    #[test]
+    fn a_path_of_this_computer_is_kept_with_slashes() {
+        assert_eq!(portable("/disk/Show (2024)/s01e01.mkv"), "/disk/Show (2024)/s01e01.mkv");
+        if cfg!(windows) {
+            assert_eq!(portable(r"C:\Films\a.mkv"), "C:/Films/a.mkv");
+        } else {
+            assert_eq!(portable(r"/disk/a\b.mkv"), r"/disk/a\b.mkv");
+        }
     }
 
     #[test]

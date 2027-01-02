@@ -34,10 +34,12 @@ impl BurnInSupport for FfmpegBurnInSupport {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::path::Path;
 
     use super::*;
 
+    #[cfg(unix)]
     const REAL_FFMPEG: &str = "/usr/bin/ffmpeg";
 
     #[test]
@@ -49,6 +51,7 @@ mod tests {
         assert!(!support.bitmap());
     }
 
+    #[cfg(unix)]
     #[test]
     fn asks_the_installed_ffmpeg_once() {
         if !Path::new(REAL_FFMPEG).exists() {

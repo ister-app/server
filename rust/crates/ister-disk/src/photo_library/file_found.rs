@@ -59,9 +59,10 @@ pub struct PhotoFileFoundHandler {
 impl PhotoFileFoundHandler {
     /// With exiftool, vipsthumbnail and ffmpeg as child processes.
     pub fn new(deps: DiskDeps, settings: &PhotoSettings) -> Self {
-        let tmp_dir = deps.config.string_or("app.ister.server.tmp-dir", "/tmp/ister/").unwrap_or_else(|error| {
-            tracing::warn!("{error}; photo previews are made in /tmp/ister/");
-            "/tmp/ister/".to_string()
+        let default = ister_config::default_tmp_dir();
+        let tmp_dir = deps.config.string_or("app.ister.server.tmp-dir", &default).unwrap_or_else(|error| {
+            tracing::warn!("{error}; photo previews are made in {default}");
+            default.clone()
         });
         let previews =
             PhotoPreviews::new(&settings.vipsthumbnail, settings.preview_size, deps.ffmpeg.ffmpeg_path(), tmp_dir);

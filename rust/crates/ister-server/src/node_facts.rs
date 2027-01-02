@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ister_config::Config;
 use ister_core::queues::{HelperJob, HelperProperties};
+use ister_storage::local_disk;
 use ister_wire::messages::{DirectoryFact, HelperDiskFact};
 use sqlx::{PgPool, Row};
 
@@ -94,6 +95,16 @@ async fn directories(pool: &PgPool, node_name: &str) -> sqlx::Result<Vec<Directo
     Ok(facts)
 }
 
+/// The name of this computer where there is no `/proc` to read it from: Windows keeps it in
+/// the environment, and everywhere there is a `hostname` program that prints it.
+pub fn host_name_without_proc() -> Option<String> {
+    let named = |name: String| Some(name.trim().to_string()).filter(|name| !name.is_empty());
+    std::env::var("COMPUTERNAME").ok().and_then(named).or_else(|| {
+        let output = std::process::Command::new("hostname").stdin(std::process::Stdio::null()).output().ok()?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned()).and_then(named)
+    })
+}
+
 #[derive(Default)]
 struct Space {
     total: Option<i64>,
@@ -105,11 +116,11 @@ fn space(path: &Path) -> Space {
     if !path.exists() {
         return Space::default();
     }
-    let Ok(stat) = rustix::fs::statvfs(path) else { return Space::default() };
-    let bytes = |blocks: u64| i64::try_from(blocks.saturating_mul(stat.f_frsize)).unwrap_or(i64::MAX);
+    let Some(space) = local_disk::space(path) else { return Space::default() };
+    let bytes = |bytes: u64| i64::try_from(bytes).unwrap_or(i64::MAX);
     Space {
-        total: Some(bytes(stat.f_blocks)),
-        free: Some(bytes(stat.f_bavail)),
-        writable: Some(rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_ok()),
+        total: Some(bytes(space.total)),
+        free: Some(bytes(space.usable)),
+        writable: Some(local_disk::is_writable(path)),
     }
 }

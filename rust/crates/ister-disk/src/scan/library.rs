@@ -153,7 +153,7 @@ pub async fn list_shallow(deps: &DiskDeps, ctx: &DirectoryContext, folder_path: 
         let path = file.path();
         match (path.to_str(), tokio::fs::metadata(&path).await) {
             (Some(path), Ok(metadata)) => entries.push(ScanEntry {
-                path: path.to_string(),
+                path: ister_storage::path_strings::portable(path).into_owned(),
                 regular_file: metadata.is_file(),
                 size: i64::try_from(metadata.len()).unwrap_or(i64::MAX),
                 last_modified: metadata.modified().ok().map(Into::into),

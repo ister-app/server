@@ -5,7 +5,6 @@
 //! itself down.
 
 use std::ffi::OsStr;
-use std::os::unix::process::ExitStatusExt;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -74,7 +73,7 @@ where
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         // A tool that was killed has no exit code; a shell reports it as 128 + the signal.
-        let code = output.status.code().or_else(|| output.status.signal().map(|signal| 128 + signal)).unwrap_or(-1);
+        let code = output.status.code().or_else(|| killed_by(&output.status).map(|signal| 128 + signal)).unwrap_or(-1);
         return Err(ProcessError::Exited {
             program: name,
             code,
@@ -82,4 +81,16 @@ where
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The signal that ended the tool, where processes are ended by signals.
+#[cfg(unix)]
+fn killed_by(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn killed_by(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
 }

@@ -289,6 +289,7 @@ async fn a_thumbnail_of_a_preview_that_is_gone_is_not_found() {
     f.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_picture_no_client_can_show_is_rendered_once_and_kept() {
     use std::os::unix::fs::PermissionsExt;

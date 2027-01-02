@@ -21,7 +21,6 @@ futures-util.workspace = true
 http-body = "1"
 ister-config.workspace = true
 ister-db.workspace = true
-rustix = { version = "1", features = ["fs"] }
 sha2 = "0.10"
 sqlx.workspace = true
 thiserror.workspace = true
@@ -30,6 +29,12 @@ tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
 unicode-normalization = "0.1"
 uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(not(unix))'.dependencies]
+fs4 = { version = "1", default-features = false, features = ["sync"] }
 
 [dev-dependencies]
 ister-db = { workspace = true, features = ["test-util"] }

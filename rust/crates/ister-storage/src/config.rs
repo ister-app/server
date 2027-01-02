@@ -198,7 +198,8 @@ impl OwnDirectoriesProperties {
             .map(|entry| {
                 Ok(DirectoryEntry {
                     name: entry.get("name")?,
-                    path: entry.get("path")?,
+                    // As it is stored and compared from here on, however it was typed.
+                    path: entry.get("path")?.map(|path| crate::path_strings::portable(&path).into_owned()),
                     library: entry.get("library")?,
                     s3_connection: entry.get("s3-connection")?,
                     prefix: entry.get("prefix")?,

@@ -538,6 +538,7 @@ async fn a_switched_off_upload_refuses_everything_but_the_state() {
     world.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_the_server_may_not_write_is_a_conflict_not_a_retry() {
     use std::os::unix::fs::PermissionsExt;

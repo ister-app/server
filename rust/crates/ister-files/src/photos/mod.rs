@@ -38,9 +38,10 @@ pub(crate) struct Photos {
 impl Photos {
     fn new(deps: Arc<FilesDeps>) -> Self {
         let config = deps.config();
-        let tmp_dir = config.string_or("app.ister.server.tmp-dir", "/tmp/ister/").unwrap_or_else(|error| {
-            tracing::warn!("{error}; photo thumbnails are made in /tmp/ister/");
-            "/tmp/ister/".to_string()
+        let default = ister_config::default_tmp_dir();
+        let tmp_dir = config.string_or("app.ister.server.tmp-dir", &default).unwrap_or_else(|error| {
+            tracing::warn!("{error}; photo thumbnails are made in {default}");
+            default.clone()
         });
         let photo_settings = PhotoSettings::from_config(config).unwrap_or_else(|error| {
             tracing::error!("{error}; photos are rendered with the default settings");

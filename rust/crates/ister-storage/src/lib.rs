@@ -24,6 +24,7 @@ mod fs_util;
 pub mod library_path;
 pub mod library_write;
 pub mod local_copy;
+pub mod local_disk;
 pub mod node;
 pub mod object_store;
 pub mod path_strings;

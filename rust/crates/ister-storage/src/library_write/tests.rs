@@ -169,6 +169,7 @@ async fn a_retried_complete_finds_the_work_done() {
     assert!(t.store.complete(&staged, &[], 6, false).await.err().unwrap().is_not_found());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn refuses_a_target_behind_a_symlink_leaving_the_directory() {
     let t = local();
@@ -231,16 +232,19 @@ async fn require_writable_accepts_folders_that_do_not_exist_yet() {
     t.store.require_writable(&targets).await.unwrap();
 }
 
+#[cfg(unix)]
 fn runs_as_root() -> bool {
     // root may write anything
     std::env::var("USER").is_ok_and(|user| user == "root")
 }
 
+#[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn require_writable_names_the_folder_the_server_may_not_write() {
     if runs_as_root() {
@@ -261,6 +265,7 @@ async fn require_writable_names_the_folder_the_server_may_not_write() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn require_writable_checks_the_staging_folder() {
     if runs_as_root() {

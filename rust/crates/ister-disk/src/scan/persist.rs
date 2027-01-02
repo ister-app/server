@@ -396,7 +396,7 @@ async fn sibling_audio(deps: &DiskDeps, ctx: &DirectoryContext, folder: &str) ->
         Ok(mut entries) => {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 if let Some(file) = entry.path().to_str().filter(|file| is_sibling_audio(file)) {
-                    files.push(file.to_string());
+                    files.push(ister_storage::path_strings::portable(file).into_owned());
                 }
             }
         }

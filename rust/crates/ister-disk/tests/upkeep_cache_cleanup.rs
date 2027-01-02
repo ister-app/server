@@ -3,6 +3,7 @@ mod common;
 mod upkeep_support;
 
 use std::collections::HashSet;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -270,6 +271,7 @@ async fn a_dry_run_is_recorded_as_one_and_deletes_nothing() {
     world.close().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn clean_failure_is_swallowed() {
     let Some(world) = World::create().await else { return };

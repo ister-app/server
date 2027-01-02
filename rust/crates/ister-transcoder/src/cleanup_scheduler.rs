@@ -185,7 +185,9 @@ mod tests {
     use ister_db::testing::TestDb;
     use ister_storage::S3TmpStore;
     use ister_storage::fake::FakeObjectStore;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::path::Path;
     use std::time::SystemTime;
     use tempfile::TempDir;
@@ -356,6 +358,7 @@ mod tests {
         fixture.db.close().await;
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn run_swallows_an_io_error_and_goes_on_to_the_shared_store() {
         let Some(mut fixture) = Fixture::create().await else { return };
@@ -373,6 +376,7 @@ mod tests {
         fixture.db.close().await;
     }
 
+    #[cfg(unix)]
     fn set_mode(path: &Path, mode: u32) {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }

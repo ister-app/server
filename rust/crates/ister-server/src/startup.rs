@@ -45,7 +45,8 @@ impl StartupTasks {
             queue_names: DirectoryQueueNames::from_config(config)?,
             s3: S3Properties::from_config(config)?,
             shared_storage: SharedStorageProperties::from_config(config)?,
-            cache_dir: config.string("app.ister.server.cache-dir")?,
+            // As it is stored and compared from here on, however it was typed.
+            cache_dir: ister_storage::path_strings::portable(&config.string("app.ister.server.cache-dir")?).into_owned(),
         })
     }
 

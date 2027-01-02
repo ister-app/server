@@ -3,6 +3,9 @@
 //! What libvips itself makes of a file is not this test's business. The frame of a video comes
 //! from the real ffmpeg.
 
+// The stand-ins are shell scripts.
+#![cfg(unix)]
+
 
 mod common;
 

@@ -1,11 +1,9 @@
 //! Where FFmpeg and ffprobe are, which FFmpeg it is, and how background work runs them.
 
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use ister_config::{Config, ConfigError};
 use tokio::process::Command;
@@ -14,6 +12,12 @@ use tokio::process::Command;
 pub const MIN_MAJOR_VERSION: i32 = 9;
 /// Name of the wrapper directory inside the tmp dir; the cache cleanup skips it by this name.
 pub const WRAPPER_DIR_NAME: &str = "ffmpeg-nice";
+
+/// What FFmpeg is given as its output when only what it prints matters.
+#[cfg(not(windows))]
+pub const NULL_OUTPUT: &str = "/dev/null";
+#[cfg(windows)]
+pub const NULL_OUTPUT: &str = "NUL";
 
 /// The FFmpeg installation of this node (`app.ister.server.ffmpeg-dir`).
 #[derive(Debug)]
@@ -37,11 +41,11 @@ impl Ffmpeg {
     }
 
     pub fn ffmpeg_path(&self) -> PathBuf {
-        self.dir.join("ffmpeg")
+        self.dir.join(executable("ffmpeg"))
     }
 
     pub fn ffprobe_path(&self) -> PathBuf {
-        self.dir.join("ffprobe")
+        self.dir.join(executable("ffprobe"))
     }
 
     pub fn ffmpeg(&self) -> Command {
@@ -90,6 +94,13 @@ impl Ffmpeg {
             None => Ok(()),
         }
     }
+}
+
+/// The file name of a program on this system: `ffmpeg.exe` where programs carry an extension.
+/// Code that joins a directory and a name has to ask for the whole name; only a bare name is
+/// completed by the system when the program is started.
+pub fn executable(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
 fn output_lines(binary: &Path, arguments: &[&str]) -> Option<Vec<String>> {
@@ -170,22 +181,8 @@ impl BackgroundFfmpeg {
     /// Probes `nice` and writes the wrappers. Any failure disables them: the work still runs,
     /// just at normal priority.
     pub fn set_up(ffmpeg_dir: &Path, tmp_dir: &Path, nice_path: &str, background_nice: i32) -> Self {
-        let wrapper_dir = if background_nice <= 0 {
-            None
-        } else {
-            match create_wrappers(ffmpeg_dir, tmp_dir, nice_path, background_nice) {
-                Ok(dir) => {
-                    tracing::info!("Background ffmpeg/ffprobe run with nice -n {background_nice} via {}", dir.display());
-                    Some(dir)
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        "Could not set up nice wrappers ({error}); background ffmpeg/ffprobe run at normal priority"
-                    );
-                    None
-                }
-            }
-        };
+        let wrapper_dir =
+            if background_nice <= 0 { None } else { wrappers(ffmpeg_dir, tmp_dir, nice_path, background_nice) };
         Self { ffmpeg_dir: ffmpeg_dir.to_path_buf(), wrapper_dir }
     }
 
@@ -200,8 +197,35 @@ impl BackgroundFfmpeg {
     }
 }
 
+#[cfg(unix)]
+fn wrappers(ffmpeg_dir: &Path, tmp_dir: &Path, nice_path: &str, background_nice: i32) -> Option<PathBuf> {
+    match create_wrappers(ffmpeg_dir, tmp_dir, nice_path, background_nice) {
+        Ok(dir) => {
+            tracing::info!("Background ffmpeg/ffprobe run with nice -n {background_nice} via {}", dir.display());
+            Some(dir)
+        }
+        Err(error) => {
+            tracing::warn!("Could not set up nice wrappers ({error}); background ffmpeg/ffprobe run at normal priority");
+            None
+        }
+    }
+}
+
+/// There is no `nice` and no shell to wrap a binary in here, so background work runs the
+/// binaries themselves. Every part of the server that has background work asks; it is said once.
+#[cfg(not(unix))]
+fn wrappers(_ffmpeg_dir: &Path, _tmp_dir: &Path, _nice_path: &str, _background_nice: i32) -> Option<PathBuf> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!("Background ffmpeg/ffprobe run at normal priority on this system"));
+    None
+}
+
 /// Owner-only, in the server's own tmp dir, not the world-writable system one.
+#[cfg(unix)]
 fn create_wrappers(ffmpeg_dir: &Path, tmp_dir: &Path, nice_path: &str, nice: i32) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
     let mut probe = std::process::Command::new(nice_path)
         .args(["-n", &nice.to_string(), "true"])
         .stdin(Stdio::null())
@@ -278,8 +302,11 @@ mod tests {
         assert!(!ffmpeg.has_filter("subtitles"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_wrappers_run_the_real_binaries_under_nice() {
+        use std::os::unix::fs::PermissionsExt;
+
         if !Path::new("/usr/bin/nice").exists() {
             return;
         }

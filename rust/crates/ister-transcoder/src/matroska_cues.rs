@@ -8,7 +8,6 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -58,7 +57,14 @@ pub fn read(mkvextract_path: Option<&str>, file_path: &str, track: i32) -> Vec<i
 
 fn extract(mkvextract_path: &str, file_path: &str, track: i32, out: &Path) -> io::Result<Vec<i64>> {
     // The file mkvextract writes into is for this process alone.
-    OpenOptions::new().write(true).create_new(true).mode(0o600).open(out)?;
+    let mut private = OpenOptions::new();
+    private.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        private.mode(0o600);
+    }
+    private.open(out)?;
     let mut process = Command::new(mkvextract_path)
         .arg(file_path)
         .arg("cues")

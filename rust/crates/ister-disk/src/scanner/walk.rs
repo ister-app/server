@@ -46,10 +46,11 @@ fn walk(
         };
         let path = entry.path();
         // A path that is not UTF-8 cannot be stored in the `path` column either.
-        let Some(path_text) = path.to_str() else {
+        let Some(path_text) = path.to_str().map(ister_storage::path_strings::portable) else {
             tracing::warn!("Skipping {}: its name is not valid UTF-8", path.display());
             continue;
         };
+        let path_text: &str = &path_text;
         // Through the link; a dangling link is reported as what it is, not a regular file.
         let metadata = match fs::metadata(&path).or_else(|_| fs::symlink_metadata(&path)) {
             Ok(metadata) => metadata,

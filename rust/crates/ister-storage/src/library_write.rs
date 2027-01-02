@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::directories::{self, TYPE_LIBRARY, is_s3};
 use crate::fs_util;
+use crate::local_disk::{self, is_writable};
 use crate::node::{self, ThisNode};
 use crate::object_store::{Body, ObjectRef, ObjectStore, UploadedPart, empty_body};
 use crate::path_strings;
@@ -184,10 +185,6 @@ async fn sync_directory(dir: &Path) {
     }
 }
 
-fn is_writable(path: &Path) -> bool {
-    rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_ok()
-}
-
 /// The folder itself when it exists, else the nearest ancestor it would be created in.
 fn require_writable_folder(folder: &Path, checked: &mut HashSet<PathBuf>) -> Result<()> {
     let mut existing = Some(folder);
@@ -337,12 +334,7 @@ impl LibraryWriteStore for LocalLibraryWriteStore {
 
     async fn usable_space(&self) -> Option<u64> {
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || {
-            let stat = rustix::fs::statvfs(&root).ok()?;
-            Some(stat.f_bavail.saturating_mul(stat.f_frsize))
-        })
-        .await
-        .unwrap_or(None)
+        tokio::task::spawn_blocking(move || local_disk::space(&root).map(|space| space.usable)).await.unwrap_or(None)
     }
 
     async fn writable(&self) -> bool {

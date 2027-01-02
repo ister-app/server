@@ -1,8 +1,6 @@
 //! What an upload is refused with. The status is what the client acts on: 409 resync or give
 //! up, 429 back off, 507 free up space, 421 go to the serving node.
 
-use std::os::unix::fs::MetadataExt;
-
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use ister_storage::StorageError;
@@ -85,7 +83,10 @@ impl UploadError {
 }
 
 /// ` (owned by <user>)`, or nothing when that cannot be told.
+#[cfg(unix)]
 fn owner_of(path: &str) -> String {
+    use std::os::unix::fs::MetadataExt;
+
     let Ok(metadata) = std::fs::metadata(path) else { return String::new() };
     let uid = metadata.uid();
     let name = std::fs::read_to_string("/etc/passwd").ok().and_then(|passwd| {
@@ -96,6 +97,12 @@ fn owner_of(path: &str) -> String {
         })
     });
     format!(" (owned by {})", name.unwrap_or_else(|| uid.to_string()))
+}
+
+/// Who owns a folder is not a number and a name here, and the message does without it.
+#[cfg(not(unix))]
+fn owner_of(_path: &str) -> String {
+    String::new()
 }
 
 impl From<FilesError> for UploadError {

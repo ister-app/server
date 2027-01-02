@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use ister_core::ffmpeg::Ffmpeg;
+use ister_core::ffmpeg::{Ffmpeg, NULL_OUTPUT};
 use regex::Regex;
 
 use super::tools;
@@ -58,7 +58,7 @@ pub async fn detect_crop(ffmpeg: &Ffmpeg, input: &str, duration_ms: i64, width: 
             ["-n", "-nostats", "-f", "null", "-map", "0:v:0", "-vf", "cropdetect=limit=24:round=2:reset=0", "-frames:v"]
                 .map(str::to_string),
         );
-        arguments.extend([FRAMES_PER_SAMPLE.to_string(), "/dev/null".to_string()]);
+        arguments.extend([FRAMES_PER_SAMPLE.to_string(), NULL_OUTPUT.to_string()]);
         match tools::ffmpeg(ffmpeg, &arguments, input).await {
             // cropdetect converges: the last line of a sample is the best.
             Ok(printed) => samples.extend(
