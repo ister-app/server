@@ -15,11 +15,21 @@ pub const DATABASE: &str = "ister";
 
 /// A running PostgreSQL and how to reach it.
 pub struct Postgres {
-    child: Child,
+    held: Held,
     programs: Programs,
     data: PathBuf,
     pub port: u16,
     pub password: String,
+}
+
+/// How the server holds the PostgreSQL it started.
+enum Held {
+    /// As its own child, which ends with it whatever happens.
+    Child(Child),
+    /// Started by `pg_ctl` and on its own since: the way on Windows, where PostgreSQL refuses
+    /// to run with the rights of an administrator and only `pg_ctl` starts it without them.
+    /// One that outlives a server that was killed is stopped by the next start.
+    Apart,
 }
 
 /// Where `postgres`, `initdb` and `pg_ctl` are.
@@ -77,26 +87,13 @@ impl Postgres {
         }
 
         let port = free_port().await?;
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(directory.join("postgres.log"))?;
-        let mut command = programs.command("postgres");
-        command
-            .arg("-D")
-            .arg(&data)
-            .args(["-p", &port.to_string()])
-            .args(["-c", "listen_addresses=127.0.0.1"])
-            .args(["-c", "max_connections=100"])
-            .stdout(log.try_clone()?)
-            .stderr(log)
-            // The last resort, should the server end without stopping it properly.
-            .kill_on_drop(true);
-        // No socket in /tmp for other users of this computer to find. Where sockets are not
-        // files PostgreSQL makes none unless told to, and an older one does not know the setting.
-        #[cfg(unix)]
-        command.args(["-c", "unix_socket_directories="]);
-        let child = command
-            .spawn()
-            .with_context(|| format!("starting {}", programs.path("postgres").display()))?;
-        let mut postgres = Self { child, programs, data, port, password };
+        let log_file = directory.join("postgres.log");
+        let held = if cfg!(windows) {
+            start_apart(&programs, &data, &log_file, port).await?
+        } else {
+            Held::Child(start_child(&programs, &data, &log_file, port)?)
+        };
+        let mut postgres = Self { held, programs, data, port, password };
         if let Err(error) = postgres.wait_until_ready().await {
             postgres.stop().await;
             return Err(error.context(format!("see {}", directory.join("postgres.log").display())));
@@ -117,7 +114,9 @@ impl Postgres {
     async fn wait_until_ready(&mut self) -> anyhow::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(120);
         let mut connection = loop {
-            if let Some(status) = self.child.try_wait()? {
+            if let Held::Child(child) = &mut self.held
+                && let Some(status) = child.try_wait()?
+            {
                 anyhow::bail!("PostgreSQL stopped while starting ({status})");
             }
             match PgConnection::connect_with(&self.options("postgres")).await {
@@ -142,14 +141,69 @@ impl Postgres {
     /// Lets PostgreSQL finish what it is doing and stop.
     pub async fn stop(mut self) {
         stop(&self.programs, &self.data).await;
-        match tokio::time::timeout(Duration::from_secs(30), self.child.wait()).await {
+        let Held::Child(child) = &mut self.held else { return };
+        match tokio::time::timeout(Duration::from_secs(30), child.wait()).await {
             Ok(_) => {}
             Err(_) => {
                 tracing::warn!("PostgreSQL did not stop in time; ending it");
-                let _ = self.child.kill().await;
+                let _ = child.kill().await;
             }
         }
     }
+}
+
+/// What PostgreSQL is told at its start, whoever starts it.
+fn settings(port: u16) -> Vec<String> {
+    let mut settings: Vec<String> =
+        ["-p", &port.to_string(), "-c", "listen_addresses=127.0.0.1", "-c", "max_connections=100"]
+            .map(String::from)
+            .into();
+    // No socket in /tmp for other users of this computer to find. Where sockets are not
+    // files PostgreSQL makes none unless told to, and an older one does not know the setting.
+    if cfg!(unix) {
+        settings.extend(["-c", "unix_socket_directories="].map(String::from));
+    }
+    settings
+}
+
+fn start_child(programs: &Programs, data: &Path, log_file: &Path, port: u16) -> anyhow::Result<Child> {
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_file)?;
+    let mut command = programs.command("postgres");
+    command
+        .arg("-D")
+        .arg(data)
+        .args(settings(port))
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        // The last resort, should the server end without stopping it properly.
+        .kill_on_drop(true);
+    command.spawn().with_context(|| format!("starting {}", programs.path("postgres").display()))
+}
+
+async fn start_apart(programs: &Programs, data: &Path, log_file: &Path, port: u16) -> anyhow::Result<Held> {
+    // Nothing of pg_ctl is read through a pipe: PostgreSQL inherits what pg_ctl writes to and
+    // keeps it open for as long as it runs, so reading it to the end would never end. What
+    // went wrong is in the log.
+    let status = programs
+        .command("pg_ctl")
+        .arg("start")
+        .arg("-D")
+        .arg(data)
+        .arg("-l")
+        .arg(log_file)
+        // None of the settings has a space in it, so they go as one argument as they are.
+        .arg("-o")
+        .arg(settings(port).join(" "))
+        .args(["-w", "-t", "120"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .with_context(|| format!("starting {}", programs.path("pg_ctl").display()))?;
+    if !status.success() {
+        anyhow::bail!("see {}: pg_ctl could not start PostgreSQL ({status})", log_file.display());
+    }
+    Ok(Held::Apart)
 }
 
 /// A "fast" shutdown: sessions are ended and what was committed is on disk.
