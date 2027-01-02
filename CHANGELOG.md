@@ -1,5 +1,29 @@
 # Changelog
 
+## server v6.11.0
+
+| Image | Tag |
+|---|---|
+| `ghcr.io/ister-app/server` | `6.11.0` |
+| `ghcr.io/ister-app/migrations` | `6.11.0` |
+
+### Features
+
+- feat(rust): the server in Rust ([`b7f3304d`](https://github.com/ister-app/server/commit/b7f3304d))
+- feat(core): a node can leave events to another implementation ([`7f2101f4`](https://github.com/ister-app/server/commit/7f2101f4))
+
+### Fixes
+
+- fix(rust): the server listens on IPv6 as well as IPv4 ([`682116c6`](https://github.com/ister-app/server/commit/682116c6))
+
+### Run
+
+```sh
+docker pull ghcr.io/ister-app/server:6.11.0
+```
+
+**Full changelog**: https://github.com/ister-app/server/compare/v6.10.0...v6.11.0
+
 ## server v6.10.0
 
 | Image | Tag |
